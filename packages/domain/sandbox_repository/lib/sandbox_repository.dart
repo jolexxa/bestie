@@ -27,7 +27,7 @@ export 'src/sandbox_readiness.dart'
         SandboxReadiness,
         SandboxReady,
         SandboxSettled;
-export 'src/sandbox_repository.dart' show CommandContext, SandboxRepository;
+export 'src/sandbox_repository.dart' show CommandContext, SandboxRepository, SandboxStatus;
 export 'src/sandbox_repository_for_windows.dart'
     show SandboxRepositoryForWindows;
 export 'src/sandbox_targets.dart';

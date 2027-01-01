@@ -67,7 +67,7 @@ final class _VoiceAudio {
   _VoiceAudio({
     required AgentSessionId id,
     required AgentRepository agents,
-    required AgentSession participant,
+    required VoiceTurnFeed feed,
     required SpeechSession speech,
     required _VoiceCues cues,
     required VoiceSelection selection,
@@ -75,9 +75,9 @@ final class _VoiceAudio {
     required Sink<VoiceCallState> states,
     required bool muted,
   }) : _agents = agents,
-       _participant = participant,
+       _events = feed.events,
        _microphone = muted ? const _Muted() : _Listening(),
-       _replies = _VoiceReplies(participant.turnSequence),
+       _replies = _VoiceReplies(feed.sequence),
        _speech = speech,
        _cues = cues,
        _selection = selection,
@@ -87,7 +87,7 @@ final class _VoiceAudio {
        state = VoiceCallState(phase: VoicePhase.connecting, id: id);
 
   final AgentRepository _agents;
-  final AgentSession _participant;
+  final Stream<SessionTurnEvent> _events;
   final SpeechSession _speech;
   final _VoiceCues _cues;
   final VoiceSelection _selection;
@@ -114,7 +114,7 @@ final class _VoiceAudio {
   Future<void> connect(String title) async {
     _publish(state);
     try {
-      _turn = _participant.sequencedEvents.listen((item) {
+      _turn = _events.listen((item) {
         if (_closing != null || !state.canMute) return;
         _replies.add(item);
         _playNext();
@@ -131,12 +131,15 @@ final class _VoiceAudio {
         muted: muted,
       );
       if (_closing != null) return;
+      final ready = await _agents.voiceReady(_id);
+      if (_closing != null || !ready) return;
       switch (result) {
         case SpeechOpened(:final handsFree):
           if (!handsFree) _microphone = const _Muted();
           _cues.ready();
           final voice = _selection.current;
-          _participant.addNotice(
+          _agents.addVoiceNotice(
+            _id,
             ChatStrings.audioConnected(
               title,
               result,
@@ -164,7 +167,7 @@ final class _VoiceAudio {
   void _degrade(String reason, {String notice = ChatStrings.audioUnavailable}) {
     if (_closing != null) return;
     _releaseUpdates();
-    _participant.addNotice(notice);
+    _agents.addVoiceNotice(_id, notice);
     _publish(
       VoiceCallState(phase: VoicePhase.textOnly, id: _id, message: reason),
     );
@@ -274,6 +277,7 @@ final class _VoiceAudio {
       _ => const Duration(seconds: 8),
     };
     _silence = Timer(timeout, () {
+      if (_closing != null) return;
       _signal(_Signal.live);
       _releaseUpdates();
       _playNext();
@@ -289,10 +293,12 @@ final class _VoiceAudio {
 
   Future<void> interrupt() async {
     if (_closing != null || !state.canMute) return;
-    final playing = _replies.interruptThrough(_participant.turnSequence);
+    final feed = _agents.voiceFeed(_id);
+    if (feed == null) return;
+    final playing = _replies.interruptThrough(feed.sequence);
     _publish(state.update(speaking: false));
     if (playing == null) {
-      if (_participant.conversationPhase == ConversationPhase.turnInFlight) {
+      if (feed.inTurn) {
         _agents.cancelTurn(_id);
       }
       return;
@@ -329,7 +335,13 @@ final class _VoiceAudio {
     }
   }
 
-  Future<SpeechCloseResult> close() => _closing ??= _stop();
+  Future<SpeechCloseResult> close() {
+    if (_closing case final pending?) return pending;
+    final closing = Completer<SpeechCloseResult>();
+    _closing = closing.future;
+    closing.complete(_stop());
+    return closing.future;
+  }
 
   Future<SpeechCloseResult> _closeDevice() async {
     try {

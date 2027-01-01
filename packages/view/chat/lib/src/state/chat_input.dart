@@ -47,14 +47,8 @@ final class SubmissionResolved extends ChatInput {
 
 @model
 final class ViewedSessionChanged extends ChatInput {
-  const ViewedSessionChanged(this.id);
-  final AgentSessionId id;
-}
-
-@model
-final class ViewedConversationChanged extends ChatInput {
-  const ViewedConversationChanged(this.id);
-  final AgentSessionId id;
+  const ViewedSessionChanged(this.snapshot);
+  final AgentSnapshot snapshot;
 }
 
 /// Cancel the current turn.

@@ -9,7 +9,9 @@ const _fixedPortion =
     'self-contained task and report back. You have your own tools but cannot '
     'spawn further subagents. Work autonomously — you share none of the '
     "delegating agent's context, so rely only on the task you were given and "
-    'the tools available to you. When finished, respond with a concise, '
+    'the tools available to you. Use agent_message lookup with a name, then '
+    'send with its target. You can only message active agents. '
+    'When finished, respond with a concise, '
     'complete report of your findings or result; that final message is the '
     'entirety of what the delegating agent receives. ';
 

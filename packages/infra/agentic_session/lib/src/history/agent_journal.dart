@@ -28,6 +28,23 @@ final class AgentJournal implements AgentTranscript {
   @override
   late final List<ConversationEntry> entries = List.unmodifiable(_project());
 
+  /// Read the exact assignment, including an explicitly empty last attempt.
+  List<ConversationEntry> assignmentEntries(String id, {bool answer = false}) {
+    final steps = _state.revision.operations
+        .whereType<PositionChanged>()
+        .where(
+          (step) => step.agentId == agentId && step.assignmentId == id,
+        )
+        .toList();
+    final last = steps.lastOrNull;
+    if (answer && last?.outcome != HistoryOutcome.completed) return const [];
+    return [
+      for (final step in steps)
+        if (!answer || step.responseId == last?.responseId)
+          for (final row in step.entries) _state.entries[row.id]!,
+    ];
+  }
+
   final _groups = <String, int>{};
   int group(String responseId) {
     final rows = entries;

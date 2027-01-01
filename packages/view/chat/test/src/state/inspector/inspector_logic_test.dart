@@ -39,11 +39,15 @@ JobReportTimelineItem _report(String id, {required int turn}) =>
       timestamp: _when,
       responseId: turn,
       report: const DeliveredJobReport(
-        callId: 'c',
+        identity: ToolCallIdentity(
+          conversationId: 'conversation',
+          agentId: 'agent',
+          responseId: 'r',
+          callId: 'c',
+        ),
         toolName: 'bash',
         succeeded: true,
         body: 'done',
-        outstanding: 0,
       ),
     );
 
@@ -53,9 +57,12 @@ BackgroundJobTimelineItem _backgroundJob(String id, {required String callId}) =>
       timestamp: _when,
       responseId: 2,
       job: JobRunningInBackground(
-        conversationId: 'conversation',
-        agentId: 'agent',
-        callId: callId,
+        identity: ToolCallIdentity(
+          conversationId: 'conversation',
+          agentId: 'agent',
+          responseId: 'r',
+          callId: callId,
+        ),
         toolName: 'bash',
       ),
     );

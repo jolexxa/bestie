@@ -11,7 +11,8 @@ final class _Recovery {
   final _rows = <String, MessageEntry>{};
   final _results = <String, CallEvidence>{};
   final _steps = <String, PositionChanged>{};
-  final _reported = <String, Set<String>>{};
+  final _reported = <ToolCallIdentity>{};
+  final _attempts = <String, String>{};
   final DateTime _now = clock.now();
 
   Future<ReadSessionResult> apply(ConversationStore store) async {
@@ -22,12 +23,15 @@ final class _Recovery {
           if (pending != null && !_joined(pending.calls, entries)) {
             return const SessionUnreadable('Incomplete tool join.');
           }
-          if (calls.isNotEmpty) _steps[op.agentId] = op;
+          if (calls.isNotEmpty) {
+            _steps[op.agentId] = op;
+            _attempts[op.id] = op.responseId!;
+          }
         case CallEvidence():
           _results[op.callId] = op;
         case ReportDelivery():
           if (op.agentId == op.recipientId) {
-            (_reported[op.agentId] ??= {}).add(op.report.callId);
+            _reported.add(op.report.identity);
           }
         case MessageDelivery() || HistoryEffect():
           break;
@@ -47,8 +51,14 @@ final class _Recovery {
       }
     }
     for (final result in _results.values) {
-      if (result.handoff &&
-          _reported[result.agentId]?.contains(result.callId) != true) {
+      if (!result.handoff) continue;
+      final identity = ToolCallIdentity(
+        conversationId: _state.session.id,
+        agentId: result.agentId,
+        responseId: _attempts[result.stepId]!,
+        callId: result.callId,
+      );
+      if (!_reported.contains(identity)) {
         _changes.add(
           ReportDelivery(
             id: _ids.v7(),
@@ -56,12 +66,11 @@ final class _Recovery {
             producerId: result.id,
             recipientId: result.agentId,
             report: DeliveredJobReport(
-              callId: result.callId,
+              identity: identity,
               toolName: result.response.toolName,
               succeeded: false,
               unknown: true,
               body: 'No final result was recorded before interruption.',
-              outstanding: 0,
             ),
           ),
         );

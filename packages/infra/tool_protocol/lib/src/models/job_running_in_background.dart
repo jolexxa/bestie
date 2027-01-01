@@ -1,5 +1,6 @@
 import 'package:dart_mappable/dart_mappable.dart';
 import 'package:tool_protocol/src/models/label_template.dart';
+import 'package:tool_protocol/src/models/tool_call_identity.dart';
 import 'package:tool_protocol/src/models/tool_definition.dart';
 
 part 'job_running_in_background.mapper.dart';
@@ -9,9 +10,7 @@ part 'job_running_in_background.mapper.dart';
 @MappableClass()
 final class JobRunningInBackground with JobRunningInBackgroundMappable {
   const JobRunningInBackground({
-    required this.conversationId,
-    required this.agentId,
-    required this.callId,
+    required this.identity,
     required this.toolName,
     this.labelTemplate = '',
     this.labelArguments = const {},
@@ -21,9 +20,7 @@ final class JobRunningInBackground with JobRunningInBackgroundMappable {
   /// Stamping denormalizes the label onto the job, so its row still reads
   /// correctly after the tool's templates change or the tool is removed.
   factory JobRunningInBackground.stamped({
-    required String conversationId,
-    required String agentId,
-    required String callId,
+    required ToolCallIdentity identity,
     required String toolName,
     required Map<String, Object?> arguments,
     ToolDefinition? definition,
@@ -36,18 +33,17 @@ final class JobRunningInBackground with JobRunningInBackgroundMappable {
       final defined => defined.onProgress,
     };
     return JobRunningInBackground(
-      conversationId: conversationId,
-      agentId: agentId,
-      callId: callId,
+      identity: identity,
       toolName: toolName,
       labelTemplate: template,
       labelArguments: labelArgumentsFor(template, arguments),
     );
   }
 
-  final String conversationId;
-  final String agentId;
-  final String callId;
+  final ToolCallIdentity identity;
+  String get conversationId => identity.conversationId;
+  String get agentId => identity.agentId;
+  String get callId => identity.callId;
   final String toolName;
 
   /// Label template for this job, or empty when its tool declares none.

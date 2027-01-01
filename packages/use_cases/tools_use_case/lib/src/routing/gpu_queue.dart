@@ -72,6 +72,7 @@ final class GpuQueue implements GpuScheduler {
         job.finish(release);
       }
       if (release is GpuReleaseFailed) {
+        _closed = true;
         _reject(release.message);
         break;
       }
@@ -137,7 +138,7 @@ final class _GpuJob implements Job {
 
   void finish(GpuRelease release) => _complete(switch (release) {
     GpuReleased() => _result,
-    GpuReleaseFailed(:final message) => JobFailed(
+    GpuReleaseFailed(:final message) => JobReleaseUnknown(
       'Local inference could not resume. $message '
       'The tool may have completed. Verify before retrying.',
     ),

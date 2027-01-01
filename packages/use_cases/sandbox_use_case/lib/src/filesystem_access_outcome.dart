@@ -15,7 +15,13 @@ final class FilesystemAccessGranted extends FilesystemAccessOutcome {
   const FilesystemAccessGranted(super.path);
 }
 
-/// The user refused, now or earlier this session.
+/// The request was withdrawn before publication.
+@model
+final class FilesystemAccessWithdrawn extends FilesystemAccessOutcome {
+  const FilesystemAccessWithdrawn(super.path);
+}
+
+/// The user refused this request.
 @model
 final class FilesystemAccessDeclined extends FilesystemAccessOutcome {
   const FilesystemAccessDeclined(super.path);

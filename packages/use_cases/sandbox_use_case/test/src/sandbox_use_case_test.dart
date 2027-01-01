@@ -12,6 +12,8 @@ import 'package:sandbox_use_case/sandbox_use_case.dart';
 import 'package:test/test.dart';
 import 'package:tool_protocol/tool_protocol.dart';
 
+class _Dispatch extends Mock implements ToolDispatch {}
+
 class _MockSandboxRepository extends Mock implements SandboxRepository {}
 
 const _grantsKey = 'app.sandbox_write_grants';
@@ -28,8 +30,14 @@ void main() {
     registerFallbackValue(
       const NeedsConsent(AccessTarget('/a', '/a', '/a', 'id'), '/a'),
     );
-    registerFallbackValue((String path) => const PolicyApplied());
-    registerFallbackValue(() => false);
+    registerFallbackValue(
+      GrantCandidate(
+        const SandboxSpec(workspaceRoot: '/'),
+        const AccessTarget('/a', '/a', '/a', 'id'),
+        AccessMode.write,
+      ),
+    );
+    registerFallbackValue(const PolicyApplied());
   });
 
   late _MockSandboxRepository sandboxes;
@@ -66,18 +74,17 @@ void main() {
     when(
       () => sandboxes.forget(mode: any(named: 'mode')),
     ).thenAnswer((_) async => const PolicyApplied());
-    when(
-      () => sandboxes.grant(
-        any(),
-        persist: any(named: 'persist'),
-        cancelled: any(named: 'cancelled'),
-      ),
-    ).thenAnswer((call) async {
+    when(() => sandboxes.prepareGrant(any())).thenAnswer((call) async {
       final ask = call.positionalArguments.single as NeedsConsent;
-      final save =
-          call.namedArguments[#persist] as PolicyChange Function(String);
-      return save(ask.target.path);
+      return GrantCandidate(
+        (active as SandboxPlanned).spec,
+        ask.target,
+        ask.mode,
+      );
     });
+    when(() => sandboxes.finishGrant(any(), any())).thenAnswer(
+      (call) async => call.positionalArguments.last as PolicyChange,
+    );
     when(() => sandboxes.readiness).thenAnswer((_) => readiness);
   });
 
@@ -232,7 +239,9 @@ void main() {
       String tool = requestWriteAccessName,
       String reason = 'dart pub get keeps packages there',
       String agentId = 'primary',
+      ToolDispatch? dispatch,
     }) => ToolCallInvocation(
+      dispatch: dispatch,
       identity: ToolCallIdentity(
         conversationId: 'c',
         agentId: agentId,
@@ -261,11 +270,7 @@ void main() {
     }
 
     void onGrant(PolicyChange result) => when(
-      () => sandboxes.grant(
-        any(),
-        persist: any(named: 'persist'),
-        cancelled: any(named: 'cancelled'),
-      ),
+      () => sandboxes.prepareGrant(any()),
     ).thenAnswer((_) async => result);
 
     test(
@@ -277,10 +282,9 @@ void main() {
             verify(() => sandboxes.configure(captureAny())).captured.single
                 as SandboxPolicy;
         expect(policy.scope, GrantScope.session);
-        onGrant(const PolicyApplied());
         final job = await useCase.respond(invocation('/shared'));
         final request = useCase.pendingApproval.value!;
-        expect(request.callId, 'call-1');
+        expect(request.identity, invocation('/shared').identity);
         useCase.answerApproval(request.id, allow: true);
         expect(await job.settled, isA<JobSucceeded>());
         expect(config[_grantsKey], isEmpty);
@@ -380,11 +384,7 @@ void main() {
       expect(await first.settled, isA<JobFailed>());
       expect(await second.settled, isA<JobFailed>());
       verifyNever(
-        () => sandboxes.grant(
-          any(),
-          persist: any(named: 'persist'),
-          cancelled: any(named: 'cancelled'),
-        ),
+        () => sandboxes.prepareGrant(any()),
       );
     });
 
@@ -397,11 +397,7 @@ void main() {
       expect(useCase.pendingApproval.value, isNull);
       verify(() => sandboxes.configure(null)).called(1);
       verifyNever(
-        () => sandboxes.grant(
-          any(),
-          persist: any(named: 'persist'),
-          cancelled: any(named: 'cancelled'),
-        ),
+        () => sandboxes.prepareGrant(any()),
       );
       await useCase.dispose();
     });
@@ -418,11 +414,7 @@ void main() {
       expect(await job.settled, isA<JobFailed>());
       expect(config[_grantsKey], isEmpty);
       verifyNever(
-        () => sandboxes.grant(
-          any(),
-          persist: any(named: 'persist'),
-          cancelled: any(named: 'cancelled'),
-        ),
+        () => sandboxes.prepareGrant(any()),
       );
       await useCase.dispose();
     });
@@ -673,6 +665,12 @@ void main() {
       setup(useCase);
 
       final first = await ask(useCase, '~/.pub-cache', allow: false);
+      verify(
+        () => sandboxes.decline(AccessMode.write, '/home/cow/.pub-cache'),
+      ).called(1);
+      when(() => sandboxes.evaluate('~/.pub-cache')).thenReturn(
+        const AccessDenied('/home/cow/.pub-cache', 'denied by sandbox policy'),
+      );
       final again = await useCase.respond(invocation('~/.pub-cache'));
 
       expect(
@@ -683,16 +681,161 @@ void main() {
           contains('declined'),
         ),
       );
-      expect(await again.settled, isA<JobFailed>());
+      expect(
+        await again.settled,
+        isA<JobFailed>().having(
+          (failed) => failed.message,
+          'reason',
+          allOf(contains('policy'), isNot(contains('user'))),
+        ),
+      );
       expect(useCase.pendingApproval.value, isNull);
       expect(config[_grantsKey], isEmpty);
       verifyNever(
-        () => sandboxes.grant(
-          any(),
-          persist: any(named: 'persist'),
-          cancelled: any(named: 'cancelled'),
-        ),
+        () => sandboxes.prepareGrant(any()),
       );
+    });
+
+    test('revoked approvals cannot become remembered denials', () async {
+      final useCase = useCaseWith();
+      addTearDown(useCase.dispose);
+      setup(useCase);
+      final dispatch = _Dispatch();
+      when(() => dispatch.current).thenReturn(true);
+      final job = await useCase.respond(
+        invocation('/outside', dispatch: dispatch),
+      );
+      final id = useCase.pendingApproval.value!.id;
+      when(() => dispatch.current).thenReturn(false);
+      useCase.answerApproval(id, allow: false);
+      expect(await job.settled, isA<JobCanceled>());
+      verifyNever(() => sandboxes.decline(any(), any()));
+    });
+
+    test(
+      'withdrawal during warmup awaits restoration before settling',
+      () async {
+        final useCase = useCaseWith();
+        addTearDown(useCase.dispose);
+        setup(useCase);
+        final warm = Completer<GrantPreparation>();
+        final restore = Completer<PolicyChange>();
+        when(
+          () => sandboxes.prepareGrant(any()),
+        ).thenAnswer((_) => warm.future);
+        when(
+          () => sandboxes.finishGrant(any(), any()),
+        ).thenAnswer((_) => restore.future);
+        final job = await useCase.respond(invocation('/outside'));
+        useCase.answerApproval(useCase.pendingApproval.value!.id, allow: true);
+        await pumpEventQueue();
+        job.stop();
+        warm.complete(
+          GrantCandidate(
+            const SandboxSpec(workspaceRoot: '/'),
+            const AccessTarget('/outside', '/outside', '/outside', 'id'),
+            AccessMode.write,
+          ),
+        );
+        await pumpEventQueue();
+        expect(job.outcome, isNull);
+        expect(config[_grantsKey], isEmpty);
+        verifyNever(() => sandboxes.validateGrant(any()));
+        restore.complete(const PolicyRejected('withdrawn'));
+        expect(await job.settled, isA<JobCanceled>());
+      },
+    );
+
+    test('an intervening checkout invalidates a warmed approval', () async {
+      final useCase = useCaseWith();
+      addTearDown(useCase.dispose);
+      setup(useCase);
+      final dispatch = _Dispatch();
+      final checkout = Completer<void>();
+      var calls = 0;
+      when(() => dispatch.resumed).thenAnswer(
+        (_) => ++calls == 1 ? Future<void>.value() : checkout.future,
+      );
+      when(() => dispatch.current).thenReturn(true);
+      final job = await useCase.respond(
+        invocation('/outside', dispatch: dispatch),
+      );
+      useCase.answerApproval(useCase.pendingApproval.value!.id, allow: true);
+      await pumpEventQueue();
+      verify(() => sandboxes.prepareGrant(any())).called(1);
+      expect(config[_grantsKey], isEmpty);
+      when(() => dispatch.current).thenReturn(false);
+      checkout.complete();
+      expect(await job.settled, isA<JobCanceled>());
+      expect(config[_grantsKey], isEmpty);
+      verify(
+        () => sandboxes.finishGrant(any(), any(that: isA<PolicyRejected>())),
+      ).called(1);
+    });
+
+    test('withdrawal after publication does not undo policy', () async {
+      final useCase = useCaseWith();
+      addTearDown(useCase.dispose);
+      setup(useCase);
+      final finish = Completer<PolicyChange>();
+      when(
+        () => sandboxes.finishGrant(any(), any()),
+      ).thenAnswer((_) => finish.future);
+      final job = await useCase.respond(invocation('/outside'));
+      useCase.answerApproval(useCase.pendingApproval.value!.id, allow: true);
+      await pumpEventQueue();
+      expect(config[_grantsKey], ['/outside']);
+      job.stop();
+      finish.complete(const PolicyApplied());
+      expect(await job.settled, isA<JobSucceeded>());
+      expect(config[_grantsKey], ['/outside']);
+    });
+
+    test(
+      'gate rejection does not publish even after a successful warmup',
+      () async {
+        final useCase = useCaseWith();
+        addTearDown(useCase.dispose);
+        setup(useCase);
+        when(
+          () => sandboxes.validateGrant(any()),
+        ).thenReturn(const PolicyRejected('target changed'));
+        expect(await ask(useCase, '/outside', allow: true), isA<JobFailed>());
+        expect(config[_grantsKey], isEmpty);
+      },
+    );
+
+    test('withdrawal releases an approval waiting on dispatch', () async {
+      final useCase = useCaseWith();
+      addTearDown(useCase.dispose);
+      setup(useCase);
+      final dispatch = _Dispatch();
+      when(() => dispatch.resumed).thenAnswer((_) => Completer<void>().future);
+      when(() => dispatch.current).thenReturn(true);
+      final job = await useCase.respond(
+        invocation('/outside', dispatch: dispatch),
+      );
+      final id = useCase.pendingApproval.value!.id;
+      useCase.answerApproval(id, allow: true);
+      await pumpEventQueue();
+      useCase.withdrawApproval(id);
+      expect(await job.settled, isA<JobCanceled>());
+      verifyNever(() => sandboxes.prepareGrant(any()));
+    });
+
+    test('an uncertain publication is reported to the policy owner', () async {
+      final useCase = useCaseWith();
+      addTearDown(useCase.dispose);
+      setup(useCase);
+      when(
+        () => sandboxes.validateGrant(any()),
+      ).thenThrow(StateError('failed'));
+      expect(await ask(useCase, '/outside', allow: true), isA<JobFailed>());
+      verify(
+        () =>
+            sandboxes.finishGrant(any(), any(that: isA<PublicationUnknown>())),
+      ).called(1);
+      expect(config[_grantsKey], isEmpty);
     });
 
     test('stopping the call withdraws the ask without a no', () async {

@@ -110,7 +110,9 @@ void main() {
     pending = {};
     reads = {};
     when(() => outputs.newest).thenReturn([]);
-    when(() => outputs.lookup(any(), any())).thenAnswer((invocation) {
+    when(
+      () => outputs.lookup(any(), any(), kind: ToolOutputKind.text),
+    ).thenAnswer((invocation) {
       final args = invocation.positionalArguments.cast<String>();
       return selected(args.first, args.last);
     });

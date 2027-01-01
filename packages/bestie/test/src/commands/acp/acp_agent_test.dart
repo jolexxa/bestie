@@ -505,11 +505,15 @@ void main() {
 
   const ask = FilesystemApproval(
     id: 'q',
-    callId: 'call1',
     path: '/tmp/notes',
     shownPath: '/tmp/notes',
     reason: 'rename',
-    agentId: 'primary',
+    identity: ToolCallIdentity(
+      conversationId: 'session',
+      agentId: 'primary',
+      responseId: 'response',
+      callId: 'call1',
+    ),
   );
 
   void selectPermission(Map<String, dynamic> request, String optionId) {
@@ -528,8 +532,12 @@ void main() {
 
   const command = CommandApproval(
     id: 'c',
-    agentId: 'child',
-    callId: 'tool',
+    identity: ToolCallIdentity(
+      conversationId: 'session',
+      agentId: 'child',
+      responseId: 'response',
+      callId: 'tool',
+    ),
     reason: 'runtime',
     command: 'dart run',
     directory: '/work',
@@ -580,7 +588,12 @@ void main() {
     asks.add(
       const FilesystemApproval(
         id: 'read',
-        agentId: 'child',
+        identity: ToolCallIdentity(
+          conversationId: 'session',
+          agentId: 'child',
+          responseId: 'response',
+          callId: 'read',
+        ),
         path: '/one',
         shownPath: '/one',
         reason: 'load',

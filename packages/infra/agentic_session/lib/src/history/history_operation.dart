@@ -139,6 +139,14 @@ sealed class Delivery extends HistoryOperation with DeliveryMappable {
   Iterable<String> get references => [producerId, ...dependencies];
 }
 
+/// The first delivery establishes both the worker and the delegation.
+@MappableClass(generateMethods: _codec)
+final class WorkerAssignment with WorkerAssignmentMappable {
+  const WorkerAssignment({required this.id, required this.name});
+  final String id;
+  final String name;
+}
+
 @MappableClass(discriminatorValue: 'message', generateMethods: _codec)
 final class MessageDelivery extends Delivery with MessageDeliveryMappable {
   MessageDelivery({
@@ -147,9 +155,13 @@ final class MessageDelivery extends Delivery with MessageDeliveryMappable {
     required super.producerId,
     required super.recipientId,
     required this.message,
+    this.opens,
+    this.targetAssignmentId,
     super.dependencies,
   });
   final AgentMessage message;
+  final WorkerAssignment? opens;
+  final String? targetAssignmentId;
 }
 
 @MappableClass(discriminatorValue: 'report', generateMethods: _codec)

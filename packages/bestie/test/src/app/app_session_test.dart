@@ -402,14 +402,13 @@ void main() {
       isTrue,
     );
     await pumpEventQueue();
-    final pending = context.pending(const []);
-    expect(
-      (pending.single.blocks.single as TranscriptParagraphBlock).text,
-      contains('sandbox is disabled'),
-    );
-    expect(context.launch(pending), isTrue);
-    expect(await context.accept(pending), isTrue);
-    expect(context.pending([pending.single.id]), isEmpty);
+    final required = context.requirements;
+    expect(required.messages.single, contains('sandbox is disabled'));
+    expect(required.current, isTrue);
+    expect(context.pending(const []), isEmpty);
+    expect(context.launch(const []), isTrue);
+    expect(await context.accept(const []), isTrue);
+    expect(context.requirements.messages, required.messages);
     when(() => runtime.disposeAgent(agent)).thenAnswer(
       (_) async => const DisposeAgentRejected(
         reason: AgentRuntimeRejectionReason.schedulerFailure,

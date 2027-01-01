@@ -112,6 +112,14 @@ void main() {
       ),
     );
     registerFallbackValue(const TextBody(''));
+    registerFallbackValue(
+      const ToolCallIdentity(
+        conversationId: 'conversation-1',
+        agentId: primaryAgentSessionId,
+        responseId: 'r',
+        callId: 'c',
+      ),
+    );
     registerFallbackValue(const SamplingOptions(seed: 0));
     registerFallbackValue(const TurnOptions.baseline(''));
     registerFallbackValue(
@@ -147,7 +155,34 @@ void main() {
     late _MockAgentRepository agents;
     late _Replacement replacement;
     late BehaviorSubject<bool> needsSave;
-    late BehaviorSubject<ComposerDraft?> drafts;
+    late BehaviorSubject<AgentSnapshot> snapshots;
+    late BehaviorSubject<bool> availability;
+
+    AgentAvailable snapshot({
+      String id = primaryAgentSessionId,
+      String openId = 'open',
+      ConversationState conversation = _idle,
+      FollowUpQueueState queue = FollowUpQueueState.empty,
+      ComposerDraft? draft,
+    }) => AgentAvailable(
+      openId: openId,
+      agentId: id,
+      committed: _transcript(),
+      positionId: null,
+      conversation: conversation,
+      followUps: queue,
+      draft: draft,
+    );
+
+    BehaviorSubject<AgentSnapshot> observe(AgentSnapshot value) {
+      final stream = BehaviorSubject<AgentSnapshot>.seeded(value);
+      when(
+        () => agents.observe(value.agentId),
+      ).thenAnswer((_) => stream.stream);
+      addTearDown(stream.close);
+      return stream;
+    }
+
     late _MockAgentSession session;
     late FollowUpQueue followUps;
     late BehaviorSubject<ApprovalRequest?> approvals;
@@ -209,10 +244,22 @@ void main() {
       replacement = _Replacement();
       when(() => agents.openId).thenReturn('open');
       needsSave = BehaviorSubject.seeded(false);
-      drafts = BehaviorSubject.seeded(null);
+      when(() => agents.observe(any())).thenAnswer((call) {
+        final id = call.positionalArguments.single as AgentSessionId;
+        return BehaviorSubject<AgentSnapshot>.seeded(
+          AgentUnavailable(
+            openId: 'open',
+            agentId: id,
+          ),
+        );
+      });
+      availability = BehaviorSubject.seeded(true);
+      addTearDown(availability.close);
+      when(
+        () => agents.modelSwitchAvailability,
+      ).thenAnswer((_) => availability.stream);
+      snapshots = observe(snapshot());
       when(() => agents.needsSave).thenAnswer((_) => needsSave.stream);
-      when(() => agents.drafts).thenAnswer((_) => drafts.stream);
-      when(() => agents.draft).thenAnswer((_) => drafts.value);
       when(() => agents.submit(any(), any())).thenAnswer((_) async => true);
       when(() => agents.rewindTargets).thenReturn(const [_target]);
       when(
@@ -271,7 +318,6 @@ void main() {
     tearDown(() async {
       await useCase.dispose();
       await needsSave.close();
-      await drafts.close();
       await approvals.close();
       await followUps.dispose();
       await convController.close();
@@ -412,7 +458,7 @@ void main() {
       expect(useCase.conversationStream, isA<Stream<ConversationState>>());
     });
 
-    test('a pool snapshot ticks the conversation stream', () async {
+    test('pool snapshots leave the primary conversation alone', () async {
       final ticks = <ConversationState>[];
       final listener = useCase.conversationStream.listen(ticks.add);
       addTearDown(listener.cancel);
@@ -488,7 +534,7 @@ void main() {
         await answer(
           invocation(
             agentReadName,
-            arguments: const {'name': 'SUB1', 'after': 9},
+            arguments: const {'target': 'sub-1', 'after': 9},
           ),
         ),
         contains('cursor string'),
@@ -507,7 +553,7 @@ void main() {
       );
       expect(
         await answer(
-          invocation(agentReadName, arguments: const {'name': 'SUB1'}),
+          invocation(agentReadName, arguments: const {'target': 'sub-1'}),
         ),
         'ready to watch',
       );
@@ -515,7 +561,7 @@ void main() {
         await answer(
           invocation(
             agentReadName,
-            arguments: const {'name': 'SUB1'},
+            arguments: const {'target': 'sub-1'},
             maxOutputChars: 4,
           ),
         ),
@@ -536,8 +582,10 @@ void main() {
       when(
         participant.interrupt,
       ).thenAnswer((_) async => const InterruptionAccepted());
+      final call = observe(snapshot(id: 'call'));
       expect(useCase.hasQueuedFollowUpsFor('call'), isFalse);
       followUps.appendDraft('voice draft');
+      call.add(snapshot(id: 'call', queue: followUps.state));
       expect(useCase.hasQueuedFollowUpsFor('call'), isTrue);
       expect(await useCase.interruptTurn('call'), isA<InterruptionAccepted>());
       expect(
@@ -759,7 +807,7 @@ void main() {
           invocation(
             agentReadName,
             caller: 'call',
-            arguments: const {'name': 'BESTIE'},
+            arguments: const {'target': 'open'},
           ),
         ),
         contains(
@@ -788,7 +836,7 @@ void main() {
         invocation(
           agentReadName,
           caller: 'call',
-          arguments: const {'name': 'BESTIE'},
+          arguments: const {'target': 'open'},
         ),
       );
       expect(result, contains('message\n\nJob running'));
@@ -803,28 +851,25 @@ void main() {
     });
 
     setUp(() {
-      when(() => agents.agentNamed(any())).thenReturn(null);
-      when(
-        () => agents.agentNamed(primaryAgentName),
-      ).thenReturn(primaryAgentSessionId);
-      when(
-        () => agents.agentNamed(const AgentName('SUB1')),
-      ).thenReturn('sub-1');
+      when(() => agents.resolveAgent(any(), any())).thenReturn(null);
+      when(() => agents.resolveAgent(any(), 'open')).thenReturn(
+        const AgentAddress(name: 'BESTIE', target: primaryAgentSessionId),
+      );
+      when(() => agents.resolveAgent(any(), 'sub-1')).thenReturn(
+        const AgentAddress(name: 'SUB1', target: 'sub-1'),
+      );
     });
 
-    test('refuses a name no agent goes by, or one that cannot be a name, '
-        'without reaching it', () async {
-      expect(
-        await answer(invocation(agentEndName, arguments: {'name': 'ghost'})),
-        'No agent named GHOST.',
-      );
-      expect(
-        await answer(invocation(agentReadName, arguments: {'name': 'ghost'})),
-        'No agent named GHOST.',
-      );
+    test('expired and missing references cannot reach a successor', () async {
+      for (final operation in [agentEndName, agentReadName]) {
+        expect(
+          await answer(invocation(operation, arguments: {'target': 'ghost'})),
+          contains('expired target'),
+        );
+      }
       expect(
         await answer(invocation(agentEndName)),
-        contains('Agent names are'),
+        contains('expired target'),
       );
       verifyNever(() => agents.endSubagent(any()));
     });
@@ -932,8 +977,10 @@ void main() {
         ).thenReturn(const AgentStopping());
 
         expect(
-          await answer(invocation(agentEndName, arguments: {'name': 'sub1'})),
-          'Ending agent SUB1; a message follows once it has stopped.',
+          await answer(
+            invocation(agentEndName, arguments: {'target': 'sub-1'}),
+          ),
+          'Ending agent SUB1. A message follows once it has stopped.',
         );
       });
 
@@ -943,7 +990,7 @@ void main() {
         ).thenReturn(const AgentNotRunning());
 
         final job = await useCase.respond(
-          invocation(agentEndName, arguments: {'name': 'sub1'}),
+          invocation(agentEndName, arguments: {'target': 'sub-1'}),
         );
 
         expect(await job.settled, isA<JobFailed>());
@@ -969,20 +1016,47 @@ void main() {
         ),
       );
 
+      test('lookup and wake use separate references', () async {
+        when(
+          () => agents.lookupAgent(any(), const AgentName('SUB1')),
+        ).thenReturn(
+          const AgentAddress(name: 'SUB1', target: 'assignment', wake: 'once'),
+        );
+        final lookup = await messaging({'action': 'lookup', 'name': 'sub1'});
+        final result = await lookup.settled as JobSucceeded;
+        expect(result.content, allOf(contains('assignment'), contains('once')));
+        when(
+          () => agents.wakeSubagent(
+            caller: any(named: 'caller'),
+            target: 'once',
+            prompt: 'explain',
+          ),
+        ).thenAnswer(
+          (_) async => const SubagentStarted('sub-1', assignmentId: 'next'),
+        );
+        final wake = await messaging({
+          'action': 'wake',
+          'target': 'once',
+          'text': 'explain',
+        });
+        expect((await wake.settled as JobSucceeded).content, contains('next'));
+      });
+
       void sending(SendResult result) => when(
         () => agents.send(
           from: any(named: 'from'),
           to: any(named: 'to'),
           body: any(named: 'body'),
         ),
-      ).thenReturn(result);
+      ).thenAnswer((_) async => result);
 
       test(
         'a tracked request tells the caller the notification is automatic',
         () async {
           sending(const Sent(notice: ReplyNotice.turnEnded));
           final job = await messaging({
-            'to': 'bestie',
+            'action': 'send',
+            'target': 'open',
             'text': 'please check',
           }, from: 'voice');
           final result = await job.settled as JobSucceeded;
@@ -994,7 +1068,11 @@ void main() {
       test('sends the text from the caller to the agent it names', () async {
         sending(const Sent());
 
-        final job = await messaging({'to': ' bestie ', 'text': ' done? '});
+        final job = await messaging({
+          'action': 'send',
+          'target': ' open ',
+          'text': ' done? ',
+        });
 
         expect(
           await job.settled,
@@ -1021,21 +1099,29 @@ void main() {
 
       test('fails when no running agent can read it', () async {
         when(
-          () => agents.agentNamed(const AgentName('SUB2')),
-        ).thenReturn('sub-2');
+          () => agents.resolveAgent(any(), 'sub-2'),
+        ).thenReturn(const AgentAddress(name: 'SUB2', target: 'sub-2'));
         sending(const NoSuchAgent());
-        final nobody = await messaging({'to': 'sub2', 'text': 'hi'});
+        final nobody = await messaging({
+          'action': 'send',
+          'target': 'sub-2',
+          'text': 'hi',
+        });
         expect(
           await nobody.settled,
           isA<JobFailed>().having(
             (failed) => failed.message,
             'message',
-            'No agent named SUB2.',
+            contains('expired target'),
           ),
         );
 
         sending(const AgentSettled());
-        final settled = await messaging({'to': 'sub2', 'text': 'hi'});
+        final settled = await messaging({
+          'action': 'send',
+          'target': 'sub-2',
+          'text': 'hi',
+        });
         expect(
           await settled.settled,
           isA<JobFailed>().having(
@@ -1054,9 +1140,18 @@ void main() {
               JobSucceeded() => fail('Expected a refusal.'),
             };
 
-        expect(await refusal({'text': 'hi'}), contains('Agent names are'));
-        expect(await refusal({'to': 'bestie'}), contains('"text"'));
-        expect(await refusal({'to': 'sub1', 'text': 'hi'}), contains('itself'));
+        expect(
+          await refusal({'action': 'send', 'text': 'hi'}),
+          contains('expired target'),
+        );
+        expect(
+          await refusal({'action': 'send', 'target': 'open'}),
+          contains('"text"'),
+        );
+        expect(
+          await refusal({'action': 'send', 'target': 'sub-1', 'text': 'hi'}),
+          contains('itself'),
+        );
         verifyNever(
           () => agents.send(
             from: any(named: 'from'),
@@ -1080,11 +1175,11 @@ void main() {
       await answer(
         invocation(
           agentReadName,
-          arguments: {'name': 'sub1', 'include': agentTranscriptView},
+          arguments: {'target': 'sub-1', 'include': agentTranscriptView},
         ),
       );
       await answer(
-        invocation(agentReadName, arguments: {'name': 'sub1'}),
+        invocation(agentReadName, arguments: {'target': 'sub-1'}),
       );
 
       final asked = verify(
@@ -1111,7 +1206,7 @@ void main() {
       await answer(
         invocation(
           agentReadName,
-          arguments: {'name': 'sub1'},
+          arguments: {'target': 'sub-1'},
           maxOutputChars: 1000,
         ),
       );
@@ -1147,9 +1242,9 @@ void main() {
 
       expect(
         await answer(
-          invocation(agentReadName, arguments: {'name': 'sub1'}),
+          invocation(agentReadName, arguments: {'target': 'sub-1'}),
         ),
-        'part one\n\n[3 more — agent_read(name: "SUB1", after: "cursor-9")]',
+        'part one\n\n[3 more — agent_read(target: "sub-1", after: "cursor-9")]',
       );
     });
 
@@ -1168,7 +1263,7 @@ void main() {
 
       expect(
         await answer(
-          invocation(agentReadName, arguments: {'name': 'sub1'}),
+          invocation(agentReadName, arguments: {'target': 'sub-1'}),
         ),
         'all of it',
       );
@@ -1185,7 +1280,7 @@ void main() {
       ).thenAnswer((_) async => const SubagentReadBusy());
 
       final job = await useCase.respond(
-        invocation(agentReadName, arguments: {'name': 'sub1'}),
+        invocation(agentReadName, arguments: {'target': 'sub-1'}),
       );
 
       expect(await job.settled, isA<JobSucceeded>());
@@ -1206,14 +1301,14 @@ void main() {
         await answer(
           invocation(
             agentReadName,
-            arguments: {'name': 'sub1', 'after': 'cursor-9'},
+            arguments: {'target': 'sub-1', 'after': 'cursor-9'},
           ),
         ),
         contains('Fully read'),
       );
       expect(
         await answer(
-          invocation(agentReadName, arguments: {'name': 'sub1'}),
+          invocation(agentReadName, arguments: {'target': 'sub-1'}),
         ),
         contains('produced nothing'),
       );
@@ -1240,7 +1335,7 @@ void main() {
 
           expect(
             await answer(
-              invocation(agentReadName, arguments: {'name': 'sub1'}),
+              invocation(agentReadName, arguments: {'target': 'sub-1'}),
             ),
             contains(entry.value),
           );
@@ -1254,7 +1349,7 @@ void main() {
         conversationPhase: ConversationPhase.idle,
       );
       const failure = TurnFailure(reason: AgentRunFailureReason.loopFailed);
-      when(() => session.state).thenReturn(idle);
+      snapshots.add(snapshot());
       when(() => session.failure).thenReturn(failure);
 
       expect(useCase.conversationState, idle);
@@ -1263,30 +1358,14 @@ void main() {
 
     // ── Viewed session (primary vs subagent) ────────────────
 
-    final subagents = <String, _MockAgentSession>{};
-
-    /// Stubs subagent [id] and returns the controller that feeds its stream.
-    StreamController<ConversationState> stubSubagent(
+    BehaviorSubject<AgentSnapshot> stubSubagent(
       String id,
       ConversationState state,
-    ) {
-      final subagent = _MockAgentSession();
-      final ctrl = StreamController<ConversationState>.broadcast();
-      final queue = FollowUpQueue();
-      addTearDown(ctrl.close);
-      addTearDown(queue.dispose);
-      when(() => subagent.stream).thenAnswer((_) => ctrl.stream);
-      when(() => subagent.state).thenReturn(state);
-      when(() => subagent.followUps).thenReturn(queue);
-      when(() => subagent.submit(any())).thenReturn(false);
-      when(() => agents.sessionFor(id)).thenReturn(subagent);
-      subagents[id] = subagent;
-      return ctrl;
-    }
+    ) => observe(snapshot(id: id, conversation: state));
 
     test('shows the primary until told otherwise', () {
       expect(useCase.viewedSessionId, primaryAgentSessionId);
-      expect(useCase.viewedSessionStream.value, primaryAgentSessionId);
+      expect(useCase.viewedSnapshot.value.agentId, primaryAgentSessionId);
     });
 
     test('only dismissing the viewed call returns to BESTIE', () async {
@@ -1343,68 +1422,88 @@ void main() {
       addTearDown(listener.cancel);
 
       useCase.viewSession('subagent:x');
-      subagentStates.add(_idle);
+      subagentStates.add(snapshot(id: 'subagent:x'));
       await Future<void>.delayed(Duration.zero);
 
-      expect(ticks, isEmpty);
+      expect(ticks, [same(_idle)]);
     });
 
-    test('conversationStateOf reads a session by id, nothing for an '
-        'unknown one', () {
-      const subState = ConversationIdle(
-        timeline: ConversationTimeline.empty,
-        conversationPhase: ConversationPhase.idle,
-      );
-      stubSubagent('subagent:x', subState);
+    test(
+      'replays the selected turn and queue and drops obsolete emissions',
+      () async {
+        const inProgress = TurnInProgress(
+          timeline: ConversationTimeline.empty,
+          conversationPhase: ConversationPhase.turnInFlight,
+          activity: TurnActivity.responding,
+        );
+        final pending = FollowUpQueueState(
+          waiting: const [],
+          drafts: const [UserDraft('more')],
+        );
+        final active = snapshot(
+          id: 'Alice',
+          conversation: inProgress,
+          queue: pending,
+        );
+        final worker = observe(active);
+        useCase.viewSession('Alice');
+        expect(useCase.viewedSnapshot.value, same(active));
+        expect(await useCase.viewedConversation.first, same(inProgress));
+        expect(await useCase.viewedFollowUps.first, same(pending));
+        final changes = <AgentSnapshot>[];
+        final listener = useCase.viewedSnapshot.listen(changes.add);
+        addTearDown(listener.cancel);
+        await pumpEventQueue();
+        worker
+          ..add(snapshot(id: 'Alice', openId: 'old'))
+          ..add(snapshot(id: 'another'));
+        await pumpEventQueue();
+        expect(changes, [same(active)]);
+        worker.add(snapshot(id: 'Alice'));
+        useCase.viewSession('missing');
+        expect(useCase.viewedSnapshot.value, isA<AgentUnavailable>());
+        await pumpEventQueue();
+        expect(worker.hasListener, isFalse);
+        expect(changes.last, isA<AgentUnavailable>());
+        expect(await useCase.viewedConversation.first, isNull);
+        expect(await useCase.viewedFollowUps.first, isNull);
+        useCase.viewSession(primaryAgentSessionId);
+        expect(useCase.viewedSnapshot.value, same(snapshots.value));
+      },
+    );
 
-      expect(useCase.conversationStateOf('subagent:x'), same(subState));
-      expect(useCase.conversationStateOf(primaryAgentSessionId), same(_idle));
-      expect(useCase.conversationStateOf('nobody'), isNull);
+    test('a previous open cannot provide the new selection', () async {
+      final stale = observe(snapshot(id: 'worker', openId: 'obsolete'));
+      useCase.viewSession('worker');
+      expect(useCase.viewedSnapshot.value, isA<AgentUnavailable>());
+      expect(stale.hasListener, isFalse);
+      final current = observe(snapshot(id: 'worker'));
+      useCase.viewSession('worker');
+      expect(useCase.viewedSnapshot.value, same(current.value));
+      current.add(const AgentUnavailable(openId: 'open', agentId: 'worker'));
+      await pumpEventQueue();
+      expect(current.hasListener, isFalse);
+      expect(useCase.viewedSnapshot.value, isA<AgentUnavailable>());
     });
 
-    test('conversationStreamOf follows a session by id, nothing for an '
-        'unknown one', () async {
-      final subagentStates = stubSubagent('subagent:x', _idle);
-      final seen = <ConversationState>[];
-      final listener = useCase
-          .conversationStreamOf('subagent:x')
-          .listen(
-            seen.add,
-          );
-      addTearDown(listener.cancel);
-
-      subagentStates.add(_idle);
-      await Future<void>.delayed(Duration.zero);
-
-      expect(seen, [_idle]);
-      expect(await useCase.conversationStreamOf('nobody').isEmpty, isTrue);
-    });
-
-    test('followUpsStateOf reads a queue by id, nothing for an unknown '
-        'one', () {
-      stubSubagent('subagent:x', _idle);
-      subagents['subagent:x']!.followUps.appendDraft('first');
-
-      expect(useCase.followUpsStateOf('subagent:x')?.draft, 'first');
-      expect(
-        useCase.followUpsStateOf(primaryAgentSessionId),
-        FollowUpQueueState.empty,
-      );
-      expect(useCase.followUpsStateOf('nobody'), isNull);
-    });
-
-    test('followUpsOf follows a queue by id, nothing for an unknown '
-        'one', () async {
-      stubSubagent('subagent:x', _idle);
-      final seen = <FollowUpQueueState>[];
-      final listener = useCase.followUpsOf('subagent:x').listen(seen.add);
-      addTearDown(listener.cancel);
-
-      subagents['subagent:x']!.followUps.appendDraft('more');
-      await Future<void>.delayed(Duration.zero);
-
-      expect(seen.map((state) => state.draft), ['more']);
-      expect(await useCase.followUpsOf('nobody').isEmpty, isTrue);
+    test('stats follow only the selected pool subscription', () async {
+      final stats = StreamController<ChatContextStats?>.broadcast();
+      addTearDown(stats.close);
+      when(
+        () => agents.contextStats(primaryAgentSessionId),
+      ).thenAnswer((_) => stats.stream);
+      when(
+        () => agents.contextStats('worker'),
+      ).thenAnswer((_) => Stream.value(null));
+      final seen = <ChatContextStats?>[];
+      final watching = useCase.viewedStats.listen(seen.add);
+      addTearDown(watching.cancel);
+      await pumpEventQueue();
+      expect(stats.hasListener, isTrue);
+      useCase.viewSession('worker');
+      await pumpEventQueue();
+      expect(stats.hasListener, isFalse);
+      expect(seen, [null]);
     });
 
     test('statsFor reads the repository for that id', () {
@@ -1507,12 +1606,11 @@ void main() {
         await pumpEventQueue();
         expect(useCase.draft, isNull);
         const draft = ComposerDraft('saved', 'again');
-        when(() => agents.draft).thenReturn(draft);
-        when(() => agents.drafts).thenAnswer((_) => Stream.value(draft));
+        snapshots.add(snapshot(draft: draft));
         pending.complete(_rewound);
         expect(await request, same(_rewound));
         expect(useCase.draft, same(draft));
-        expect(await useCase.drafts.single, same(draft));
+        expect(await useCase.drafts.first, same(draft));
         expect(useCase.canRewind, isFalse);
         expect(await useCase.rewindTo(_target), isA<RewindUnavailable>());
         verify(() => agents.rewindTo(_target)).called(1);
@@ -1603,21 +1701,31 @@ void main() {
     test('approval notices only forward the pending identity', () async {
       const request = FilesystemApproval(
         id: 'ask',
-        agentId: primaryAgentSessionId,
+        identity: ToolCallIdentity(
+          conversationId: 'session',
+          agentId: primaryAgentSessionId,
+          responseId: 'response',
+          callId: 'ask',
+        ),
         path: '/private',
         shownPath: '/private',
         reason: 'run tests',
       );
       approvals.add(request);
       await Future<void>.delayed(Duration.zero);
-      verify(
-        () => agents.approvalChanged(
-          agentId: primaryAgentSessionId,
-          requestId: 'ask',
-        ),
-      ).called(1);
+      final pending =
+          verify(
+                () => agents.approvalChanged(
+                  captureAny(that: isA<LiveApproval>()),
+                ),
+              ).captured.single
+              as LiveApproval;
+      expect(pending.id, request.id);
+      expect(pending.identity, request.identity);
+      expect(pending.current, isTrue);
       clearInteractions(agents);
       approvals.add(null);
+      expect(pending.current, isFalse);
       await Future<void>.delayed(Duration.zero);
       verify(() => agents.approvalChanged()).called(1);
     });
@@ -1842,7 +1950,6 @@ void main() {
         final repository = _SpeechRepository();
         when(repository.acquire).thenReturn(SpeechAcquired(speech));
         final downloads = _Downloads();
-        final participant = _MockAgentSession();
         final access = Completer<SpeechPackAccess>();
         final closed = Completer<SpeechCloseResult>();
         final packs = BehaviorSubject<SpeechPackState>.seeded(pack);
@@ -1859,14 +1966,13 @@ void main() {
             reasoningMode: 'auto',
           ),
         ).thenAnswer((_) async => const SubagentStarted(id));
-        when(() => agents.sessionFor(id)).thenReturn(participant);
-        when(() => participant.turnSequence).thenReturn(0);
-        when(
-          () => participant.conversationPhase,
-        ).thenReturn(ConversationPhase.idle);
-        when(
-          () => participant.sequencedEvents,
-        ).thenAnswer((_) => const Stream.empty());
+        observe(snapshot(id: id));
+        when(() => agents.revokedVoice).thenAnswer((_) => const Stream.empty());
+        when(() => agents.voiceReservationId).thenReturn(id);
+        when(() => agents.voiceReady(id)).thenAnswer((_) async => true);
+        when(() => agents.voiceFeed(id)).thenReturn(
+          const VoiceTurnFeed(0, Stream.empty(), inTurn: false),
+        );
         when(() => speech.events).thenAnswer((_) => const Stream.empty());
         registerFallbackValue(models);
         when(
@@ -1929,7 +2035,9 @@ void main() {
         ).thenAnswer((_) async => _rewound);
         expect(await interactive.rewindTo(_target), same(_rewound));
         expect(interactive.voiceState.active, isTrue);
-        interactive.showVoice();
+        interactive
+          ..showVoice()
+          ..showVoice();
         expect(interactive.viewedSessionId, id);
         access.complete(
           SpeechPackInUse(
@@ -2431,7 +2539,7 @@ void main() {
 
     test('a refused replacement does not discard the draft', () async {
       const draft = ComposerDraft('id', 'unsent');
-      when(() => agents.draft).thenReturn(draft);
+      snapshots.add(snapshot(draft: draft));
       when(
         () => replacement.clear('open'),
       ).thenAnswer((_) async => const ConversationBusy());
@@ -2552,7 +2660,7 @@ void main() {
         expect(await firstGate(command), isA<Unavailable>());
         expect(await command.flow.invoke(answers), isA<CommandRejected>());
         verifyNever(() => agents.discardDraft(any()));
-        drafts.add(const ComposerDraft('held', 'edit'));
+        snapshots.add(snapshot(draft: const ComposerDraft('held', 'edit')));
         expect(await firstGate(command), isA<Available>());
         when(() => agents.discardDraft('held')).thenAnswer((_) async => false);
         expect(await command.flow.invoke(answers), isA<CommandRejected>());
@@ -2903,7 +3011,7 @@ void main() {
               ),
             ]);
             when(() => agents.hasOutstandingWork).thenReturn(false);
-            subagentsController.add(const []);
+            availability.add(true);
             await Future<void>.delayed(Duration.zero);
             expect(gates.last, isA<Available>());
           },
@@ -2991,7 +3099,14 @@ void main() {
           when(() => session.transcript).thenReturn(
             _transcript(),
           );
-          convController.add(_idle);
+          snapshots.add(
+            snapshot(
+              conversation: ConversationIdle(
+                timeline: ConversationTimeline.of([]),
+                conversationPhase: ConversationPhase.idle,
+              ),
+            ),
+          );
           await Future<void>.delayed(Duration.zero);
 
           expect(gates, [isA<Available>(), isA<Unavailable>()]);
@@ -3001,7 +3116,7 @@ void main() {
       test('stop follows a participant while the primary stays idle', () async {
         final command = commandById('chat.stop');
         final participant = _MockAgentSession();
-        when(() => participant.state).thenReturn(turnInFlight);
+        observe(snapshot(id: 'call', conversation: turnInFlight));
         when(() => participant.stream).thenAnswer((_) => const Stream.empty());
         when(() => agents.sessionFor('call')).thenReturn(participant);
         when(
@@ -3037,7 +3152,8 @@ void main() {
           isA<CommandRejected>(),
         );
 
-        when(() => session.state).thenReturn(turnInFlight);
+        snapshots.add(snapshot(conversation: turnInFlight));
+        await pumpEventQueue();
         expect(await firstGate(command), isA<Available>());
         expect(
           await command.flow.invoke(const Answers.empty()),

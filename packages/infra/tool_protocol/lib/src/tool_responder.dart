@@ -1,6 +1,7 @@
 import 'package:tool_protocol/src/models/job.dart';
 import 'package:tool_protocol/src/models/tool_call_identity.dart';
 import 'package:tool_protocol/src/tool_definitions.dart';
+import 'package:tool_protocol/src/tool_requester.dart';
 
 /// Feature-level owner of the jobs started by its tool vocabulary.
 abstract interface class ToolResponder {
@@ -23,9 +24,11 @@ final class ToolCallInvocation {
     required this.outputPath,
     required this.maxOutputChars,
     required this.arguments,
+    this.dispatch,
   });
 
   final ToolCallIdentity identity;
+  final ToolDispatch? dispatch;
   String get conversationId => identity.conversationId;
   String get agentId => identity.agentId;
   String get callId => identity.callId;
@@ -39,6 +42,7 @@ final class ToolCallInvocation {
 
   ToolCallInvocation withPath(String path) => ToolCallInvocation(
     identity: identity,
+    dispatch: dispatch,
     toolName: toolName,
     outputPath: outputPath,
     maxOutputChars: maxOutputChars,

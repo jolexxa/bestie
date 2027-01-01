@@ -23,6 +23,7 @@ interface class SubmissionPlanner {
     required int contextWindow,
     required CancellationToken cancellationToken,
     LaunchPermit? permit,
+    SubmissionRequirements? requirements,
     List<TranscriptEntry> optionalEntries = const [],
   }) {
     if (cancellationToken.isCancellationRequested) {
@@ -64,7 +65,7 @@ interface class SubmissionPlanner {
       ),
       _measurer
           .measure(
-            candidate,
+            candidate.withRequirements(requirements),
             cancellationToken: cancellationToken,
             permit: permit,
           )
@@ -95,4 +96,13 @@ final class _UnavailableMeasurer implements PromptMeasurer {
     required CancellationToken cancellationToken,
     LaunchPermit? permit,
   }) async => const MeasurementUnavailable();
+}
+
+/// The plan retains history and optional content. Live facts are sampled
+/// separately for measurement and each generation attempt.
+extension LiveSubmission on CompletionRequest {
+  CompletionRequest withRequirements(SubmissionRequirements? requirements) {
+    if (requirements == null || requirements.messages.isEmpty) return this;
+    return appending(requirements.messages.map(CompletionUserMessage.new));
+  }
 }

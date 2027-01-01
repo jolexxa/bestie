@@ -7,7 +7,6 @@ import 'package:agent_runtime_protocol/agent_runtime_protocol.dart'
     show
         AgentRuntime,
         AgentRuntimeRejectionReason,
-        ContextPoolSnapshot,
         DisposeRuntimeFailed,
         DisposeRuntimeResult,
         DisposeRuntimeSucceeded,
@@ -89,7 +88,16 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
       speed: configKeys.speechSpeed.global,
     );
     _voice = voice.attach(agentRepository, providerRepository, selection);
-    _navigation = _voice?.navigation.listen(_viewedSession.add);
+    _primarySnapshot = _agents.observe(primaryAgentSessionId);
+    _viewed = BehaviorSubject.seeded(_primarySnapshot.value, sync: true);
+    _observeSelection(_primarySnapshot);
+    _navigation = _voice?.navigation.listen((id) {
+      if (id == viewedSessionId && _viewed.value is AgentAvailable) {
+        _viewed.add(_viewed.value);
+      } else {
+        viewSession(id);
+      }
+    });
     _voiceCommands = switch (_voice) {
       final call? => VoiceCommands(call, providerRepository, selection),
       null => null,
@@ -97,8 +105,7 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
     _approvalSub = approvals?.listen((request) {
       if (approvals.value != request) return;
       _agents.approvalChanged(
-        agentId: request?.agentId,
-        requestId: request?.id,
+        request == null ? null : _LiveApproval(approvals, request),
       );
     });
     _resumeSub = resumes.listen(_onResume);
@@ -108,19 +115,8 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
       _voice,
       _reasoningMode.sink,
     );
-    _sessionSub = _primary.stream.listen(_conversationController.add);
-    _conversationController.add(_primary.state);
     _attachIfReady(_providers.status);
     _providerStatusSub = _providers.statusStream.listen(_onProviderStatus);
-    // Pool occupancy moves while the primary sits idle, so tick the render
-    // surface on every snapshot.
-    _poolSub = _agents.poolStream.listen(
-      (_) => _conversationController.add(_primary.state),
-    );
-    // Whether a conversation may be swapped out depends on the roster too.
-    _subagentsSub = _agents.subagentsStream.listen(
-      (_) => _conversationController.add(_primary.state),
-    );
     // The repository is told what to run under rather than reading it; a
     // change to one field still sends the whole composite.
     _agents.configuration = _agentConfiguration;
@@ -281,20 +277,11 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
   StreamSubscription<ApprovalRequest?>? _approvalSub;
   late final _SessionLifecycle _lifecycle;
   late final StreamSubscription<ProviderStatus> _providerStatusSub;
-  late final StreamSubscription<ContextPoolSnapshot> _poolSub;
-  late final StreamSubscription<List<SubagentSummary>> _subagentsSub;
   late final StreamSubscription<double> _compactionSub;
   late final StreamSubscription<int> _toolCharsSub;
-  late final StreamSubscription<ConversationState> _sessionSub;
-
-  /// Which session the chat shows, as the view sets it.
-  final _viewedSession = BehaviorSubject<AgentSessionId>.seeded(
-    primaryAgentSessionId,
-  );
-
-  /// Re-evaluate ticks; the state carried is the primary's.
-  final _conversationController =
-      StreamController<ConversationState>.broadcast();
+  late final ValueStream<AgentSnapshot> _primarySnapshot;
+  late final BehaviorSubject<AgentSnapshot> _viewed;
+  StreamSubscription<AgentSnapshot>? _observation;
 
   /// Fires when the palette asks for a rewind, so the surface can start the
   /// pick.
@@ -325,7 +312,7 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
 
   Future<void> dismissVoice(AgentSessionId id) async {
     final result = await _agents.dismissVoice(id);
-    if (result == VoiceDismissal.unavailable || _viewedSession.isClosed) return;
+    if (result == VoiceDismissal.unavailable || _viewed.isClosed) return;
     if (viewedSessionId == id) viewSession(primaryAgentSessionId);
   }
 
@@ -386,50 +373,58 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
 
   // ── Viewed session ────────────────────────────────────────
 
-  /// Which session the chat shows.
-  AgentSessionId get viewedSessionId => _viewedSession.value;
+  AgentSessionId get viewedSessionId => _viewed.value.agentId;
+  Stream<AgentSessionId> get viewedSessionStream =>
+      viewedSnapshot.map((snapshot) => snapshot.agentId).distinct();
 
-  /// Which session the chat shows, now and as it changes.
-  ValueStream<AgentSessionId> get viewedSessionStream => _viewedSession.stream;
+  ValueStream<AgentSnapshot> get viewedSnapshot => _viewed.stream;
+  Stream<ConversationState?> get viewedConversation =>
+      viewedSnapshot.map((snapshot) => snapshot.conversation).distinct();
+  Stream<FollowUpQueueState?> get viewedFollowUps =>
+      viewedSnapshot.map((snapshot) => snapshot.followUps).distinct();
 
-  /// Records that the chat now shows session [id].
   void viewSession(AgentSessionId id) {
-    if (id != _viewedSession.value) _viewedSession.add(id);
+    if (_viewed.isClosed ||
+        id == viewedSessionId && _viewed.value is AgentAvailable) {
+      return;
+    }
+    _observeSelection(
+      id == primaryAgentSessionId ? _primarySnapshot : _agents.observe(id),
+    );
   }
 
-  // ── Sessions by id ────────────────────────────────────────
+  void _observeSelection(ValueStream<AgentSnapshot> source) {
+    unawaited(_observation?.cancel());
+    final initial = source.value;
+    final openId = _primarySnapshot.value.openId;
+    final id = initial.agentId;
+    if (initial.openId != openId) {
+      _viewed.add(AgentUnavailable(openId: openId, agentId: id));
+      return;
+    }
+    if (!identical(initial, _viewed.value)) _viewed.add(initial);
+    if (initial is AgentUnavailable) return;
+    _observation = source
+        .skip(1)
+        .where((value) => value.openId == openId && value.agentId == id)
+        .takeWhileInclusive((value) => value is AgentAvailable)
+        .listen(_viewed.add);
+  }
 
-  /// Session [id]'s conversation state; null for one that is not here.
-  ConversationState? conversationStateOf(AgentSessionId id) =>
-      _agents.sessionFor(id)?.state;
+  Stream<ChatContextStats?> get viewedStats =>
+      viewedSessionStream.switchMap(_agents.contextStats);
 
-  /// Session [id]'s conversation state as it changes; nothing for one that
-  /// is not here.
-  Stream<ConversationState> conversationStreamOf(AgentSessionId id) =>
-      _agents.sessionFor(id)?.stream ?? const Stream.empty();
-
-  /// What session [id] has waiting for the model; null for one that is not
-  /// here.
-  FollowUpQueueState? followUpsStateOf(AgentSessionId id) =>
-      _agents.sessionFor(id)?.followUps.state;
-
-  /// What session [id] has waiting for the model as it changes; nothing for
-  /// one that is not here.
-  Stream<FollowUpQueueState> followUpsOf(AgentSessionId id) =>
-      _agents.sessionFor(id)?.followUps.stream ?? const Stream.empty();
-
-  /// Context stats of session [id]; null without a live agent or a pool
-  /// snapshot.
   ChatContextStats? statsFor(AgentSessionId id) => _agents.statsFor(id);
 
-  // ── Streams ───────────────────────────────────────────────
+  Stream<ConversationState> get conversationStream => _primarySnapshot
+      .map((value) => value.conversation)
+      .whereNotNull()
+      .distinct();
 
-  /// Fires whenever the primary's conversation may have changed.
-  Stream<ConversationState> get conversationStream =>
-      _conversationController.stream;
-
-  Stream<ComposerDraft?> get drafts => _agents.drafts;
-  ComposerDraft? get draft => _agents.draft;
+  Stream<ComposerDraft?> get drafts => _primarySnapshot
+      .map((value) => value.draft)
+      .distinct((previous, next) => previous?.id == next?.id);
+  ComposerDraft? get draft => _primarySnapshot.value.draft;
   List<RewindTarget> get rewindTargets => _agents.rewindTargets;
   Future<bool> discardDraft(String id) => _agents.discardDraft(id);
 
@@ -486,7 +481,8 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
   bool get hasQueuedFollowUps => !_primary.followUps.isEmpty;
 
   /// The PRIMARY's conversation state — drives turn-lifecycle transitions.
-  ConversationState get conversationState => _primary.state;
+  ConversationState get conversationState =>
+      _primarySnapshot.value.conversation!;
 
   /// The PRIMARY's turn failure (drives `FailedState`).
   TurnFailure? get failure => _primary.failure;
@@ -650,124 +646,146 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
         name: name,
         prompt: prompt,
       )) {
-        SubagentStarted() => Job.done(
-          'Started agent $name. A message arrives when it finishes; read what '
-          'it wrote with $agentReadName.',
+        SubagentStarted(:final assignmentId) => Job.done(
+          'Started agent $name. Target $assignmentId. '
+          'A message arrives when it finishes. '
+          'Read the result with $agentReadName using this target.',
         ),
         SubagentRejected(:final reason) => Job.failed(reason),
       },
     };
   }
 
-  Future<Job> _endAgent(ToolCallInvocation invocation) => _reaching(
-    invocation,
-    'name',
-    (name, id) => switch (_agents.endSubagent(id)) {
+  AgentAddress? _target(ToolCallInvocation invocation) =>
+      _agents.resolveAgent(invocation.identity, invocation.text('target'));
+
+  static const _expired =
+      'Unknown or expired target. Use agent_message lookup again.';
+
+  Future<Job> _endAgent(ToolCallInvocation invocation) async {
+    final address = _target(invocation);
+    if (address == null) return Job.failed(_expired);
+    return switch (_agents.endSubagent(address.target)) {
       AgentStopping() => Job.done(
-        'Ending agent $name; a message follows once it has stopped.',
+        'Ending agent ${address.name}. A message follows once it has stopped.',
       ),
-      AgentNotRunning() => Job.failed('Agent $name is not running.'),
-    },
-  );
+      AgentNotRunning() => Job.failed('Agent ${address.name} is not running.'),
+    };
+  }
 
-  Future<Job> _messageAgent(ToolCallInvocation invocation) => _reaching(
-    invocation,
-    'to',
-    (name, id) {
-      final text = invocation.text('text');
-      if (text.isEmpty) {
-        return Job.failed('$agentMessageName requires a non-empty "text".');
+  Future<Job> _messageAgent(ToolCallInvocation invocation) async {
+    final action = invocation.text('action');
+    if (action == 'lookup') {
+      final parsed = AgentName.parse(invocation.text('name'));
+      if (parsed case AgentNameRejected(:final reason)) {
+        return Job.failed(reason);
       }
-      if (id == invocation.agentId) {
-        return Job.failed('An agent cannot message itself.');
-      }
-      return switch (_agents.send(
-        from: invocation.agentId,
-        to: id,
-        body: TextBody(text),
-      )) {
-        Sent(notice: ReplyNotice.turnEnded) => Job.done(
-          'Sent to $name. You will be notified when the turn handling '
-          'this message ends. No separate watch needed.',
-        ),
-        Sent() => Job.done('Sent to $name.'),
-        NoSuchAgent() => Job.failed('No agent named $name.'),
-        AgentSettled() => Job.failed('Agent $name is no longer running.'),
-      };
-    },
-  );
-
-  Future<Job> _readAgent(ToolCallInvocation invocation) => _reaching(
-    invocation,
-    'name',
-    (name, id) async {
-      final after = invocation.arguments['after'];
-      if (after != null && after is! String) {
-        return Job.failed('Expected a cursor string.');
-      }
-      final read = await _agents.readSubagent(
-        from: invocation.agentId,
-        id: id,
-        wholeTranscript: invocation.arguments['include'] == agentTranscriptView,
-        maxChars: invocation.maxOutputChars - _readTrailerChars,
-        after: after as String?,
+      final name = (parsed as AgentNameAccepted).name;
+      final address = _agents.lookupAgent(invocation.identity, name);
+      if (address == null) return Job.failed('No permitted agent named $name.');
+      final wake = address.wake;
+      return Job.done(
+        wake == null
+            ? '$name target ${address.target}'
+            : '$name assignment ${address.target}. Wake target $wake.',
       );
-
-      return switch (read) {
-        SubagentReadBusy(activity: final activity?) =>
-          activity.length <= invocation.maxOutputChars
-              ? Job.done(activity)
-              : Job.failed('Too much active work for this read.'),
-        SubagentReadBusy() => Job.done(
-          'Agent $name is still running; wait for its message.',
+    }
+    final text = invocation.text('text');
+    if (text.isEmpty) {
+      return Job.failed('$agentMessageName requires a non-empty "text".');
+    }
+    if (action == 'wake') {
+      final result = await _agents.wakeSubagent(
+        caller: invocation.identity,
+        target: invocation.text('target'),
+        prompt: text,
+      );
+      return switch (result) {
+        SubagentStarted(:final assignmentId) => Job.done(
+          'Started assignment. Target $assignmentId.',
         ),
-        SubagentReadUnknown() => Job.failed(
-          'Agent $name left nothing to read.',
-        ),
-        SubagentReadPage(
-          :final text,
-          :final next,
-          :final remaining,
-          activity: final activity?,
-        ) =>
-          Job.done(
-            next == null
-                ? '$text\n\n$activity'
-                : '$text\n\n$activity\n[$remaining more. Cursor: $next]',
-          ),
-        SubagentReadPage(:final text, :final next, :final remaining) =>
-          Job.done(
-            next == null
-                ? text
-                : '$text\n\n[$remaining more — '
-                      '$agentReadName(name: "$name", after: "$next")]',
-          ),
-        SubagentReadEnd() when after != null => Job.done('Fully read.'),
-        SubagentReadEnd() => Job.done('Agent $name produced nothing.'),
-        SubagentReadCursorLost() => Job.failed(
-          'Unknown cursor. Read again without "after" to start over.',
-        ),
-        SubagentReadBlockTooWide(:final chars) => Job.failed(
-          'The next block is $chars characters, over the '
-          '${invocation.maxOutputChars} this call may return.',
-        ),
+        SubagentRejected(:final reason) => Job.failed(reason),
       };
-    },
-  );
+    }
+    if (action != 'send') return Job.failed('Choose lookup, send or wake.');
+    final address = _target(invocation);
+    if (address == null) return Job.failed(_expired);
+    final name = address.name;
+    if (address.target == invocation.agentId) {
+      return Job.failed('An agent cannot message itself.');
+    }
+    return switch (await _agents.send(
+      from: invocation.agentId,
+      to: address.target,
+      body: TextBody(text),
+    )) {
+      Sent(notice: ReplyNotice.turnEnded) => Job.done(
+        'Sent to $name. You will be notified when the turn handling '
+        'this message ends. No separate watch needed.',
+      ),
+      Sent() => Job.done('Sent to $name.'),
+      NoSuchAgent() => Job.failed(_expired),
+      AgentSettled() => Job.failed('Agent $name is no longer running.'),
+    };
+  }
 
-  /// Runs [reach] on the agent named by [invocation]'s [argument], or fails
-  /// when no agent goes by it.
-  Future<Job> _reaching(
-    ToolCallInvocation invocation,
-    String argument,
-    FutureOr<Job> Function(AgentName name, AgentSessionId id) reach,
-  ) async => switch (AgentName.parse(invocation.text(argument))) {
-    AgentNameRejected(:final reason) => Job.failed(reason),
-    AgentNameAccepted(:final name) => switch (_agents.agentNamed(name)) {
-      null => Job.failed('No agent named $name.'),
-      final id => await reach(name, id),
-    },
-  };
+  Future<Job> _readAgent(ToolCallInvocation invocation) async {
+    final address = _target(invocation);
+    if (address == null) return Job.failed(_expired);
+    final name = address.name;
+    final id = address.target;
+    final target = invocation.text('target');
+    final after = invocation.arguments['after'];
+    if (after != null && after is! String) {
+      return Job.failed('Expected a cursor string.');
+    }
+    final read = await _agents.readSubagent(
+      from: invocation.agentId,
+      id: id,
+      wholeTranscript: invocation.arguments['include'] == agentTranscriptView,
+      maxChars: invocation.maxOutputChars - _readTrailerChars,
+      after: after as String?,
+    );
+
+    return switch (read) {
+      SubagentReadBusy(activity: final activity?) =>
+        activity.length <= invocation.maxOutputChars
+            ? Job.done(activity)
+            : Job.failed('Too much active work for this read.'),
+      SubagentReadBusy() => Job.done(
+        'Agent $name is still running; wait for its message.',
+      ),
+      SubagentReadUnknown() => Job.failed(
+        'Agent $name left nothing to read.',
+      ),
+      SubagentReadPage(
+        :final text,
+        :final next,
+        :final remaining,
+        activity: final activity?,
+      ) =>
+        Job.done(
+          next == null
+              ? '$text\n\n$activity'
+              : '$text\n\n$activity\n[$remaining more. Cursor: $next]',
+        ),
+      SubagentReadPage(:final text, :final next, :final remaining) => Job.done(
+        next == null
+            ? text
+            : '$text\n\n[$remaining more — '
+                  '$agentReadName(target: "$target", after: "$next")]',
+      ),
+      SubagentReadEnd() when after != null => Job.done('Fully read.'),
+      SubagentReadEnd() => Job.done('Agent $name produced nothing.'),
+      SubagentReadCursorLost() => Job.failed(
+        'Unknown cursor. Read again without "after" to start over.',
+      ),
+      SubagentReadBlockTooWide(:final chars) => Job.failed(
+        'The next block is $chars characters, over the '
+        '${invocation.maxOutputChars} this call may return.',
+      ),
+    };
+  }
 
   // ── Commands: conversation mutations ─────────────────────
 
@@ -851,7 +869,7 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
       _runnable && capabilitiesOf(id).canSubmit;
 
   bool hasQueuedFollowUpsFor(AgentSessionId id) =>
-      !(followUpsStateOf(id)?.isEmpty ?? true);
+      !(_agents.observe(id).value.followUps?.isEmpty ?? true);
 
   void cancelTurn(AgentSessionId id) => _agents.cancelTurn(id);
 
@@ -920,25 +938,18 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
 
   // ── Palette commands ─────────────────────────────────────
 
-  bool get _turnInFlight {
-    final id = viewedSessionId;
-    return capabilitiesOf(id).canInterrupt &&
-        conversationStateOf(id)?.conversationPhase ==
-            ConversationPhase.turnInFlight;
-  }
+  bool _interruptible(AgentSnapshot value) =>
+      value.conversation is TurnInProgress &&
+      capabilitiesOf(value.agentId).canInterrupt;
 
   bool get _modelReady => _providers.status is ProviderStatusReady;
 
-  /// Follows the selected chat, including a participant running alone.
-  Stream<Availability> _turnInFlightAvailability() =>
-      viewedSessionStream.switchMap(
-        (id) => gatedAvailability<Object?>(
-          () => null,
-          conversationStreamOf(id),
-          (_) => _turnInFlight
-              ? const Available()
-              : const Unavailable('no turn running'),
-        ),
+  Stream<Availability> _turnInFlightAvailability() => viewedSnapshot
+      .map(_interruptible)
+      .distinct()
+      .map(
+        (running) =>
+            running ? const Available() : const Unavailable('no turn running'),
       );
 
   /// Availability that follows the provider's readiness.
@@ -949,22 +960,14 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
         _modelReady ? const Available() : const Unavailable('no model loaded'),
   );
 
-  /// Follows the primary's every tick, which also covers the provider coming
-  /// and going: each swaps the primary session and re-emits.
-  Stream<Availability> _compactAvailability() => gatedAvailability<Object?>(
-    () => null,
-    conversationStream,
-    (_) => _compactGate(),
-  );
+  Stream<Availability> _compactAvailability() =>
+      conversationStream.map((_) => _compactGate());
 
-  /// Follows the primary's every tick, which also covers the roster: a
-  /// running subagent still belongs to the conversation being left.
   Stream<Availability> _historySwapAvailability({bool rewind = false}) =>
-      gatedAvailability<Object?>(
-        () => null,
+      Rx.merge<Object?>([
         conversationStream,
-        (_) => _historySwapGate(rewind: rewind),
-      );
+        _agents.modelSwitchAvailability.skip(1),
+      ]).map((_) => _historySwapGate(rewind: rewind));
 
   /// Whether the primary's history may be swapped out right now, for a saved
   /// conversation or for a prefix of itself.
@@ -1001,7 +1004,9 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
   }
 
   Future<CommandResult> _stopInvoke(Answers answers) async {
-    if (!_turnInFlight) return const CommandRejected('no turn running');
+    if (!_interruptible(_viewed.value)) {
+      return const CommandRejected('no turn running');
+    }
     cancelTurn(viewedSessionId);
     return const CommandRan();
   }
@@ -1177,13 +1182,10 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
     await _voice?.dispose();
     await _approvalSub?.cancel();
     await _resumeSub.cancel();
-    await _poolSub.cancel();
-    await _subagentsSub.cancel();
     await _compactionSub.cancel();
     await _toolCharsSub.cancel();
-    await _sessionSub.cancel();
-    await _viewedSession.close();
-    await _conversationController.close();
+    await _observation?.cancel();
+    await _viewed.close();
     await _rewindRequestController.close();
     await _reasoningMode.close();
     await _debugView.close();
@@ -1202,4 +1204,20 @@ extension on ToolCallInvocation {
     final String value => value.trim(),
     _ => '',
   };
+}
+
+@model
+final class _LiveApproval implements LiveApproval {
+  const _LiveApproval(this._approvals, this._request);
+  final ValueStream<ApprovalRequest?> _approvals;
+  final ApprovalRequest _request;
+
+  @override
+  String get id => _request.id;
+
+  @override
+  ToolCallIdentity get identity => _request.identity;
+
+  @override
+  bool get current => identical(_approvals.valueOrNull, _request);
 }

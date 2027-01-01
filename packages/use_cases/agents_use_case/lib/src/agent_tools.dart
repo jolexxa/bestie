@@ -67,30 +67,30 @@ const ToolDefinition agentStartDefinition = ToolDefinition(
 /// Stops a running subagent.
 const ToolDefinition agentEndDefinition = ToolDefinition(
   name: agentEndName,
-  description: 'Stop a running subagent. A message follows once it stops.',
+  description: 'Stop an assignment by target. A message follows once it stops.',
   parameters: <String, Object?>{
     'type': 'object',
     'properties': <String, Object?>{
-      'name': <String, Object?>{'type': 'string'},
+      'target': <String, Object?>{'type': 'string'},
     },
-    'required': <String>['name'],
+    'required': <String>['target'],
   },
-  onProgress: r'Ending agent ${name}',
-  onSuccess: r'Ended agent: ${name}',
-  onError: r'Could not end agent ${name}',
+  onProgress: r'Ending agent ${target}',
+  onSuccess: r'Ended agent: ${target}',
+  onError: r'Could not end agent ${target}',
 );
 
 /// Reads a finished subagent's output from the transcripts the domain keeps.
 const ToolDefinition agentReadDefinition = ToolDefinition(
   name: agentReadName,
   description:
-      'Read the answer or transcript of a finished worker, or '
+      'Use an assignment target to read its answer or transcript, or '
       'visible activity and watch references while it runs. VOICE may '
       'read recent BESTIE messages and activity, then use after for updates.',
   parameters: <String, Object?>{
     'type': 'object',
     'properties': <String, Object?>{
-      'name': <String, Object?>{'type': 'string'},
+      'target': <String, Object?>{'type': 'string'},
       'after': <String, Object?>{
         'type': 'string',
         'description': 'Cursor to continue a paged read.',
@@ -101,28 +101,35 @@ const ToolDefinition agentReadDefinition = ToolDefinition(
         'description': "'transcript' adds its whole, large history.",
       },
     },
-    'required': <String>['name'],
+    'required': <String>['target'],
   },
-  onProgress: r'Reading agent ${name}',
-  onSuccess: r'Read agent ${name}',
-  onError: r'Could not read agent ${name}',
+  onProgress: r'Reading agent ${target}',
+  onSuccess: r'Read agent ${target}',
+  onError: r'Could not read agent ${target}',
 );
 
-/// Tells another running agent something, which it reads at its next step.
 const ToolDefinition agentMessageDefinition = ToolDefinition(
   name: agentMessageName,
-  description: 'Message a running agent by name; the primary is BESTIE.',
-  parameters: <String, Object?>{
+  description:
+      'Use lookup with name first. Then send with target and text. '
+      'BESTIE can wake with an idle wake target and a task as text.',
+  parameters: {
     'type': 'object',
-    'properties': <String, Object?>{
-      'to': <String, Object?>{'type': 'string'},
-      'text': <String, Object?>{'type': 'string'},
+    'properties': {
+      'action': {
+        'type': 'string',
+        'enum': ['lookup', 'send', 'wake'],
+      },
+      'name': {'type': 'string'},
+      'target': {'type': 'string'},
+      'text': {'type': 'string'},
     },
-    'required': <String>['to', 'text'],
+    'required': ['action'],
+    'additionalProperties': false,
   },
-  onProgress: r'Messaging ${to}',
-  onSuccess: r'Messaged ${to}',
-  onError: r'Could not message ${to}',
+  onProgress: r'Agent message ${action}',
+  onSuccess: r'Agent message ${action} completed',
+  onError: r'Agent message ${action} failed',
 );
 
 const ToolDefinition agentWatchDefinition = ToolDefinition(

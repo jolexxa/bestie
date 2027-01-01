@@ -6,7 +6,8 @@ import 'package:agentic_session/agentic_session.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
-import 'package:tool_protocol/tool_protocol.dart' show JobRunningInBackground;
+import 'package:tool_protocol/tool_protocol.dart'
+    show JobRunningInBackground, ToolOutputKind;
 
 class _Store extends Mock implements ConversationStore {}
 
@@ -119,6 +120,147 @@ void main() {
     expect(access.newest, isEmpty);
     expect(await access.watch('p', 'run').first, isNull);
   });
+
+  test(
+    'a scoped reader can only read an exact producer of the requested kind',
+    () async {
+      final turn = await begin('run it');
+      final row = _calls(['call-1', 'reader'], toolName: 'bash');
+      await turn.seal([row]);
+      for (final block in row.entry.toolCallBlocks) {
+        expect(turn.dispatch(block.toolCall), isTrue);
+      }
+      final access = session.outputs;
+      final reader = access.lookup('p', 'reader')!.identity;
+      final result = access.lookup(
+        'p',
+        'call-1',
+        reader: reader,
+        kind: ToolOutputKind.shell,
+      );
+      expect(result!.identity.callId, 'call-1');
+      expect(result.identity.responseId, turn.responseId);
+      expect(
+        access.lookup('p', 'call-1', reader: reader, kind: ToolOutputKind.text),
+        isNull,
+      );
+      expect(access.lookup('p', 'call', reader: reader), isNull);
+      expect(
+        access.lookup(
+          'p',
+          'call-1',
+          reader: reader.copyWith(conversationId: 'other'),
+        ),
+        isNull,
+      );
+      expect(
+        access.lookup(
+          'p',
+          'call-1',
+          reader: reader.copyWith(responseId: 'earlier'),
+        ),
+        isNull,
+      );
+      expect(
+        access.lookup('p', 'call-1', reader: reader.copyWith(agentId: 'other')),
+        isNull,
+      );
+      await turn.interruptCalls();
+      expect(access.lookup('p', 'call-1'), isNull);
+    },
+  );
+
+  test(
+    'a read of displaced work revokes an outstanding worker invocation',
+    () async {
+      final worker = await begin(
+        'independent',
+        agent: 'alice',
+        assignment: 'A',
+      );
+      final row = _calls(['read']);
+      await worker.seal([row]);
+      expect(worker.dispatch(row.entry.toolCallBlocks.single.toolCall), isTrue);
+      final reader = session.outputs.lookup('alice', 'read')!.identity;
+      final registration = session.claim(reader)!;
+      addTearDown(registration.release);
+      final primary = await begin('later');
+      await primary.finish(HistoryOutcome.completed);
+      session.observe(reader, [primary.stepId]);
+      final target = session.targets.single;
+      final warning = await session.rewindTo(target) as RewindConfirmation;
+      expect(warning.jobs, 1);
+      final grant = session.settledJob(reader, 'shell');
+      expect(
+        await session.rewindTo(target, confirmed: warning),
+        isA<Rewound>(),
+      );
+      expect(await grant, isFalse);
+      expect(registration.current, isFalse);
+      expect(session.outputs.lookup('alice', 'read'), isNull);
+      expect(session.displacedCalls(warning.work), {reader});
+    },
+  );
+
+  test(
+    'a job reporting before handoff waits for its durable evidence',
+    () async {
+      final turn = await begin('run it');
+      final row = _calls(['run']);
+      await turn.seal([row]);
+      expect(turn.dispatch(row.entry.toolCallBlocks.single.toolCall), isTrue);
+      final identity = session.outputs.lookup('p', 'run')!.identity;
+      final registration = session.claim(identity)!;
+      addTearDown(registration.release);
+      final job = JobRunningInBackground(identity: identity, toolName: 'shell');
+      expect(session.background(job), isTrue);
+      expect(session.background(job), isFalse);
+      expect(session.runningJobs('p'), [job]);
+      expect(session.jobEnded(identity), isTrue);
+      expect(session.runningJobs('p'), isEmpty);
+      var settled = false;
+      final gate = session
+          .settledJob(identity, 'shell')
+          .then((value) => settled = value);
+      when(
+        () => store.commit(any()),
+      ).thenAnswer((_) async => const RolledBack('full'));
+      await turn.acknowledge(
+        const ToolCallInBackground(
+          callId: 'run',
+          toolName: 'shell',
+          content: 'started',
+        ),
+        readableBytes: 10,
+      );
+      expect(settled, isFalse);
+      when(
+        () => store.commit(any()),
+      ).thenAnswer((_) async => const Committed());
+      expect(await session.retryPending(), isTrue);
+      expect(await gate, isTrue);
+      expect(await session.settledJob(identity, 'other'), isFalse);
+
+      final report = DeliveredJobReport(
+        identity: identity,
+        toolName: 'shell',
+        succeeded: true,
+        body: 'finished',
+        readableBytes: 42,
+      );
+      expect(
+        await session.saveReport(report.copyWith(toolName: 'other')),
+        isA<WriteConflict>(),
+      );
+      expect(await session.saveReport(report), isA<Committed>());
+      expect(await session.saveReport(report), isA<Committed>());
+      final delivery = session.selected.value.revision.operations
+          .whereType<ReportDelivery>()
+          .single;
+      expect(delivery.report, report);
+      expect(session.outputs.lookup('p', 'run')!.readableBytes, 42);
+    },
+  );
 
   test('invalid input is inert and cannot reach the store', () async {
     for (final messages in [
@@ -310,9 +452,12 @@ void main() {
         id: 'job',
         timestamp: _now,
         job: const JobRunningInBackground(
-          conversationId: 'session',
-          agentId: 'p',
-          callId: 'call',
+          identity: ToolCallIdentity(
+            conversationId: 'session',
+            agentId: 'p',
+            responseId: 'r',
+            callId: 'call',
+          ),
           toolName: 'shell',
         ),
       ),
@@ -593,6 +738,104 @@ void main() {
     expect(session.selected.value.draft, isNotNull);
   });
 
+  test(
+    'an uncertain admission resumes its original response exactly once',
+    () async {
+      when(
+        () => store.commit(any()),
+      ).thenAnswer((_) async => const CommitUnknown('lost'));
+      final input = begin('hello');
+      await session.needsSave.firstWhere((pending) => pending);
+      expect(history().isEmpty, isTrue);
+      when(
+        () => store.reconcile(any()),
+      ).thenAnswer((_) async => const Committed());
+      expect(await session.retryPending(), isTrue);
+      final turn = await input;
+      expect(turn.current, isTrue);
+      expect(history().position!.responseId, turn.responseId);
+      verify(() => store.commit(any())).called(1);
+    },
+  );
+
+  test(
+    'each failed sibling waits for its own receipt in reverse order',
+    () async {
+      final turn = await begin('work');
+      await turn.seal([
+        _calls(['left', 'right']),
+      ]);
+      when(
+        () => store.commit(any()),
+      ).thenAnswer((_) async => const RolledBack('disk'));
+      final first = turn.acknowledge(_answer('left')).receipt;
+      final second = turn.acknowledge(_answer('right')).receipt;
+      await session.settled;
+      final pending = session.failedWriteIds.toList();
+      expect(pending, hasLength(2));
+      when(
+        () => store.commit(any()),
+      ).thenAnswer((_) async => const Committed());
+      await session.retrySave(pending.last);
+      expect(await second, isA<Committed>());
+      expect(session.failedWriteIds, {pending.first});
+      expect(await turn.join(), isA<WriteConflict>());
+      await session.retrySave(pending.first);
+      expect(await first, isA<Committed>());
+      expect(await turn.join(), isA<Committed>());
+      expect(_responses(history()).map((answer) => answer.callId), [
+        'left',
+        'right',
+      ]);
+    },
+  );
+
+  test('queued evidence resumes after its sibling reconciles', () async {
+    final turn = await begin('work');
+    await turn.seal([
+      _calls(['left', 'right']),
+    ]);
+    when(
+      () => store.commit(any()),
+    ).thenAnswer((_) async => const CommitUnknown('lost'));
+    final first = turn.acknowledge(_answer('left')).receipt;
+    final second = turn.acknowledge(_answer('right')).receipt;
+    await session.settled;
+    expect(turn.canLaunch, isFalse);
+    when(
+      () => store.reconcile(any()),
+    ).thenAnswer((_) async => const Committed());
+    when(() => store.commit(any())).thenAnswer((_) async => const Committed());
+    await session.retryPending();
+    expect(await first, isA<Committed>());
+    expect(await second, isA<Committed>());
+    expect(await turn.join(), isA<Committed>());
+  });
+
+  test('a retained worker settles after a lost rewind reply', () async {
+    final worker = await begin('independent', agent: 'alice', assignment: 'A');
+    final primary = await begin('later');
+    await primary.finish(HistoryOutcome.completed);
+    when(
+      () => store.commit(any()),
+    ).thenAnswer((_) async => const CommitUnknown('lost'));
+    final observed = session.rewinds.first;
+    expect(
+      await session.rewindTo(session.targets.single),
+      isA<RewindSaveFailed>(),
+    );
+    final finished = worker.finish(HistoryOutcome.completed);
+    expect(worker.canLaunch, isFalse);
+    when(
+      () => store.reconcile(any()),
+    ).thenAnswer((_) async => const Committed());
+    when(() => store.commit(any())).thenAnswer((_) async => const Committed());
+    await session.retryPending();
+    expect((await observed).draft, same(session.selected.value.draft));
+    expect(await finished, isA<Committed>());
+    expect(history('alice').position!.outcome, HistoryOutcome.completed);
+  });
+
   test('failed required writes retry only their own payload', () async {
     final turn = await begin('go');
     when(
@@ -666,18 +909,23 @@ MessageEntry _message(
   );
 }
 
-MessageEntry _calls(List<String> names) => _message(
-  '',
-  role: Role.assistant,
-  blocks: [
-    for (final name in names)
-      TranscriptToolCallBlock(
-        id: TranscriptBlockId.v7(),
-        toolCall: ToolCallDefault(id: name, name: 'shell', arguments: const {}),
-        stat: BlockStat(startedAt: _now, endedAt: _now),
-      ),
-  ],
-);
+MessageEntry _calls(List<String> names, {String toolName = 'shell'}) =>
+    _message(
+      '',
+      role: Role.assistant,
+      blocks: [
+        for (final name in names)
+          TranscriptToolCallBlock(
+            id: TranscriptBlockId.v7(),
+            toolCall: ToolCallDefault(
+              id: name,
+              name: toolName,
+              arguments: const {},
+            ),
+            stat: BlockStat(startedAt: _now, endedAt: _now),
+          ),
+      ],
+    );
 
 ToolCallResponse _answer(String name) =>
     ToolCallSucceeded(callId: name, toolName: 'shell', content: 'ok');
@@ -705,10 +953,14 @@ ReportDelivery _report(String id, String producer) => ReportDelivery(
   producerId: producer,
   recipientId: 'p',
   report: const DeliveredJobReport(
-    callId: 'job',
+    identity: ToolCallIdentity(
+      conversationId: 'conversation',
+      agentId: 'agent',
+      responseId: 'r',
+      callId: 'job',
+    ),
     toolName: 'shell',
     succeeded: true,
     body: 'done',
-    outstanding: 0,
   ),
 );

@@ -7,7 +7,6 @@ import 'package:rxdart/rxdart.dart';
 import 'package:sandbox/sandbox.dart';
 import 'package:sandbox_repository/src/host_preparation.dart';
 import 'package:sandbox_repository/src/policy_validation.dart';
-import 'package:sandbox_repository/src/readiness/sandbox_readiness_data.dart';
 import 'package:sandbox_repository/src/readiness/sandbox_readiness_host.dart';
 import 'package:sandbox_repository/src/readiness/sandbox_readiness_input.dart';
 import 'package:sandbox_repository/src/readiness/sandbox_readiness_logic.dart';
@@ -16,6 +15,19 @@ import 'package:sandbox_repository/src/sandbox_plan.dart';
 import 'package:sandbox_repository/src/sandbox_policy.dart';
 import 'package:sandbox_repository/src/sandbox_readiness.dart';
 import 'package:sandbox_repository/src/sandbox_targets.dart';
+
+/// Read-only lifetime of the policy used at the dispatch gate.
+@model
+final class SandboxStatus {
+  const SandboxStatus(this._readiness);
+
+  final BehaviorSubject<SandboxReadiness> _readiness;
+
+  SandboxReadiness? get current =>
+      !_readiness.isClosed && _readiness.isLastEventValue
+          ? _readiness.value
+          : null;
+}
 
 /// Owns the process sandbox across a session: it provisions a confinement
 /// once per policy and hands the same one to every command, so the
@@ -53,6 +65,7 @@ class SandboxRepository {
 
   /// Where startup stands, as it moves.
   ValueStream<SandboxReadiness> get readiness => _readiness.stream;
+  late final status = SandboxStatus(_readiness);
 
   /// What was decided about confinement for this session: off until a plan
   /// is adopted, then the policy every program runs under, as last widened.
@@ -91,6 +104,12 @@ class SandboxRepository {
   final _known = <String, AccessTarget>{};
   Future<void>? _changes;
   String? _blocked;
+  _Stage? _stage;
+  final _declined = <AccessMode, Set<String>>{};
+
+  /// The active policy remembers a refusal independently of the asking turn.
+  void decline(AccessMode mode, String path) =>
+      _declined.putIfAbsent(mode, () => <String>{}).add(path);
 
   /// Configuration notifications install the new launch barrier synchronously.
   SandboxPlan configure(SandboxPolicy? policy) {
@@ -147,7 +166,12 @@ class SandboxRepository {
     if (_logic.value is SandboxGatedState || _waitingOnHost) {
       return AccessDenied(raw, _logic.value.refusal);
     }
+    if (_blocked case final reason?) return AccessDenied(raw, reason);
     final result = validation.evaluate(raw, mode);
+    if (result is NeedsConsent &&
+        _declined[mode]?.contains(result.target.path) == true) {
+      return AccessDenied(result.target.path, 'denied by sandbox policy');
+    }
     if (result is AlreadyAllowed &&
         _logic.value.data.verified != validation.spec) {
       return AccessDenied(result.path, 'the requested policy is not active');
@@ -155,46 +179,52 @@ class SandboxRepository {
     return result;
   }
 
-  Future<PolicyChange> grant(
-    NeedsConsent request, {
-    required PolicyChange Function(String path) persist,
-    required bool Function() cancelled,
-  }) {
+  /// Keeps other launches behind a barrier until the owner finalizes the
+  /// provisional policy or restores the previously verified confinement.
+  Future<GrantPreparation> prepareGrant(NeedsConsent request) async {
     final prior = _changes;
-    final change = _grantAfter(prior, request, persist, cancelled).onError(
-      (error, stack) {
-        _blocked = 'Unable to verify sandbox changes: $error';
-        return PolicyRejected(_blocked!);
-      },
-    );
-    final barrier = _changes = change.then<void>((_) {});
-    unawaited(
-      barrier.whenComplete(() {
-        if (identical(_changes, barrier)) _changes = null;
-      }),
-    );
-    return change;
-  }
-
-  Future<PolicyChange> _grantAfter(
-    Future<void>? prior,
-    NeedsConsent request,
-    PolicyChange Function(String) persist,
-    bool Function() cancelled,
-  ) async {
+    final barrier = Completer<void>();
+    _changes = barrier.future;
     await prior;
     await _logic.task;
-    const stale = PolicyRejected('the request or sandbox changed, ask again');
-    final current = _validation;
-    if (current == null || cancelled() || _closing != null) return stale;
-    if (_logic.value is! SandboxReadyState || _blocked != null) {
-      return PolicyRejected(_blocked ?? _logic.value.refusal);
+    try {
+      final current = _validation;
+      if (current == null || _closing != null) return _stale;
+      if (_logic.value is! SandboxReadyState || _blocked != null) {
+        return PolicyRejected(_blocked ?? _logic.value.refusal);
+      }
+      final candidate = _prepare(current, request);
+      if (candidate is PolicyChange) return candidate;
+      candidate as GrantCandidate;
+      _logic.value.data.candidate = candidate;
+      _logic.input(WarmUp(candidate.spec));
+      await _logic.task;
+      _stage = _Stage(current, barrier);
+      return candidate;
+    } on Object catch (error) {
+      _logic.value.data.candidate = null;
+      _blocked = 'Unable to verify sandbox changes: $error';
+      return PolicyRejected(_blocked!);
+    } finally {
+      if (_stage == null) _releaseBarrier(barrier);
     }
-    final evaluation = current.evaluate(request.target.source, request.mode);
+  }
+
+  void _releaseBarrier(Completer<void> barrier) {
+    if (identical(_changes, barrier.future)) _changes = null;
+    barrier.complete();
+  }
+
+  static const _stale = PolicyRejected(
+    'the request or sandbox changed, ask again',
+  );
+
+  GrantPreparation _prepare(PolicyValidation current, NeedsConsent request) {
+    final evaluation = evaluate(request.target.source, mode: request.mode);
     if (evaluation is AlreadyAllowed) return const PolicyApplied();
     if (evaluation is! NeedsConsent ||
         !request.target.matches(evaluation.target)) {
-      return stale;
+      return _stale;
     }
     final target = request.mode == AccessMode.read
         ? _targets.resolve(request.target.source)
@@ -205,45 +235,29 @@ class SandboxRepository {
             !_targets.directory(target.path)) ||
         (request.mode == AccessMode.read && !request.target.matches(target)) ||
         !target.matches(_targets.resolve(target.source))) {
-      return stale;
+      return _stale;
     }
-    final candidate = GrantCandidate(current.spec, target, request.mode);
-    final data = _logic.value.data..candidate = candidate;
-    _logic.input(WarmUp(candidate.spec));
-    await _logic.task;
-    final PolicyChange result;
-    try {
-      result =
-          cancelled() || _closing != null || !identical(current, _validation)
-          ? stale
-          : _commitGrant(current, target, persist);
-    } finally {
-      data.candidate = null;
-    }
-    if (result is PolicyApplied) return result;
-    if (identical(current, _validation) || _validation == null) {
-      _logic.input(WarmUp(current.spec));
-      await _logic.task;
-      if (_logic.value is! SandboxReadyState) {
-        _blocked =
-            'Unable to restore the previous sandbox: ${_logic.value.refusal}';
-        return PolicyRejected(_blocked!);
-      }
-    }
-    return result;
+    return GrantCandidate(current.spec, target, request.mode);
   }
 
-  PolicyChange _commitGrant(
-    PolicyValidation current,
-    AccessTarget target,
-    PolicyChange Function(String) persist,
-  ) {
+  /// Rechecks the exact policy, host enforcement and approved path immediately
+  /// before publication. No permission survives a change of identity.
+  PolicyRejected? validateGrant(GrantCandidate candidate) {
+    final current = _stage?.previous;
     final data = _logic.value.data;
+    if (current == null ||
+        !identical(data.candidate, candidate) ||
+        !identical(current, _validation) ||
+        _closing != null ||
+        _declined[candidate.mode]?.contains(candidate.target.path) == true) {
+      return _stale;
+    }
+    final target = candidate.target;
     final active = data.result;
     if (_logic.value is! SandboxReadyState || active is! SandboxAcquired) {
       return PolicyRejected(active?.failure ?? _logic.value.refusal);
     }
-    final mode = data.candidate!.mode;
+    final mode = candidate.mode;
     if (mode == AccessMode.read) {
       final report = active.enforcement;
       final paths = target.kind == TargetKind.file
@@ -263,24 +277,57 @@ class SandboxRepository {
         current.verify() != null) {
       return const PolicyRejected('the approved directory changed');
     }
-    switch (current.policy.scope) {
-      case GrantScope.session:
-        (mode == AccessMode.read ? _sessionReads : _session)[target.path] =
-            target;
-        configure(current.policy);
-      case GrantScope.persistent:
-        try {
-          final result = persist(target.path);
-          if (result is PolicyRejected) return result;
-        } on Object catch (error) {
-          return PolicyRejected('$error');
+    return null;
+  }
+
+  /// Consume the candidate exactly once. Rejected publication restores the
+  /// verified policy before the next launch can acquire confinement.
+  Future<PolicyChange> finishGrant(
+    GrantCandidate candidate,
+    PolicyChange publication,
+  ) async {
+    final data = _logic.value.data;
+    final stage = _stage;
+    if (stage == null || !identical(data.candidate, candidate)) return _stale;
+    _stage = null;
+    final current = stage.previous;
+    try {
+      if (publication is PolicyApplied) {
+        if (current.policy.scope == GrantScope.session) {
+          final target = candidate.target;
+          (candidate.mode == AccessMode.read
+                  ? _sessionReads
+                  : _session)[target.path] =
+              target;
+          configure(current.policy);
         }
+        if (data.verified == candidate.spec &&
+            _validation?.spec == data.verified) {
+          return publication;
+        }
+        _blocked = 'The published sandbox policy could not be verified';
+        return PublicationUnknown(_blocked!);
+      }
+      data.candidate = null;
+      if (identical(current, _validation) || _validation == null) {
+        _logic.input(WarmUp(current.spec));
+      }
+      await _logic.task;
+      if (publication is PublicationUnknown) {
+        _blocked = publication.reason;
+      } else if (_validation != null && _logic.value is! SandboxReadyState) {
+        _blocked =
+            'Unable to restore the previous sandbox: ${_logic.value.refusal}';
+        return PolicyRejected(_blocked!);
+      }
+      return publication;
+    } on Object catch (error) {
+      _blocked = 'Unable to verify sandbox changes: $error';
+      return PublicationUnknown(_blocked!);
+    } finally {
+      data.candidate = null;
+      _releaseBarrier(stage.barrier);
     }
-    if (data.verified != data.candidate?.spec ||
-        _validation?.spec != data.verified) {
-      return const PolicyRejected('the sandbox changed, ask again');
-    }
-    return const PolicyApplied();
   }
 
   Future<PolicyChange> forget({AccessMode mode = AccessMode.write}) async {
@@ -303,6 +350,7 @@ class SandboxRepository {
         _logic.value.data.verified != expected.spec) {
       return PolicyRejected(_blocked ?? _logic.value.refusal);
     }
+    _declined.remove(mode);
     return const PolicyApplied();
   }
 
@@ -587,6 +635,12 @@ class _ReadinessHost implements SandboxReadinessHost {
 
   @override
   Future<PolicyChange> resetSession() => _repository._resetSession();
+}
+
+final class _Stage {
+  const _Stage(this.previous, this.barrier);
+  final PolicyValidation previous;
+  final Completer<void> barrier;
 }
 
 /// One provisioned (or provisioning) confinement, keyed by the policy that

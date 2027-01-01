@@ -5,6 +5,7 @@ import 'package:rxdart/rxdart.dart';
 import 'package:tool_protocol/tool_protocol.dart';
 import 'package:tools_use_case/src/records/tool_record_index.dart';
 import 'package:tools_use_case/src/routing/gpu_queue.dart';
+import 'package:tools_use_case/src/routing/job_drain.dart';
 import 'package:tools_use_case/src/routing/job_manager.dart';
 import 'package:tools_use_case/src/routing/job_reporter.dart';
 import 'package:tools_use_case/src/routing/job_stop_result.dart';
@@ -20,18 +21,22 @@ final class ToolRouter {
     required Map<String, ToolResponder> responders,
     required ToolRecordIndex records,
     this.gpu,
-  }) : _responders = responders,
+  }) : _requester = requester,
+       _responders = responders,
        _reporter = JobReporter(requester: requester, records: records) {
     _settlements = ToolSettlements(
       requester: requester,
       records: records,
       reporter: _reporter,
     );
-    _requests = requester.toolRequests.listen(_fulfil);
+    _requests = requester.toolRequests.listen(_accept);
     _abandoned = requester.abandonedCalls.listen(_jobs.stop);
   }
 
   final GpuQueue? gpu;
+  final ToolRequester _requester;
+  final _pending = <ToolCallRequest, Future<void>>{};
+  bool _closing = false;
   final Map<String, ToolResponder> _responders;
   final JobManager _jobs = JobManager();
   final JobReporter _reporter;
@@ -46,6 +51,22 @@ final class ToolRouter {
 
   /// The background jobs still running, by the agent whose calls they were.
   ValueStream<Map<String, List<JobEntry>>> get held => _reporter.held;
+
+  void _accept(ToolCallRequest request) {
+    if (_closing) {
+      request.settle(
+        ToolCallCanceled(
+          callId: request.call.id,
+          toolName: request.call.name,
+          message: 'Closing session.',
+        ),
+      );
+      return;
+    }
+    _pending[request] = _fulfil(request).whenComplete(() {
+      unawaited(_pending.remove(request));
+    });
+  }
 
   Future<void> _fulfil(ToolCallRequest request) async {
     if (request.isSettled) return;
@@ -76,61 +97,68 @@ final class ToolRouter {
       );
       return;
     }
-    StagedJob? staged;
+    final registration = _requester.claim(request);
+    if (registration == null) {
+      request.settle(
+        ToolCallCanceled(
+          callId: request.call.id,
+          toolName: request.call.name,
+          message: 'Launch permission expired.',
+        ),
+      );
+      return;
+    }
+    var transferred = false;
     try {
       final invocation = ToolCallInvocation(
+        dispatch: registration,
         identity: request.identity,
         toolName: request.call.name,
         outputPath: request.outputPath,
         maxOutputChars: request.maxOutputChars,
         arguments: request.call.arguments,
       );
-      final Job job;
+      final exclusive =
+          responder is GpuToolResponder && responder.requiresGpu(invocation);
       final prepared = responder is PreparingResponder
           ? responder.prepare(invocation)
           : null;
-      if (prepared != null) {
-        job = LaunchJob(prepared);
-      } else if (responder is GpuToolResponder &&
-          responder.requiresGpu(invocation)) {
-        await request.generationEnded;
-        if (request.isSettled) return;
-        job =
-            gpu?.submit(() => responder.respond(invocation)) ??
-            Job.failed('GPU reservations are unavailable.');
-      } else {
-        job = await responder.respond(invocation);
-      }
-      if (job is StagedJob) staged = job;
-      if (request.isSettled) {
-        job.stop();
-        return;
-      }
+      final job = LaunchJob(
+        prepared ?? _DirectInvocation(responder, invocation),
+        registration: registration,
+      );
       final entry = JobEntry(
         call: request.call,
         definition: request.definition,
         identity: request.identity,
         job: job,
       );
-      if (job.outcome == null) _jobs.add(entry);
-      if (job is LaunchJob) {
+      if (!_jobs.add(entry)) {
+        job.stop();
+        request.settle(
+          ToolCallFailed(
+            callId: request.call.id,
+            toolName: request.call.name,
+            message: 'This call is already running.',
+            elapsedMs: request.elapsedMs,
+          ),
+        );
+        return;
+      }
+      final progress = job.progress.listen(request.report);
+      try {
         unawaited(
           job.start(
-            exclusive:
-                responder is GpuToolResponder &&
-                responder.requiresGpu(invocation),
+            exclusive: exclusive,
             generation: request.generationEnded,
             gpu: gpu,
           ),
         );
-      }
-      final progress = job is ProgressJob
-          ? job.progress.listen(request.report)
-          : null;
-      try {
-        await _settlements.settle(request, entry);
+        transferred = await _settlements.settle(request, entry, registration);
       } finally {
-        await progress?.cancel();
+        await progress.cancel();
+        if (!transferred) await job.settled;
+        job.release();
       }
     } on Object catch (error) {
       request.settle(
@@ -142,19 +170,37 @@ final class ToolRouter {
         ),
       );
     } finally {
-      staged?.release();
+      if (!transferred) registration.release();
     }
+  }
+
+  Set<ToolCallIdentity> get unresolved => {
+    for (final request in _pending.keys) request.identity,
+    ..._jobs.unknown,
+    ..._reporter.outstanding,
+  };
+
+  void freeze() {
+    if (_closing) return;
+    _closing = true;
+    _jobs.stopAll();
+  }
+
+  Future<JobDrain> drain() async {
+    freeze();
+    await gpu?.close();
+    await Future.wait(_pending.values.toList());
+    await _reporter.drain();
+    final left = unresolved;
+    return left.isEmpty ? const JobsDrained() : JobsUnresolved(left);
   }
 
   /// Stops every job the router holds — pending-call and in background alike.
   void stopAllJobs() => _jobs.stopAll();
 
   /// Stops the one background [job].
-  JobStopResult stopJob(JobRunningInBackground job) => _jobs.stopCall(
-    conversationId: job.conversationId,
-    agentId: job.agentId,
-    callId: job.callId,
-  );
+  JobStopResult stopJob(JobRunningInBackground job) =>
+      _jobs.stopCall(job.identity);
 
   /// Stops the background jobs of [agentId].
   JobStopResult stopJobsOf(String agentId) {
@@ -166,11 +212,28 @@ final class ToolRouter {
   }
 
   Future<void> dispose() async {
+    freeze();
     await _requests.cancel();
     await _abandoned.cancel();
-    _jobs.stopAll();
     await gpu?.close();
     await _jobs.dispose();
     await _reporter.dispose();
   }
+}
+
+@PartOf(ToolsUseCase)
+final class _DirectInvocation implements PreparedInvocation {
+  _DirectInvocation(this.responder, this.invocation);
+
+  final ToolResponder responder;
+  final ToolCallInvocation invocation;
+
+  @override
+  Future<JobFailed?> authorize() async => null;
+
+  @override
+  void cancel() {}
+
+  @override
+  Future<Job> launch() => responder.respond(invocation);
 }

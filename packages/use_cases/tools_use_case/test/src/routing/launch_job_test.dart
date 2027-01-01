@@ -12,6 +12,8 @@ class _Queue extends Mock implements GpuScheduler {}
 
 class _Child extends Mock implements Job {}
 
+class _Registration extends Mock implements ToolRegistration {}
+
 void main() {
   test('reports handoff and settles only when the child settles', () async {
     final plan = _Plan();
@@ -30,6 +32,37 @@ void main() {
     end.complete(const JobCanceled('stopped'));
     await pending;
     expect(await job.settled, isA<JobCanceled>());
+  });
+
+  test('waits for checkout and rejects a displaced reservation', () async {
+    final gate = Completer<void>();
+    final plan = _Plan();
+    final registration = _Registration();
+    when(() => registration.resumed).thenAnswer((_) => gate.future);
+    when(() => registration.current).thenReturn(false);
+    final job = LaunchJob(plan, registration: registration);
+    final pending = job.start(exclusive: false);
+    expect(job.outcome, isNull);
+    gate.complete();
+    await pending;
+    expect(await job.settled, isA<JobCanceled>());
+    verifyNever(plan.authorize);
+    verifyNever(plan.launch);
+  });
+
+  test('rechecks the reservation after authorization', () async {
+    final plan = _Plan();
+    final registration = _Registration();
+    when(() => registration.resumed).thenAnswer((_) async {});
+    when(() => registration.current).thenReturn(true);
+    when(plan.authorize).thenAnswer((_) async {
+      when(() => registration.current).thenReturn(false);
+      return null;
+    });
+    final job = LaunchJob(plan, registration: registration);
+    await job.start(exclusive: false);
+    expect(await job.settled, isA<JobFailed>());
+    verifyNever(plan.launch);
   });
 
   test('refuses an exclusive launch with no scheduler', () async {
@@ -67,20 +100,21 @@ void main() {
     final decision = Completer<JobFailed?>();
     final generation = Completer<void>();
     when(plan.authorize).thenAnswer((_) => decision.future);
-    when(() => queue.submit(plan.launch)).thenReturn(Job.done('ok'));
+    registerFallbackValue(plan.launch);
+    when(() => queue.submit(any())).thenReturn(Job.done('ok'));
     final job = LaunchJob(plan);
     final pending = job.start(
       exclusive: true,
       generation: generation.future,
       gpu: queue,
     );
-    verifyNever(() => queue.submit(plan.launch));
+    verifyNever(() => queue.submit(any()));
     decision.complete(null);
     await pumpEventQueue();
-    verifyNever(() => queue.submit(plan.launch));
+    verifyNever(() => queue.submit(any()));
     generation.complete();
     await pending;
-    verify(() => queue.submit(plan.launch)).called(1);
+    verify(() => queue.submit(any())).called(1);
   });
 
   test('stop while waiting for permission prevents launch', () async {

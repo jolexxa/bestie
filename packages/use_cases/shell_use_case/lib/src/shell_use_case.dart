@@ -36,8 +36,8 @@ class ShellUseCase implements PreparingResponder {
     required this.sandboxes,
     required this.approvals,
     required this.allowUnsandboxedRequests,
-    required this.outputs,
-    required this.layout,
+    required ToolOutputAccess outputs,
+    required ConversationLayout layout,
   }) {
     _calls = ShellCallIndex(
       repository: repository,
@@ -63,11 +63,6 @@ class ShellUseCase implements PreparingResponder {
   final SandboxRepository sandboxes;
   final ApprovalRepository approvals;
   final bool allowUnsandboxedRequests;
-
-  final ToolOutputAccess outputs;
-
-  /// Where each call's record lives.
-  final ConversationLayout layout;
 
   /// Which agent call each shell belongs to, and the record each leaves.
   late final ShellCallIndex _calls;
@@ -109,26 +104,12 @@ class ShellUseCase implements PreparingResponder {
     if (id.isEmpty) {
       return Job.failed('$bashReadName requires a non-empty "id".');
     }
-    final caller = invocation.identity;
-    final output = outputs.lookup(caller.agentId, id, reader: caller);
-    if (output == null ||
-        output.toolName != bashName ||
-        output.identity.conversationId != caller.conversationId ||
-        output.identity.agentId != caller.agentId ||
-        output.identity.callId != id ||
-        output.readableBytes == null && !_calls.active(output.identity)) {
-      return Job.failed('No $bashName call "$id" here.');
-    }
-    final page = await repository.readHistory(
-      layout.toolOutput(output.identity),
-      readableBytes: output.readableBytes,
-      length: invocation.maxOutputChars,
+    final page = await _calls.read(
+      invocation,
+      id,
       at: _whole(invocation.arguments['offset']) ?? 0,
     );
-    if (outputs.lookup(caller.agentId, id, reader: caller) != output ||
-        output.readableBytes == null && !_calls.active(output.identity)) {
-      return Job.failed('No $bashName call "$id" here.');
-    }
+    if (page == null) return Job.failed('No $bashName call "$id" here.');
     return Job.done(page.read(id, maxChars: invocation.maxOutputChars));
   }
 
@@ -151,7 +132,9 @@ class ShellUseCase implements PreparingResponder {
     }
 
     final recording = await repository.prepareRecording(invocation.outputPath);
-    if (plan.cancelled) {
+    final grant = invocation.dispatch;
+    if (grant != null) await grant.resumed;
+    if (plan.cancelled || grant?.current == false) {
       await recording.close();
       return Job.failed('Launch cancelled.');
     }
@@ -163,11 +146,13 @@ class ShellUseCase implements PreparingResponder {
           )
         ? const Unconfined()
         : const ConfinementRefused('The approved launch context changed.');
-    if (plan.cancelled ||
+    if (grant != null) await grant.resumed;
+    final cancelled = plan.cancelled || grant?.current == false;
+    if (cancelled ||
         repository.runningSingleUseShells >= concurrentAgentShells) {
       await recording.close();
       return Job.failed(
-        plan.cancelled ? 'Launch cancelled.' : 'No free shell slot.',
+        cancelled ? 'Launch cancelled.' : 'No free shell slot.',
       );
     }
     if (decision is ConfinementRefused) {
@@ -440,11 +425,11 @@ final class _ShellLaunch implements PreparedInvocation {
           id: id,
           command: command,
           directory: snapshot.directory.path,
-          agentId: invocation.agentId,
-          callId: invocation.callId,
+          identity: invocation.identity,
           reason: reason,
           exclusiveGpu: owner.requiresGpu(invocation),
         ),
+        dispatch: invocation.dispatch,
       );
       pendingId = null;
       if (cancelled || answer != ApprovalAnswer.allowed) {

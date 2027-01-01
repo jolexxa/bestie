@@ -15,6 +15,7 @@ class DeliveredJobReportMapper extends ClassMapperBase<DeliveredJobReport> {
   static DeliveredJobReportMapper ensureInitialized() {
     if (_instance == null) {
       MapperContainer.globals.use(_instance = DeliveredJobReportMapper._());
+      ToolCallIdentityMapper.ensureInitialized();
       ContributionMapper.ensureInitialized();
     }
     return _instance!;
@@ -23,10 +24,10 @@ class DeliveredJobReportMapper extends ClassMapperBase<DeliveredJobReport> {
   @override
   final String id = 'DeliveredJobReport';
 
-  static String _$callId(DeliveredJobReport v) => v.callId;
-  static const Field<DeliveredJobReport, String> _f$callId = Field(
-    'callId',
-    _$callId,
+  static ToolCallIdentity _$identity(DeliveredJobReport v) => v.identity;
+  static const Field<DeliveredJobReport, ToolCallIdentity> _f$identity = Field(
+    'identity',
+    _$identity,
   );
   static String _$toolName(DeliveredJobReport v) => v.toolName;
   static const Field<DeliveredJobReport, String> _f$toolName = Field(
@@ -42,11 +43,6 @@ class DeliveredJobReportMapper extends ClassMapperBase<DeliveredJobReport> {
   static const Field<DeliveredJobReport, String> _f$body = Field(
     'body',
     _$body,
-  );
-  static int _$outstanding(DeliveredJobReport v) => v.outstanding;
-  static const Field<DeliveredJobReport, int> _f$outstanding = Field(
-    'outstanding',
-    _$outstanding,
   );
   static int? _$readableBytes(DeliveredJobReport v) => v.readableBytes;
   static const Field<DeliveredJobReport, int> _f$readableBytes = Field(
@@ -99,11 +95,10 @@ class DeliveredJobReportMapper extends ClassMapperBase<DeliveredJobReport> {
 
   @override
   final MappableFields<DeliveredJobReport> fields = const {
-    #callId: _f$callId,
+    #identity: _f$identity,
     #toolName: _f$toolName,
     #succeeded: _f$succeeded,
     #body: _f$body,
-    #outstanding: _f$outstanding,
     #readableBytes: _f$readableBytes,
     #cancelled: _f$cancelled,
     #unknown: _f$unknown,
@@ -115,11 +110,10 @@ class DeliveredJobReportMapper extends ClassMapperBase<DeliveredJobReport> {
 
   static DeliveredJobReport _instantiate(DecodingData data) {
     return DeliveredJobReport(
-      callId: data.dec(_f$callId),
+      identity: data.dec(_f$identity),
       toolName: data.dec(_f$toolName),
       succeeded: data.dec(_f$succeeded),
       body: data.dec(_f$body),
-      outstanding: data.dec(_f$outstanding),
       readableBytes: data.dec(_f$readableBytes),
       cancelled: data.dec(_f$cancelled),
       unknown: data.dec(_f$unknown),
@@ -200,15 +194,15 @@ abstract class DeliveredJobReportCopyWith<
   $Out
 >
     implements ClassCopyWith<$R, $In, $Out> {
+  ToolCallIdentityCopyWith<$R, ToolCallIdentity, ToolCallIdentity> get identity;
   ContributionCopyWith<$R, Contribution, Contribution>? get contribution;
   MapCopyWith<$R, String, Object?, ObjectCopyWith<$R, Object?, Object?>?>
   get labelArguments;
   $R call({
-    String? callId,
+    ToolCallIdentity? identity,
     String? toolName,
     bool? succeeded,
     String? body,
-    int? outstanding,
     int? readableBytes,
     bool? cancelled,
     bool? unknown,
@@ -230,6 +224,9 @@ class _DeliveredJobReportCopyWithImpl<$R, $Out>
   late final ClassMapperBase<DeliveredJobReport> $mapper =
       DeliveredJobReportMapper.ensureInitialized();
   @override
+  ToolCallIdentityCopyWith<$R, ToolCallIdentity, ToolCallIdentity>
+  get identity => $value.identity.copyWith.$chain((v) => call(identity: v));
+  @override
   ContributionCopyWith<$R, Contribution, Contribution>? get contribution =>
       $value.contribution?.copyWith.$chain((v) => call(contribution: v));
   @override
@@ -241,11 +238,10 @@ class _DeliveredJobReportCopyWithImpl<$R, $Out>
   );
   @override
   $R call({
-    String? callId,
+    ToolCallIdentity? identity,
     String? toolName,
     bool? succeeded,
     String? body,
-    int? outstanding,
     Object? readableBytes = $none,
     bool? cancelled,
     bool? unknown,
@@ -254,11 +250,10 @@ class _DeliveredJobReportCopyWithImpl<$R, $Out>
     Map<String, Object?>? labelArguments,
   }) => $apply(
     FieldCopyWithData({
-      if (callId != null) #callId: callId,
+      if (identity != null) #identity: identity,
       if (toolName != null) #toolName: toolName,
       if (succeeded != null) #succeeded: succeeded,
       if (body != null) #body: body,
-      if (outstanding != null) #outstanding: outstanding,
       if (readableBytes != $none) #readableBytes: readableBytes,
       if (cancelled != null) #cancelled: cancelled,
       if (unknown != null) #unknown: unknown,
@@ -269,11 +264,10 @@ class _DeliveredJobReportCopyWithImpl<$R, $Out>
   );
   @override
   DeliveredJobReport $make(CopyWithData data) => DeliveredJobReport(
-    callId: data.get(#callId, or: $value.callId),
+    identity: data.get(#identity, or: $value.identity),
     toolName: data.get(#toolName, or: $value.toolName),
     succeeded: data.get(#succeeded, or: $value.succeeded),
     body: data.get(#body, or: $value.body),
-    outstanding: data.get(#outstanding, or: $value.outstanding),
     readableBytes: data.get(#readableBytes, or: $value.readableBytes),
     cancelled: data.get(#cancelled, or: $value.cancelled),
     unknown: data.get(#unknown, or: $value.unknown),

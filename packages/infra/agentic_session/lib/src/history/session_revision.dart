@@ -1,4 +1,5 @@
 import 'package:agentic_session/src/history/history_operation.dart';
+import 'package:tool_protocol/tool_protocol.dart' show ToolCallIdentity;
 
 export 'package:agentic_session/src/history/history_operation.dart';
 
@@ -121,20 +122,33 @@ final class SessionRevision {
     return Map.unmodifiable(next);
   }
 
+  /// An opening message is also the immutable delegation record.
+  late final Map<String, MessageDelivery> assignments = Map.unmodifiable({
+    for (final message in operations.whereType<MessageDelivery>())
+      if (message.opens case final assignment?) assignment.id: message,
+  });
+
+  late final Map<String, MessageDelivery> workers = Map.unmodifiable({
+    for (final start in assignments.values) start.recipientId: start,
+  });
+
   /// Delivery order is independent of any recipient's transcript.
-  Iterable<Delivery> waiting(String agentId) {
+  Iterable<Delivery> waiting(String agentId, {String? assignmentId}) {
     final pending = <String, Delivery>{};
-    final receipts = <String, Map<String, String>>{};
+    final receipts = <String, Map<ToolCallIdentity, String>>{};
     final consumed = <String>{};
     for (final operation in operations) {
       if (operation case PositionChanged(admission: final admission?)) {
         consumed.addAll(admission.consumed);
       }
       if (operation is! Delivery || operation.recipientId != agentId) continue;
+      if (operation case MessageDelivery(targetAssignmentId: final target?)) {
+        if (target != (assignmentId ?? workers[agentId]?.opens?.id)) continue;
+      }
       if (operation is ReportDelivery) {
         final byCall = receipts[operation.agentId] ??= {};
         final slot = byCall.putIfAbsent(
-          operation.report.callId,
+          operation.report.identity,
           () => operation.id,
         );
         final previous = pending[slot];

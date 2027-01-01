@@ -30,7 +30,10 @@ final class WorkerSummary extends SubagentSummary {
     required super.name,
     required this.status,
     super.headline,
-  });
+    String? assignmentId,
+  }) : assignmentId = assignmentId ?? id;
+
+  final String assignmentId;
 
   @override
   final WorkerStatus status;

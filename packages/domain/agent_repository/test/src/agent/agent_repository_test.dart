@@ -426,6 +426,13 @@ void main() {
       expect(config.reasoningMode, 'auto');
     });
 
+    test('an absent agent produces a scoped unavailable observation', () async {
+      final source = repo.observe('absent');
+      expect(source.value.openId, repo.openId);
+      expect(source.value.agentId, 'absent');
+      expect(await source.single, isA<AgentUnavailable>());
+    });
+
     test(
       'the primary conversation stream opens on the current state',
       () async {
@@ -815,23 +822,47 @@ void main() {
     },
   );
 
-  test('delivers a settled report to the live primary', () async {
+  Future<ToolCallIdentity> handoff() async {
+    await repo.dispose();
+    toolDefinitions = offering(const [bashDefinition]);
+    repo = buildRepository();
     await repo.bindRuntime(runtime, contextSize: 2048);
-    clearInteractions(agent);
-
-    repo.deliverReport(
-      JobReport(
-        conversationId: repo.primary.transcript.conversationId,
-        agentId: primaryAgentSessionId,
-        callId: 'call',
-        toolName: 'bash',
-        arguments: const {},
-        outcome: const JobSucceeded('done'),
-        outstanding: 0,
+    repo.primary.submit('run');
+    await pump();
+    final identity = await backgroundCall(
+      repo,
+      events,
+      agent: agentHandle,
+      call: const ToolCallDefault(
+        id: 'call-1',
+        name: 'bash',
+        arguments: {'command': 'sleep 30'},
+      ),
+    );
+    events.add(
+      AgentCompleted(
+        timestamp: DateTime.utc(2026),
+        agent: agentHandle,
+        transcript: emptyTranscript(),
       ),
     );
     await pump();
+    return identity;
+  }
 
+  test('delivers a settled report to the live primary', () async {
+    final identity = await handoff();
+    clearInteractions(agent);
+    final outcome = await repo.deliverReport(
+      JobReport(
+        identity: identity,
+        toolName: 'bash',
+        arguments: const {},
+        outcome: const JobSucceeded('done'),
+      ),
+    );
+    expect(outcome, isA<JobRecorded>());
+    await pump();
     verify(
       () => agent.run(
         any(),
@@ -842,6 +873,51 @@ void main() {
       ),
     ).called(1);
   });
+
+  test(
+    'freeze drains an outstanding receipt without waking the agent',
+    () async {
+      final identity = await handoff();
+      clearInteractions(agent);
+      repo
+        ..freeze()
+        ..freeze();
+      repo.primary.holdUpdates(hold: false);
+      expect(repo.primary.submit('late'), isFalse);
+      expect(
+        await repo.submit('late', const TurnOptions.baseline('test')),
+        isFalse,
+      );
+      const failure = RolledBack('full');
+      when(() => store.commit(any())).thenAnswer((_) async => failure);
+      final report = JobReport(
+        identity: identity,
+        toolName: 'bash',
+        arguments: const {},
+        outcome: const JobSucceeded('done'),
+      );
+      final first = repo.deliverReport(report);
+      expect(repo.deliverReport(report), same(first));
+      await repo.needsSave.firstWhere((blocked) => blocked);
+      expect(repo.primary.followUps.state.waiting, isEmpty);
+      when(
+        () => store.commit(any()),
+      ).thenAnswer((_) async => const Committed());
+      expect(await repo.retrySave(), isTrue);
+      expect(await first, isA<JobRecorded>());
+      await pump();
+      expect(repo.primary.followUps.state.waiting, hasLength(1));
+      verifyNever(
+        () => agent.run(
+          any(),
+          config: any(named: 'config'),
+          snapshots: any(named: 'snapshots'),
+          context: any(named: 'context'),
+          goal: any(named: 'goal'),
+        ),
+      );
+    },
+  );
 
   test('exposes the configuration it was last handed', () {
     const revised = AgentConfiguration(
@@ -854,20 +930,22 @@ void main() {
     expect(repo.configuration, revised);
   });
 
-  test('ignores reports and stop requests for unknown subagents', () {
-    repo
-      ..deliverReport(
-        const JobReport(
+  test('ignores reports and stop requests for unknown subagents', () async {
+    final result = await repo.deliverReport(
+      const JobReport(
+        identity: ToolCallIdentity(
           conversationId: 'conversation',
           agentId: 'missing',
+          responseId: 'attempt',
           callId: 'call',
-          toolName: 'subagent',
-          arguments: {},
-          outcome: JobSucceeded('done'),
-          outstanding: 0,
         ),
-      )
-      ..endSubagent('missing');
+        toolName: 'subagent',
+        arguments: {},
+        outcome: JobSucceeded('done'),
+      ),
+    );
+    expect(result, isA<JobDisplaced>());
+    repo.endSubagent('missing');
 
     expect(repo.subagents, isEmpty);
   });
@@ -875,9 +953,12 @@ void main() {
   group('noteRunningInBackground', () {
     JobRunningInBackground job({String agentId = primaryAgentSessionId}) =>
         JobRunningInBackground(
-          conversationId: repo.primary.transcript.conversationId,
-          agentId: agentId,
-          callId: 'call-1',
+          identity: ToolCallIdentity(
+            conversationId: repo.primary.transcript.conversationId,
+            agentId: agentId,
+            responseId: 'attempt',
+            callId: 'call-1',
+          ),
           toolName: 'bash',
           labelTemplate: r'Running ${command}',
           labelArguments: const {'command': 'sleep 30'},
@@ -890,8 +971,7 @@ void main() {
         .singleOrNull;
 
     test('gives the agent a row for the job, as it was labeled', () async {
-      repo.noteRunningInBackground(job());
-      await pump();
+      await handoff();
 
       final row = rowOn(repo.primary)!;
       expect(row.job.callId, 'call-1');
@@ -920,12 +1000,15 @@ void main() {
 
     test('keeps the row out of what the model reads', () async {
       // The model was already told in the call's own response.
-      repo.noteRunningInBackground(job());
-      await pump();
+      await handoff();
 
       // Persisted, so the row survives a reload — but absent from the prompt.
-      expect(repo.primary.transcript.entries, hasLength(1));
-      expect(repo.primary.transcript.transcript.entries, isEmpty);
+      expect(
+        repo.primary.transcript.entries
+            .whereType<JobRunningInBackgroundEntry>(),
+        hasLength(1),
+      );
+      expect(repo.primary.transcript.transcript.entries, hasLength(3));
       expect(rowOn(repo.primary), isNotNull);
     });
 
@@ -953,7 +1036,7 @@ void main() {
     );
     await pump();
 
-    final stats = repo.statsFor(primaryAgentSessionId);
+    final stats = await repo.contextStats(primaryAgentSessionId).first;
     expect(stats?.budgetTokens, 100);
     expect(stats?.cachedTokens, 19);
   });

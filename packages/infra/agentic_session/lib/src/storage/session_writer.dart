@@ -32,6 +32,10 @@ final class SessionWriter {
   bool contains(String operationId) =>
       _index._operations.containsKey(operationId);
   PositionChanged step(String id) => _index._operations[id]! as PositionChanged;
+  String? messageSender(String id) => switch (_index._operations[id]) {
+    MessageDelivery(:final agentId) => agentId,
+    _ => null,
+  };
   ReportDelivery? report(String callId) => _index._reports[callId];
   CallEvidence? result(String callId) => _index._results[callId];
   Set<String> get failedWriteIds => Set.unmodifiable(_failed.keys);
@@ -91,20 +95,8 @@ final class SessionWriter {
     );
   });
 
-  Future<CommitResult> waitForReceipt(
-    String agentId,
-    CommitResult result,
-  ) async {
-    if (result is! RolledBack && result is! CommitUnknown) return result;
-    for (final change in [..._failed.values, ?_uncertain]) {
-      if (change.revision.changes.any((op) => op.agentId == agentId)) {
-        return _recovery
-            .putIfAbsent(change.revision.id, Completer<CommitResult>.new)
-            .future;
-      }
-    }
-    return result;
-  }
+  Completer<void>? _pause;
+  Future<void> get resumed => _pause?.future ?? Future.value();
 
   Future<CommitResult> append({
     required String id,
@@ -114,7 +106,23 @@ final class SessionWriter {
   }) {
     final batch = List.of(operations);
     final rows = List.of(entries);
+    if (paused) {
+      return Future.value(const CommitUnknown('Reconciliation required.'));
+    }
     return _order(() async {
+      if (paused) {
+        return CommitUnknown(
+          'Queued behind an uncertain commit.',
+          recovery: resumed.then(
+            (_) => append(
+              id: id,
+              operations: batch,
+              entries: rows,
+              resolvingDraft: resolvingDraft,
+            ).receipt,
+          ),
+        );
+      }
       final state = selected.value;
       if (resolvingDraft != null && state.draft?.id != resolvingDraft) {
         return const WriteConflict();
@@ -158,7 +166,8 @@ final class SessionWriter {
   }) {
     final rows = List.of(repairs);
     return _order(() async {
-      if (selected.value.draft != null ||
+      if (paused ||
+          selected.value.draft != null ||
           plan.revision.sourceId != selected.value.revision.id ||
           _failed.isNotEmpty) {
         return const WriteConflict();
@@ -199,6 +208,8 @@ final class SessionWriter {
     if (result is Committed || result is RolledBack) {
       _uncertain = null;
       _finish(change, result);
+      _pause!.complete();
+      _pause = null;
     }
     return result;
   });
@@ -216,14 +227,22 @@ final class SessionWriter {
   }
 
   bool _canAppend(List<HistoryOperation> batch, {String? retry}) =>
-      (retry != null || !batch.any((op) => reserved(op.agentId))) &&
+      (retry != null ||
+          !batch.whereType<PositionChanged>().any(
+            (op) => reserved(op.agentId),
+          )) &&
       _index.accepts(batch, selected.value.revision);
 
   Future<CommitResult> _save(SessionChange change) async {
     if (paused) return const CommitUnknown('Reconciliation required.');
     final result = await _store.commit(change);
     _finish(change, result);
-    return result;
+    final recovery = _recovery[change.revision.id]?.future;
+    return switch (result) {
+      RolledBack(:final reason) => RolledBack(reason, recovery: recovery),
+      CommitUnknown(:final reason) => CommitUnknown(reason, recovery: recovery),
+      _ => result,
+    };
   }
 
   void _finish(SessionChange change, CommitResult result) {
@@ -242,13 +261,16 @@ final class SessionWriter {
         }
       case CommitUnknown():
         _uncertain = change;
+        _pause ??= Completer<void>();
       case WriteConflict():
         break;
     }
     if (_blocked.value != hasOutstandingWrites) {
       _blocked.add(hasOutstandingWrites);
     }
-    if (result is! CommitUnknown && !_failed.containsKey(revision.id)) {
+    if (result is CommitUnknown || _failed.containsKey(revision.id)) {
+      _recovery.putIfAbsent(revision.id, Completer<CommitResult>.new);
+    } else {
       _recovery.remove(revision.id)?.complete(result);
     }
   }

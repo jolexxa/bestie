@@ -4,6 +4,7 @@ import 'package:intentions/intentions.dart';
 import 'package:rxdart/rxdart.dart';
 import 'package:sandbox_repository/src/sandbox_policy.dart';
 import 'package:sandbox_repository/src/sandbox_targets.dart';
+import 'package:tool_protocol/tool_protocol.dart';
 
 /// Identity is local to the owning application session.
 @model
@@ -11,24 +12,23 @@ sealed class ApprovalRequest {
   const ApprovalRequest({
     required this.id,
     required this.reason,
-    required this.agentId,
-    this.callId,
+    required this.identity,
   });
   final String id;
   final String reason;
-  final String agentId;
-  final String? callId;
+  final ToolCallIdentity identity;
+  String get agentId => identity.agentId;
+  String get callId => identity.callId;
 }
 
 @model
 final class FilesystemApproval extends ApprovalRequest {
   const FilesystemApproval({
     required super.id,
-    required super.agentId,
+    required super.identity,
     required super.reason,
     required this.path,
     required this.shownPath,
-    super.callId,
     this.create = false,
     this.mode = AccessMode.write,
     this.kind = TargetKind.directory,
@@ -54,9 +54,8 @@ final class FilesystemApproval extends ApprovalRequest {
 final class CommandApproval extends ApprovalRequest {
   const CommandApproval({
     required super.id,
-    required super.agentId,
+    required super.identity,
     required super.reason,
-    required super.callId,
     required this.command,
     required this.directory,
     required this.exclusiveGpu,
@@ -100,36 +99,74 @@ final class ApprovalRepository {
   String nextId() => 'approval-$_session-${++_issued}';
 
   final List<_Pending> _pending = [];
-  int _generation = 0;
-  int get generation => _generation;
+  final _authorized = <String, Completer<void>>{};
+
+  /// A file approval remains revocable until its publication gate.
+  Future<void>? withdrawal(String id) => _authorized[id]?.future;
+
   final BehaviorSubject<ApprovalRequest?> _head = BehaviorSubject.seeded(
     null,
+    sync: true,
   );
 
   /// The ask in front of the user, or null when there is none, as it moves.
   ValueStream<ApprovalRequest?> get head => _head.stream;
 
   /// Puts [request] in line and answers with how it left.
-  Future<ApprovalAnswer> enqueue(ApprovalRequest request) {
-    if (_head.isClosed || _pending.any((p) => p.request.id == request.id)) {
+  Future<ApprovalAnswer> enqueue(
+    ApprovalRequest request, {
+    ToolDispatch? dispatch,
+  }) {
+    if (_head.isClosed ||
+        _authorized.containsKey(request.id) ||
+        _pending.any((p) => p.request.id == request.id)) {
       return Future.value(ApprovalAnswer.withdrawn);
     }
-    final pending = _Pending(request);
+    final pending = _Pending(request, dispatch);
     _pending.add(pending);
     _publish();
     return pending.answer.future;
   }
 
-  /// The user's answer to the ask [id]; ignored for an ask no longer waiting.
-  void answer(String id, {required bool allow}) => _settle(
-    id,
-    allow ? ApprovalAnswer.allowed : ApprovalAnswer.declined,
-  );
+  /// Resolve only the prompt still visible and owned by the same call.
+  ApprovalRequest? answer(String id, {required bool allow}) {
+    final pending = _pending.firstOrNull;
+    if (pending == null || pending.request.id != id) return null;
+    if (pending.dispatch?.current == false) {
+      withdraw(id);
+      return null;
+    }
+    final request = _pending.removeAt(0).request;
+    if (request is FilesystemApproval) {
+      if (allow) {
+        _authorized[id] = Completer<void>();
+      } else {
+        _pending.removeWhere((other) {
+          final ask = other.request;
+          if (ask is! FilesystemApproval ||
+              ask.mode != request.mode ||
+              ask.path != request.path) {
+            return false;
+          }
+          other.answer.complete(ApprovalAnswer.withdrawn);
+          return true;
+        });
+      }
+    }
+    pending.answer.complete(
+      allow ? ApprovalAnswer.allowed : ApprovalAnswer.declined,
+    );
+    _publish();
+    return request;
+  }
 
   /// Takes the ask [id] back before the user answers.
   void unavailable(String id) => _settle(id, ApprovalAnswer.unavailable);
 
-  void withdraw(String id) => _settle(id, ApprovalAnswer.withdrawn);
+  void withdraw(String id) {
+    _authorized.remove(id)?.complete();
+    _settle(id, ApprovalAnswer.withdrawn);
+  }
 
   void withdrawCommands() {
     _pending.removeWhere((pending) {
@@ -141,7 +178,10 @@ final class ApprovalRepository {
   }
 
   void withdrawAll() {
-    _generation++;
+    for (final authorization in _authorized.values) {
+      authorization.complete();
+    }
+    _authorized.clear();
     for (final pending in _pending) {
       pending.answer.complete(ApprovalAnswer.withdrawn);
     }
@@ -171,7 +211,9 @@ final class ApprovalRepository {
 }
 
 final class _Pending {
-  _Pending(this.request);
+  _Pending(this.request, this.dispatch);
+
+  final ToolDispatch? dispatch;
 
   final ApprovalRequest request;
   final Completer<ApprovalAnswer> answer = Completer<ApprovalAnswer>();

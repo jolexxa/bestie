@@ -27,7 +27,8 @@ final class RewindConfirmation extends RewindResult {
 }
 
 final class Rewound extends RewindResult {
-  const Rewound(this.draft, this.revoked);
+  const Rewound(this.draft, this.revoked, {this.removedCalls = const {}});
+  final Set<String> removedCalls;
   final RewindDraft draft;
   final Set<String> revoked;
 }
@@ -66,27 +67,42 @@ extension SessionRewind on AgenticSession {
         target,
         plan.displacedWork,
         agents: plan.displacedWork
-            .where((id) => _live[id]?.assignmentId != null)
+            .where(
+              (id) =>
+                  _live[id]?.assignmentId != null ||
+                  _live[id]?.participantId != null,
+            )
             .length,
       );
     }
     final repairs = _repairEntries(plan);
     _changing = plan;
+    _checkout = Completer<void>();
     final result = await _writer.select(
       plan: plan,
       draftId: _newId(),
       repairs: repairs,
     );
-    _settleSelection(plan, result);
-    return result is Committed
-        ? Rewound(selected.value.draft!, plan.displacedWork)
-        : RewindSaveFailed(result);
+    return _settleSelection(plan, result);
   }
 
-  void _settleSelection(RewindPlan plan, CommitResult result) {
-    if (_writer.paused) return;
-    if (result is Committed) _revoked.addAll(plan.displacedWork);
+  RewindResult _settleSelection(RewindPlan plan, CommitResult result) {
+    if (result is CommitUnknown) return RewindSaveFailed(result);
     _changing = null;
+    _checkout!.complete();
+    _checkout = null;
+    if (result is Committed) {
+      _revoked.addAll(plan.displacedWork);
+      _outputs.revoke(plan.displacedWork);
+      final rewind = Rewound(
+        selected.value.draft!,
+        plan.displacedWork,
+        removedCalls: plan.removedCalls,
+      );
+      _rewinds.add(rewind);
+      return rewind;
+    }
+    return RewindSaveFailed(result);
   }
 
   List<MessageEntry> _repairEntries(RewindPlan plan) {

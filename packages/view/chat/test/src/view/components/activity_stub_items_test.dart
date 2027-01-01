@@ -246,9 +246,12 @@ void main() {
           id: 'j1',
           timestamp: _t0,
           job: const JobRunningInBackground(
-            conversationId: 'conversation',
-            agentId: 'agent',
-            callId: 'tc1',
+            identity: ToolCallIdentity(
+              conversationId: 'conversation',
+              agentId: 'agent',
+              responseId: 'r',
+              callId: 'tc1',
+            ),
             toolName: 'bash',
             labelTemplate: r'Running ${command}',
             labelArguments: {'command': 'sleep 30'},
@@ -257,11 +260,15 @@ void main() {
         );
 
     DeliveredJobReport report({required bool succeeded}) => DeliveredJobReport(
-      callId: 'tc1',
+      identity: const ToolCallIdentity(
+        conversationId: 'conversation',
+        agentId: 'agent',
+        responseId: 'r',
+        callId: 'tc1',
+      ),
       toolName: 'bash',
       succeeded: succeeded,
       body: 'done',
-      outstanding: 0,
     );
 
     test('reads as live while the job is still going', () async {
@@ -309,9 +316,12 @@ void main() {
                 id: 'j1',
                 timestamp: _t0,
                 job: const JobRunningInBackground(
-                  conversationId: 'conversation',
-                  agentId: 'agent',
-                  callId: 'tc1',
+                  identity: ToolCallIdentity(
+                    conversationId: 'conversation',
+                    agentId: 'agent',
+                    responseId: 'r',
+                    callId: 'tc1',
+                  ),
                   toolName: 'bash',
                 ),
               ),
@@ -335,11 +345,15 @@ void main() {
             ActivityStubItemView(
               item(
                 const DeliveredJobReport(
-                  callId: 'call-1',
+                  identity: ToolCallIdentity(
+                    conversationId: 'conversation',
+                    agentId: 'agent',
+                    responseId: 'r',
+                    callId: 'call-1',
+                  ),
                   toolName: 'subagent',
                   succeeded: true,
                   body: 'done',
-                  outstanding: 0,
                   labelTemplate: r'Subagent finished: ${title}',
                   labelArguments: {'title': 'Research'},
                 ),
@@ -360,11 +374,15 @@ void main() {
             ActivityStubItemView(
               item(
                 const DeliveredJobReport(
-                  callId: 'call-1',
+                  identity: ToolCallIdentity(
+                    conversationId: 'conversation',
+                    agentId: 'agent',
+                    responseId: 'r',
+                    callId: 'call-1',
+                  ),
                   toolName: 'subagent',
                   succeeded: false,
                   body: 'x',
-                  outstanding: 0,
                   labelTemplate: r'Subagent failed: ${title}',
                   labelArguments: {'title': 'Lookup'},
                 ),
@@ -385,11 +403,15 @@ void main() {
             ActivityStubItemView(
               item(
                 const DeliveredJobReport(
-                  callId: 'call-1',
+                  identity: ToolCallIdentity(
+                    conversationId: 'conversation',
+                    agentId: 'agent',
+                    responseId: 'r',
+                    callId: 'call-1',
+                  ),
                   toolName: 'shell',
                   succeeded: true,
                   body: 'done',
-                  outstanding: 0,
                 ),
               ),
             ),

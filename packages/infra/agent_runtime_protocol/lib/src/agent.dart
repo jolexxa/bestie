@@ -44,10 +44,19 @@ final class StepRefused extends StepAdmission {
   final String reason;
 }
 
+/// A snapshot of required live facts for a single transmission.
+abstract interface class SubmissionRequirements {
+  List<String> get messages;
+  bool get current;
+}
+
 /// Bound to one agent and one turn.
 abstract interface class SubmissionContext {
   /// Admit the required inputs once per breakpoint step, after compaction.
   Future<StepAdmission> admit(TranscriptEntryId stepId);
+
+  /// Rebuild these inputs at every ordinary handoff, including fallback.
+  SubmissionRequirements get requirements;
 
   /// [activeIds] identifies the history still visible to this submission.
   List<TranscriptEntry> pending(Iterable<TranscriptEntryId> activeIds);

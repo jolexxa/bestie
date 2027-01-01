@@ -20,11 +20,10 @@ enum DeliveredJobStatus {
 @MappableClass()
 final class DeliveredJobReport with DeliveredJobReportMappable {
   const DeliveredJobReport({
-    required this.callId,
+    required this.identity,
     required this.toolName,
     required bool succeeded,
     required this.body,
-    required this.outstanding,
     this.readableBytes,
     bool cancelled = false,
     bool unknown = false,
@@ -53,10 +52,11 @@ final class DeliveredJobReport with DeliveredJobReportMappable {
       final d => succeeded ? d.onJobSuccess : d.onJobError,
     };
     return DeliveredJobReport(
-      callId: report.callId,
+      identity: report.identity,
       toolName: report.toolName,
       succeeded: succeeded,
       cancelled: report.outcome is JobCanceled,
+      unknown: report.outcome is JobReleaseUnknown,
       body: switch (report.outcome) {
         JobSucceeded(:final content) => content,
 
@@ -64,14 +64,14 @@ final class DeliveredJobReport with DeliveredJobReportMappable {
           content.isEmpty ? message : '$message\n\n$content',
       },
       contribution: report.outcome.contribution,
-      outstanding: report.outstanding,
       readableBytes: report.readableBytes,
       labelTemplate: template,
       labelArguments: labelArgumentsFor(template, report.arguments),
     );
   }
 
-  final String callId;
+  final ToolCallIdentity identity;
+  String get callId => identity.callId;
   final String toolName;
   final DeliveredJobStatus status;
 
@@ -85,7 +85,6 @@ final class DeliveredJobReport with DeliveredJobReportMappable {
   /// What the job produced besides [body], shown to the user only.
   final Contribution? contribution;
 
-  final int outstanding;
   final int? readableBytes;
 
   /// Label template for this report, or empty when its tool declares none.
@@ -106,13 +105,6 @@ String composeJobReportText(List<DeliveredJobReport> reports) {
       ..write('status="${report.status.label}">\n')
       ..write(report.body)
       ..write('\n</job>');
-  }
-  final outstanding = reports.isEmpty ? 0 : reports.last.outstanding;
-  if (outstanding > 0) {
-    buffer.write(
-      '\n\n<pending>$outstanding job${outstanding == 1 ? "" : "s"} '
-      'still pending, will notify on completion.</pending>',
-    );
   }
   return buffer.toString();
 }

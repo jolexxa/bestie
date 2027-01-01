@@ -14,7 +14,7 @@ import 'package:conversation_protocol/src/model_snapshot.dart';
 import 'package:conversation_protocol/src/running_jobs.dart';
 import 'package:conversation_protocol/src/timeline_item.dart';
 import 'package:tool_protocol/tool_protocol.dart'
-    show JobProgress, ToolCallResponse;
+    show JobProgress, ToolCallIdentity, ToolCallResponse;
 
 /// Folds conversation entries into chat rows, grouped into the turns and
 /// role spans they fall into. User entries become rows; a burst of assistant
@@ -165,7 +165,7 @@ void _splitBurst(
   required bool live,
   required Map<String, JobProgress> toolProgress,
   required bool tailOpen,
-  required Map<String, DeliveredJobReport> reports,
+  required Map<ToolCallIdentity, DeliveredJobReport> reports,
   required List<TimelineItem> into,
 }) {
   final responses = <String, ToolCallResponse>{
@@ -270,14 +270,14 @@ void _splitBurst(
 
 BackgroundJobTimelineItem _backgroundJob(
   JobRunningInBackgroundEntry entry,
-  Map<String, DeliveredJobReport> reports, {
+  Map<ToolCallIdentity, DeliveredJobReport> reports, {
   required int? responseId,
 }) => BackgroundJobTimelineItem(
   id: entry.id,
   timestamp: entry.timestamp,
   job: entry.job,
   responseId: responseId,
-  settled: reports[entry.job.callId],
+  settled: reports[entry.job.identity],
 );
 
 /// A stretch of assistant and tool entries under one `responseId`, with the

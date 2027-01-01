@@ -78,13 +78,15 @@ MessageEntry msgAsst(String text, {int responseId = 1}) => MessageEntry(
 );
 
 JobReport jobReport(String callId) => JobReport(
-  conversationId: 'conversation',
-  agentId: primaryAgentSessionId,
-  callId: callId,
+  identity: ToolCallIdentity(
+    conversationId: 'conversation',
+    agentId: primaryAgentSessionId,
+    responseId: 'r',
+    callId: callId,
+  ),
   toolName: 'bash',
   arguments: const {},
   outcome: const JobSucceeded('done'),
-  outstanding: 0,
 );
 
 DeliveredJobReport deliveredReport(String callId) =>

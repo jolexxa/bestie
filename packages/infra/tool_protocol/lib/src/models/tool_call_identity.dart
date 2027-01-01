@@ -1,8 +1,12 @@
+import 'package:dart_mappable/dart_mappable.dart';
 import 'package:meta/meta.dart';
+
+part 'tool_call_identity.mapper.dart';
 
 /// One dispatched call in a saved attempt. Provider wire IDs are separate.
 @immutable
-final class ToolCallIdentity {
+@MappableClass()
+final class ToolCallIdentity with ToolCallIdentityMappable {
   const ToolCallIdentity({
     required this.conversationId,
     required this.agentId,
@@ -14,18 +18,9 @@ final class ToolCallIdentity {
   final String agentId;
   final String responseId;
   final String callId;
-
-  @override
-  bool operator ==(Object other) =>
-      other is ToolCallIdentity &&
-      other.conversationId == conversationId &&
-      other.agentId == agentId &&
-      other.responseId == responseId &&
-      other.callId == callId;
-
-  @override
-  int get hashCode => Object.hash(conversationId, agentId, responseId, callId);
 }
+
+enum ToolOutputKind { shell, text }
 
 /// A selected artifact or an authorized live registration.
 @immutable
@@ -40,6 +35,9 @@ final class ToolOutput {
   final ToolCallIdentity identity;
   final String toolName;
   final String evidenceId;
+
+  ToolOutputKind get kind =>
+      toolName == 'bash' ? ToolOutputKind.shell : ToolOutputKind.text;
 
   /// The immutable prefix available to a reader. Null denotes live access.
   final int? readableBytes;
@@ -59,12 +57,14 @@ final class ToolOutput {
 
 /// Output authority bound to one open instance of a saved session.
 abstract interface class ToolOutputAccess {
-  /// Resolve a full public ID. Model reads also record the observation,
+  /// Resolve a full public ID in this agent and session for [kind].
+  /// Model reads also record the observation,
   /// including a missing or hidden match, for the calling attempt.
   ToolOutput? lookup(
     String agentId,
     String callId, {
     ToolCallIdentity? reader,
+    ToolOutputKind? kind,
   });
 
   /// Starts with the current permission and publishes changes and revocation.

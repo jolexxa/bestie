@@ -293,11 +293,15 @@ ReportDelivery _report(
   recipientId: 'primary',
   producerId: 'origin-$id',
   report: DeliveredJobReport(
-    callId: call,
+    identity: ToolCallIdentity(
+      conversationId: 'conversation',
+      agentId: 'agent',
+      responseId: 'r',
+      callId: call,
+    ),
     toolName: 'shell',
     succeeded: !unknown,
     unknown: unknown,
     body: unknown ? 'No recorded result' : 'done',
-    outstanding: 0,
   ),
 );

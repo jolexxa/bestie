@@ -5,11 +5,15 @@ import 'package:test/test.dart';
 void main() {
   JobReportFollowUp report(String callId) => JobReportFollowUp(
     DeliveredJobReport(
-      callId: callId,
+      identity: ToolCallIdentity(
+        conversationId: 'conversation',
+        agentId: 'agent',
+        responseId: 'r',
+        callId: callId,
+      ),
       toolName: 'shell',
       succeeded: true,
       body: 'done',
-      outstanding: 0,
     ),
   );
 
@@ -150,7 +154,7 @@ void main() {
     await subscription.cancel();
 
     expect(states, [
-      const FollowUpQueueState(waiting: [], drafts: [UserDraft('a')]),
+      FollowUpQueueState(waiting: const [], drafts: const [UserDraft('a')]),
       FollowUpQueueState.empty,
     ]);
     expect(states.first.toString(), contains('a'));

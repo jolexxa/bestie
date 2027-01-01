@@ -124,8 +124,15 @@ final class VoiceCallCoordinator {
     this._providers,
     this._support,
     this._selection,
-  );
+  ) {
+    _revocations = _agents.revokedVoice.listen((id) {
+      if (state.id != id || _call is! _Owned) return;
+      unawaited(close());
+      _navigation.add(primaryAgentSessionId);
+    });
+  }
 
+  late final StreamSubscription<AgentSessionId> _revocations;
   final AgentRepository _agents;
   final ProviderRepository _providers;
   final _InteractiveVoice _support;
@@ -215,28 +222,30 @@ final class VoiceCallCoordinator {
   ) async {
     const ended = VoiceRejected('Call ended.');
     try {
-      final started = await _agents.openVoice(
+      final pending = _agents.openVoice(
         systemPrompt: _support.prompt,
         tools: _support.tools,
         reasoningMode: ready.reasoningModes.contains('off') ? 'off' : 'auto',
       );
+      final reserved = _agents.voiceReservationId;
+      _state.add(VoiceCallState(phase: VoicePhase.connecting, id: reserved));
+      final started = await pending;
       if (_call != opening) return ended;
       if (started is SubagentRejected) {
         return await _reject(opening, started.reason);
       }
       final id = (started as SubagentStarted).id;
-      final participant = _agents.sessionFor(id);
-      if (participant == null) {
+      if (reserved != id || !await _agents.voiceReady(id)) {
         return await _reject(opening, 'VOICE disconnected.');
       }
-      _state.add(VoiceCallState(phase: VoicePhase.connecting, id: id));
+      if (_call != opening) return ended;
       _navigation.add(id);
       if (_call != opening) return ended;
       if (mode == VoiceMode.text) {
-        participant.addNotice(ChatStrings.textCall);
+        _agents.addVoiceNotice(id, ChatStrings.textCall);
         _state.add(VoiceCallState(phase: VoicePhase.textOnly, id: id));
       } else {
-        await _connect(opening, id, participant, muted: false);
+        await _connect(opening, id, muted: false);
       }
       if (_call != opening) return ended;
       _call = _Connected(opening.lease, id);
@@ -253,8 +262,7 @@ final class VoiceCallCoordinator {
 
   Future<void> _connect(
     _Owned owner,
-    AgentSessionId id,
-    AgentSession participant, {
+    AgentSessionId id, {
     required bool muted,
   }) async {
     final access = await downloads.acquireSpeechPack();
@@ -262,8 +270,11 @@ final class VoiceCallCoordinator {
       case SpeechPackRefused(:final reason):
         if (_call == owner) _textOnly(id, reason);
       case SpeechPackInUse():
-        if (_call != owner) {
+        final ready = await _agents.voiceReady(id);
+        final feed = ready ? _agents.voiceFeed(id) : null;
+        if (_call != owner || feed == null) {
           await access.release();
+          if (_call == owner) _textOnly(id, 'VOICE disconnected.');
           return;
         }
         switch (_support.speech.acquire()) {
@@ -274,7 +285,7 @@ final class VoiceCallCoordinator {
             final audio = _VoiceAudio(
               id: id,
               agents: _agents,
-              participant: participant,
+              feed: feed,
               speech: session,
               cues: _cues,
               selection: _selection,
@@ -293,7 +304,7 @@ final class VoiceCallCoordinator {
 
   void _textOnly(AgentSessionId id, String reason) {
     _cues.end();
-    _agents.sessionFor(id)?.addNotice(ChatStrings.audioUnavailable);
+    _agents.addVoiceNotice(id, ChatStrings.audioUnavailable);
     _state.add(
       VoiceCallState(phase: VoicePhase.textOnly, id: id, message: reason),
     );
@@ -342,17 +353,7 @@ final class VoiceCallCoordinator {
         _textOnly(call.id, reason);
         return;
       }
-      final participant = _agents.sessionFor(call.id);
-      if (participant == null) {
-        _textOnly(call.id, 'VOICE disconnected.');
-        return;
-      }
-      await _connect(
-        call,
-        call.id,
-        participant,
-        muted: previous?.muted ?? false,
-      );
+      await _connect(call, call.id, muted: previous?.muted ?? false);
     } on Object catch (error) {
       if (_call == call) {
         _textOnly(call.id, 'Could not retry voice audio: $error');
@@ -397,14 +398,13 @@ final class VoiceCallCoordinator {
   ) async {
     var failure = startupFailure;
     try {
-      final releasing = _audio?.close().then<void>((result) {
+      final audio = _audio?.close().then<void>((result) {
         if (result case SpeechCloseFailed(:final reason)) failure = reason;
       });
       _cues.end();
+      final releasing = Future.wait<void>([?opening, ?_retry, ?audio]);
       await Future.wait<void>([
-        ?opening,
-        ?_retry,
-        ?releasing,
+        releasing,
         if (state.active)
           Future.sync(() => _agents.closeVoice(releasing: releasing)),
       ]);
@@ -420,6 +420,7 @@ final class VoiceCallCoordinator {
 
   Future<void> dispose() async {
     await sessionChanged(SessionAvailability.closing);
+    await _revocations.cancel();
     await _navigation.close();
     await _state.close();
   }

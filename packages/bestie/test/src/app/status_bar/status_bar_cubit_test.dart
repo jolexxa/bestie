@@ -116,7 +116,12 @@ const _ask = FilesystemApproval(
   path: '/home/cow/.pub-cache',
   shownPath: '~/.pub-cache',
   reason: 'dart pub get needs to fill the package cache',
-  agentId: 'primary',
+  identity: ToolCallIdentity(
+    conversationId: 'session',
+    agentId: 'primary',
+    responseId: 'response',
+    callId: 'write-access-1',
+  ),
 );
 
 void main() {
@@ -135,7 +140,7 @@ void main() {
     late StreamController<ProviderStatus> statuses;
     late StreamController<CreditsResult> credits;
     late StreamController<ConversationState> conversations;
-    late BehaviorSubject<AgentSessionId> viewedSession;
+    late BehaviorSubject<ChatContextStats?> viewedStats;
     late BehaviorSubject<SandboxReadiness> readiness;
     late StreamController<GrantsForgotten> forgotten;
     late ConversationState primary;
@@ -163,7 +168,7 @@ void main() {
       statuses = StreamController<ProviderStatus>.broadcast();
       credits = StreamController<CreditsResult>.broadcast();
       conversations = StreamController<ConversationState>.broadcast();
-      viewedSession = BehaviorSubject.seeded(primaryAgentSessionId);
+      viewedStats = BehaviorSubject.seeded(null);
       readiness = BehaviorSubject.seeded(const SandboxReady());
       forgotten = StreamController<GrantsForgotten>.broadcast();
       primary = _idle;
@@ -185,13 +190,7 @@ void main() {
       when(
         () => chat.conversationStream,
       ).thenAnswer((_) => conversations.stream);
-      when(() => chat.conversationState).thenAnswer((_) => primary);
-      when(() => chat.viewedSessionId).thenAnswer((_) => viewedSession.value);
-      when(() => chat.viewedSessionStream).thenAnswer((_) => viewedSession);
-      when(() => chat.statsFor(any())).thenReturn(null);
-      when(
-        () => chat.statsFor(primaryAgentSessionId),
-      ).thenAnswer((_) => stats);
+      when(() => chat.viewedStats).thenAnswer((_) => viewedStats.stream);
       when(() => chat.reasoningMode).thenAnswer((_) => reasoning);
     });
 
@@ -199,7 +198,7 @@ void main() {
       await statuses.close();
       await credits.close();
       await conversations.close();
-      await viewedSession.close();
+      await viewedStats.close();
       await readiness.close();
       await forgotten.close();
       await reasoning.close();
@@ -396,13 +395,13 @@ void main() {
       expect(cubit.state.stats, isNull);
 
       stats = _stats;
-      conversations.add(primary);
+      viewedStats.add(stats);
       await _settle();
       expect(cubit.state.stats, _stats);
       expect(updates, hasLength(1));
 
       // The same fill again is not news.
-      conversations.add(primary);
+      viewedStats.add(stats);
       await _settle();
       expect(updates, hasLength(1));
       await sub.cancel();
@@ -417,16 +416,15 @@ void main() {
         maxOutputTokens: 50,
         safetyMarginTokens: 10,
       );
-      when(() => chat.statsFor('subagent:a')).thenReturn(subagentStats);
       final cubit = build();
       await _settle();
       expect(cubit.state.stats, isNull);
 
-      viewedSession.add('subagent:a');
+      viewedStats.add(subagentStats);
       await _settle();
       expect(cubit.state.stats, subagentStats);
 
-      viewedSession.add(primaryAgentSessionId);
+      viewedStats.add(null);
       await _settle();
       expect(cubit.state.stats, isNull);
       await cubit.close();

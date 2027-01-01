@@ -16,6 +16,7 @@ class JobRunningInBackgroundMapper
   static JobRunningInBackgroundMapper ensureInitialized() {
     if (_instance == null) {
       MapperContainer.globals.use(_instance = JobRunningInBackgroundMapper._());
+      ToolCallIdentityMapper.ensureInitialized();
     }
     return _instance!;
   }
@@ -23,21 +24,9 @@ class JobRunningInBackgroundMapper
   @override
   final String id = 'JobRunningInBackground';
 
-  static String _$conversationId(JobRunningInBackground v) => v.conversationId;
-  static const Field<JobRunningInBackground, String> _f$conversationId = Field(
-    'conversationId',
-    _$conversationId,
-  );
-  static String _$agentId(JobRunningInBackground v) => v.agentId;
-  static const Field<JobRunningInBackground, String> _f$agentId = Field(
-    'agentId',
-    _$agentId,
-  );
-  static String _$callId(JobRunningInBackground v) => v.callId;
-  static const Field<JobRunningInBackground, String> _f$callId = Field(
-    'callId',
-    _$callId,
-  );
+  static ToolCallIdentity _$identity(JobRunningInBackground v) => v.identity;
+  static const Field<JobRunningInBackground, ToolCallIdentity> _f$identity =
+      Field('identity', _$identity);
   static String _$toolName(JobRunningInBackground v) => v.toolName;
   static const Field<JobRunningInBackground, String> _f$toolName = Field(
     'toolName',
@@ -62,9 +51,7 @@ class JobRunningInBackgroundMapper
 
   @override
   final MappableFields<JobRunningInBackground> fields = const {
-    #conversationId: _f$conversationId,
-    #agentId: _f$agentId,
-    #callId: _f$callId,
+    #identity: _f$identity,
     #toolName: _f$toolName,
     #labelTemplate: _f$labelTemplate,
     #labelArguments: _f$labelArguments,
@@ -72,9 +59,7 @@ class JobRunningInBackgroundMapper
 
   static JobRunningInBackground _instantiate(DecodingData data) {
     return JobRunningInBackground(
-      conversationId: data.dec(_f$conversationId),
-      agentId: data.dec(_f$agentId),
-      callId: data.dec(_f$callId),
+      identity: data.dec(_f$identity),
       toolName: data.dec(_f$toolName),
       labelTemplate: data.dec(_f$labelTemplate),
       labelArguments: data.dec(_f$labelArguments),
@@ -151,12 +136,11 @@ abstract class JobRunningInBackgroundCopyWith<
   $Out
 >
     implements ClassCopyWith<$R, $In, $Out> {
+  ToolCallIdentityCopyWith<$R, ToolCallIdentity, ToolCallIdentity> get identity;
   MapCopyWith<$R, String, Object?, ObjectCopyWith<$R, Object?, Object?>?>
   get labelArguments;
   $R call({
-    String? conversationId,
-    String? agentId,
-    String? callId,
+    ToolCallIdentity? identity,
     String? toolName,
     String? labelTemplate,
     Map<String, Object?>? labelArguments,
@@ -176,6 +160,9 @@ class _JobRunningInBackgroundCopyWithImpl<$R, $Out>
   late final ClassMapperBase<JobRunningInBackground> $mapper =
       JobRunningInBackgroundMapper.ensureInitialized();
   @override
+  ToolCallIdentityCopyWith<$R, ToolCallIdentity, ToolCallIdentity>
+  get identity => $value.identity.copyWith.$chain((v) => call(identity: v));
+  @override
   MapCopyWith<$R, String, Object?, ObjectCopyWith<$R, Object?, Object?>?>
   get labelArguments => MapCopyWith(
     $value.labelArguments,
@@ -184,17 +171,13 @@ class _JobRunningInBackgroundCopyWithImpl<$R, $Out>
   );
   @override
   $R call({
-    String? conversationId,
-    String? agentId,
-    String? callId,
+    ToolCallIdentity? identity,
     String? toolName,
     String? labelTemplate,
     Map<String, Object?>? labelArguments,
   }) => $apply(
     FieldCopyWithData({
-      if (conversationId != null) #conversationId: conversationId,
-      if (agentId != null) #agentId: agentId,
-      if (callId != null) #callId: callId,
+      if (identity != null) #identity: identity,
       if (toolName != null) #toolName: toolName,
       if (labelTemplate != null) #labelTemplate: labelTemplate,
       if (labelArguments != null) #labelArguments: labelArguments,
@@ -202,9 +185,7 @@ class _JobRunningInBackgroundCopyWithImpl<$R, $Out>
   );
   @override
   JobRunningInBackground $make(CopyWithData data) => JobRunningInBackground(
-    conversationId: data.get(#conversationId, or: $value.conversationId),
-    agentId: data.get(#agentId, or: $value.agentId),
-    callId: data.get(#callId, or: $value.callId),
+    identity: data.get(#identity, or: $value.identity),
     toolName: data.get(#toolName, or: $value.toolName),
     labelTemplate: data.get(#labelTemplate, or: $value.labelTemplate),
     labelArguments: data.get(#labelArguments, or: $value.labelArguments),

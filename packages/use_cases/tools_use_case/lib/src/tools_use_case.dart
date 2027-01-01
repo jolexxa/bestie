@@ -12,6 +12,7 @@ import 'package:tool_record_repository/tool_record_repository.dart';
 import 'package:tools_use_case/src/records/tool_record_attachment.dart';
 import 'package:tools_use_case/src/records/tool_record_index.dart';
 import 'package:tools_use_case/src/routing/gpu_queue.dart';
+import 'package:tools_use_case/src/routing/job_drain.dart';
 import 'package:tools_use_case/src/routing/job_manager.dart';
 import 'package:tools_use_case/src/routing/job_stop_result.dart';
 import 'package:tools_use_case/src/routing/tool_router.dart';
@@ -105,6 +106,13 @@ class ToolsUseCase implements CommandContribution {
     String callId, {
     required String agentId,
   }) => _records.watch(callId, agentId: agentId);
+
+  void freeze() => _router.freeze();
+
+  /// Freezes launches and retains failed receipts for another close attempt.
+  Future<JobDrain> drain() => _router.drain();
+
+  Set<ToolCallIdentity> get unresolved => _router.unresolved;
 
   Future<void> dispose() async {
     await _jobsSub.cancel();

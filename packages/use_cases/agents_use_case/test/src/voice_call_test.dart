@@ -34,8 +34,6 @@ class _SpeechRepository extends Mock implements SpeechRepository {}
 
 class _Playback extends Mock implements SoundPlayback {}
 
-class _Session extends Mock implements AgentSession {}
-
 class _Downloads extends Mock implements AssetDownloadRepository {}
 
 const pack = SpeechPackState(
@@ -54,7 +52,8 @@ void main() {
   late SoundEffectsRepository effects;
   late StreamController<SpeechEvent> audio;
   late StreamController<SessionTurnEvent> turns;
-  late _Session participant;
+  late StreamController<AgentSessionId> revocations;
+  late bool inTurn;
   late int sequence;
   late BehaviorSubject<SpeechPackState> packs;
   late VoiceCallCoordinator call;
@@ -82,17 +81,13 @@ void main() {
 
   void startReply() {
     sequence++;
-    when(
-      () => participant.conversationPhase,
-    ).thenReturn(ConversationPhase.turnInFlight);
+    inTurn = true;
   }
 
   void emit(TurnEvent event) {
     turns.add(SessionTurnEvent(sequence, event));
     if (event is TurnEnded) {
-      when(
-        () => participant.conversationPhase,
-      ).thenReturn(ConversationPhase.idle);
+      inTurn = false;
     }
   }
 
@@ -135,11 +130,15 @@ void main() {
     packs = BehaviorSubject.seeded(pack);
     slot = VoiceCallSlot();
     sequence = 0;
-    participant = _Session();
-    when(() => participant.turnSequence).thenAnswer((_) => sequence);
-    when(
-      () => participant.conversationPhase,
-    ).thenReturn(ConversationPhase.idle);
+    inTurn = false;
+    revocations = StreamController.broadcast(sync: true);
+    addTearDown(revocations.close);
+    when(() => agents.revokedVoice).thenAnswer((_) => revocations.stream);
+    when(() => agents.voiceReservationId).thenReturn(id);
+    when(() => agents.voiceReady(id)).thenAnswer((_) async => true);
+    when(() => agents.voiceFeed(id)).thenAnswer(
+      (_) => VoiceTurnFeed(sequence, turns.stream, inTurn: inTurn),
+    );
     when(
       () => providers.statusStream,
     ).thenAnswer((_) => Stream.value(providers.status));
@@ -173,8 +172,6 @@ void main() {
       downloads.hasSpeechPackFiles,
     ).thenAnswer((_) async => packs.value.status == SpeechPackStatus.ready);
     when(launch).thenAnswer((_) async => const SubagentStarted(id));
-    when(() => agents.sessionFor(id)).thenReturn(participant);
-    when(() => participant.sequencedEvents).thenAnswer((_) => turns.stream);
     when(
       () => agents.closeVoice(releasing: any(named: 'releasing')),
     ).thenAnswer((_) async {});
@@ -501,7 +498,7 @@ void main() {
       );
       await call.open();
       final note =
-          verify(() => participant.addNotice(captureAny())).captured.single
+          verify(() => agents.addVoiceNotice(id, captureAny())).captured.single
               as String;
       expect(note, startsWith('**Call started**'));
       expect(note, contains('Mic `G735 [Headset]`'));
@@ -527,7 +524,7 @@ void main() {
       );
       await call.open();
       final second =
-          verify(() => participant.addNotice(captureAny())).captured.single
+          verify(() => agents.addVoiceNotice(id, captureAny())).captured.single
               as String;
       expect(second, contains('Built-in Microphone'));
       expect(second, contains('Output system default'));
@@ -549,7 +546,7 @@ void main() {
       );
       await call.open();
       final note =
-          verify(() => participant.addNotice(captureAny())).captured.single
+          verify(() => agents.addVoiceNotice(id, captureAny())).captured.single
               as String;
       expect(note, contains('Mic `’[headset](url)’`'));
       expect(note, contains('Output `${'🎧' * 47}…`'));
@@ -560,14 +557,14 @@ void main() {
   test('a text-only call identifies the route only once audio opens', () async {
     await call.open(VoiceMode.text);
     verify(
-      () => participant.addNotice(any(that: contains('Text-only'))),
+      () => agents.addVoiceNotice(id, any(that: contains('Text-only'))),
     ).called(1);
     when(
       () => speech.open(any()),
     ).thenAnswer((_) async => const SpeechOpenFailed('private failure'));
     await call.retryAudio();
     final failure =
-        verify(() => participant.addNotice(captureAny())).captured.single
+        verify(() => agents.addVoiceNotice(id, captureAny())).captured.single
             as String;
     expect(failure, contains('Audio unavailable'));
     expect(failure, isNot(contains('private failure')));
@@ -577,7 +574,7 @@ void main() {
     ).thenAnswer((_) async => const SpeechOpened());
     await call.retryAudio();
     final connected =
-        verify(() => participant.addNotice(captureAny())).captured.single
+        verify(() => agents.addVoiceNotice(id, captureAny())).captured.single
             as String;
     expect(connected, startsWith('**Audio connected**'));
     expect(connected, contains('Mic system default'));
@@ -626,7 +623,7 @@ void main() {
         () => agents.closeVoice(releasing: any(named: 'releasing')),
       ).called(1);
       verify(speech.close).called(1);
-      verifyNever(() => participant.addNotice(any()));
+      verifyNever(() => agents.addVoiceNotice(id, any()));
       expect(call.state.active, isFalse);
       await other.dispose();
     },
@@ -652,7 +649,7 @@ void main() {
     final start = call.start();
     expect(await command, isA<CommandRan>());
     expect(call.state.phase, VoicePhase.connecting);
-    expect(call.state.id, isNull);
+    expect(call.state.id, id);
     expect(call.start(), same(start));
     expect(call.open(), same(start.opened));
     expect(navigation, isEmpty);
@@ -666,13 +663,55 @@ void main() {
   });
 
   test('a lost participant is reported after the palette closes', () async {
-    when(() => agents.sessionFor(id)).thenReturn(null);
+    when(() => agents.voiceReady(id)).thenAnswer((_) async => false);
     final opening = call.start();
     expect(await opening.admitted, isA<VoiceOpened>());
     expect(await opening.opened, isA<VoiceRejected>());
     expect(call.state.message, contains('disconnected'));
     expect(navigation, isEmpty);
     verifyNever(repository.acquire);
+  });
+
+  test('a displaced call stops capture before the device drains', () async {
+    final stopped = Completer<SpeechCloseResult>();
+    when(speech.close).thenAnswer((_) => stopped.future);
+    await call.open();
+    audio.add(const SpeechOnset(1, 1, 1));
+    revocations.add('previous-call');
+    expect(call.state.phase, VoicePhase.listening);
+    revocations.add(id);
+    expect(call.state.phase, VoicePhase.ending);
+    expect(navigation, [id, primaryAgentSessionId]);
+    expect(slot.acquire(), isNull);
+    expect(audio.hasListener, isFalse);
+    expect(turns.hasListener, isFalse);
+    stopped.complete(const SpeechClosed());
+    await call.close();
+    expect(call.state.active, isFalse);
+    verifyNever(() => agents.holdVoiceUpdates(id, hold: false));
+  });
+
+  test(
+    'a revoked connection cannot focus a participant after admission',
+    () async {
+      final pending = Completer<SubagentStartResult>();
+      when(launch).thenAnswer((_) => pending.future);
+      final opening = call.start();
+      await opening.admitted;
+      revocations.add(id);
+      pending.complete(const SubagentStarted(id));
+      expect(await opening.opened, isA<VoiceRejected>());
+      await call.close();
+      expect(navigation, [primaryAgentSessionId]);
+      verifyNever(repository.acquire);
+    },
+  );
+
+  test('a stale audio attachment cannot interrupt a replacement', () async {
+    await call.open();
+    when(() => agents.voiceFeed(id)).thenReturn(null);
+    await call.interrupt();
+    verifyNever(() => agents.cancelTurn(id));
   });
 
   test('hangup during admission cannot focus a late participant', () async {
@@ -874,7 +913,7 @@ void main() {
       expect(call.state.phase, VoicePhase.textOnly);
       expect(call.state.message, contains('Mic blocked'));
       final notice =
-          verify(() => participant.addNotice(captureAny())).captured.single
+          verify(() => agents.addVoiceNotice(id, captureAny())).captured.single
               as String;
       expect(notice, contains('terminal or editor'));
       expect(notice, contains('Retry voice audio'));
@@ -1087,7 +1126,9 @@ void main() {
     await call.retryAudio();
     expect(call.state.muted, isTrue);
     verify(() => speech.open(any(), muted: true)).called(1);
-    final notices = verify(() => participant.addNotice(captureAny())).captured;
+    final notices = verify(
+      () => agents.addVoiceNotice(id, captureAny()),
+    ).captured;
     expect(notices, [
       contains('Call started'),
       contains('Audio unavailable'),
@@ -1397,7 +1438,7 @@ void main() {
       expect(call.state.message, contains('Download voice models'));
       expect(call.state.phase, VoicePhase.textOnly);
       packs.add(pack);
-      when(() => agents.sessionFor(id)).thenReturn(null);
+      when(() => agents.voiceReady(id)).thenAnswer((_) async => false);
       await call.retryAudio();
       expect(call.state.message, contains('disconnected'));
       expect(call.state.phase, VoicePhase.textOnly);

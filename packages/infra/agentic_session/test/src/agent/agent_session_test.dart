@@ -140,6 +140,34 @@ void main() {
     return accepted;
   }
 
+  test(
+    'joining a turn replays live output and pending input together',
+    () async {
+      final session = live();
+      await begin(session);
+      events
+        ..add(started(transcript: handedToRun))
+        ..add(text('half an answer'));
+      await pump();
+      final active = session.snapshot.value as AgentAvailable;
+      expect(active.conversation, isA<TurnInProgress>());
+      session.followUps.appendDraft('next question');
+      await pump();
+      final latest = await session.snapshot.first as AgentAvailable;
+      expect(latest.committed, same(active.committed));
+      expect(latest.conversation, same(active.conversation));
+      expect(latest.followUps.draft, 'next question');
+      expect(active.followUps.draft, isNull);
+
+      final stopped = session.snapshot.last;
+      await session.dispose();
+      final unavailable = await stopped;
+      expect(unavailable, isA<AgentUnavailable>());
+      expect(unavailable.openId, active.openId);
+      expect(unavailable.agentId, active.agentId);
+    },
+  );
+
   test('queued turn output keeps its identity across cancellation', () async {
     final session = live();
     addTearDown(session.dispose);
@@ -339,6 +367,30 @@ void main() {
   );
 
   group('passive model notifications', () {
+    test('the pending count expires on settlement before submission', () async {
+      const job = JobRunningInBackground(
+        identity: ToolCallIdentity(
+          conversationId: 'conversation',
+          agentId: primaryAgentSessionId,
+          responseId: 'r',
+          callId: 'live',
+        ),
+        toolName: 'bash',
+      );
+      final session = live()..updateJobs(const [job]);
+      addTearDown(session.dispose);
+      await begin(session);
+      final offer = context!.pending(const []);
+      expect(textOf(offer.single), contains('<pending>1 job still pending'));
+      session.updateJobs(const []);
+      expect(context!.launch(offer), isFalse);
+      expect(context!.pending(const []), isEmpty);
+      expect(
+        session.transcript.entries.whereType<ModelNotificationEntry>(),
+        isEmpty,
+      );
+    });
+
     test('updates that changed before launch must be sampled again', () async {
       final session = live()
         ..updateContext(const ModelContextUpdate('sandbox', 1, 'preparing'));
@@ -1091,7 +1143,7 @@ void main() {
                   () => observer.received(primaryAgentSessionId, captureAny()),
                 ).captured.single
                 as Iterable<String>;
-        expect(received, [notice.source]);
+        expect(received, isEmpty, reason: 'No incoming message was consumed.');
       },
     );
 
@@ -1153,11 +1205,11 @@ void main() {
         when(
           () => store.commit(any()),
         ).thenAnswer((_) async => const CommitUnknown('interrupted'));
-        final first = await state.beginTurn(
+        final first = state.beginTurn(
           agentId: primaryAgentSessionId,
           messages: [msgUser('question')],
         );
-        expect(first, isA<AdmissionFailed>());
+        await state.needsSave.firstWhere((pending) => pending);
         expect(state.needsSave.value, isTrue);
         expect(
           await state.annotate(primaryAgentSessionId, msgUser('stale')),
@@ -1178,6 +1230,7 @@ void main() {
           () => store.reconcile(any()),
         ).thenAnswer((_) async => const RolledBack('absent'));
         expect(await state.retryPending(), isTrue);
+        expect(await first, isA<AdmissionFailed>());
         expect(state.needsSave.value, isFalse);
       },
     );
@@ -2197,24 +2250,31 @@ void main() {
     });
 
     test('tells the compaction prompt which jobs are still out', () async {
-      // Jobs already filed in the journal, this turn's own, and never one
-      // whose report has landed.
       const filed = JobRunningInBackground(
-        conversationId: 'conversation',
-        agentId: 'agent',
-        callId: 'filed',
+        identity: ToolCallIdentity(
+          conversationId: 'conversation',
+          agentId: primaryAgentSessionId,
+          responseId: 'r',
+          callId: 'filed',
+        ),
         toolName: 'bash',
       );
       const reported = JobRunningInBackground(
-        conversationId: 'conversation',
-        agentId: 'agent',
-        callId: 'reported',
+        identity: ToolCallIdentity(
+          conversationId: 'conversation',
+          agentId: primaryAgentSessionId,
+          responseId: 'r',
+          callId: 'reported',
+        ),
         toolName: 'bash',
       );
       const fresh = JobRunningInBackground(
-        conversationId: 'conversation',
-        agentId: 'agent',
-        callId: 'fresh',
+        identity: ToolCallIdentity(
+          conversationId: 'conversation',
+          agentId: primaryAgentSessionId,
+          responseId: 'r',
+          callId: 'fresh',
+        ),
         toolName: 'bash',
       );
       final history = journal(
@@ -2259,7 +2319,8 @@ void main() {
       await pump();
       session
         ..updateWorkers(const [scout])
-        ..noteRunningInBackground(fresh);
+        ..noteRunningInBackground(fresh)
+        ..updateJobs(const [fresh]);
       events.add(
         AgentNeedsCompactionPrompt(
           timestamp: DateTime.utc(2025),
@@ -2275,7 +2336,7 @@ void main() {
         ),
       ).captured;
       expect(asked, [
-        [filed, fresh],
+        [fresh],
         [scout],
       ]);
       verify(
@@ -2490,9 +2551,12 @@ void main() {
 
     group('backgrounded jobs', () {
       const job = JobRunningInBackground(
-        conversationId: 'conversation',
-        agentId: 'agent',
-        callId: 'tc1',
+        identity: ToolCallIdentity(
+          conversationId: 'conversation',
+          agentId: 'agent',
+          responseId: 'r',
+          callId: 'tc1',
+        ),
         toolName: 'bash',
       );
 

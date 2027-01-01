@@ -11,6 +11,8 @@ import '../helpers.dart';
 
 final class _MockCompletionClient extends Mock implements CompletionClient {}
 
+final class _Requirements extends Mock implements SubmissionRequirements {}
+
 final class _MockContext extends Mock implements SubmissionContext {}
 
 ToolReply _reply() => ToolReply(
@@ -25,6 +27,10 @@ ToolReply _reply() => ToolReply(
 
 _MockContext _context([List<TranscriptEntry> entries = const []]) {
   final context = _MockContext();
+  final required = _Requirements();
+  when(() => required.current).thenReturn(true);
+  when(() => required.messages).thenReturn(const []);
+  when(() => context.requirements).thenReturn(required);
   registerFallbackValue(TranscriptEntryId.v7());
   registerFallbackValue(const <TranscriptEntryId>[]);
   when(() => context.pending(any())).thenReturn(const []);
@@ -398,6 +404,63 @@ void main() {
     );
 
     test(
+      'a required-only retry resamples live facts without journaling them',
+      () async {
+        final harness = _Harness()
+          ..serveReplies([
+            [full],
+            _textReply('done'),
+          ]);
+        final required = context.requirements;
+        var count = 0;
+        when(() => context.requirements).thenAnswer((_) {
+          when(
+            () => required.messages,
+          ).thenReturn([if (++count > 2) 'new' else 'old']);
+          return required;
+        });
+        final started = await harness.startPrimary();
+        await started.agent.run(base, context: context);
+        await pumpEventQueue();
+        final prompts = harness.requests.map(
+          (request) => request.messages
+              .whereType<CompletionUserMessage>()
+              .map((message) => message.text)
+              .toList(),
+        );
+        expect(prompts, [
+          ['required', 'extra', 'old'],
+          ['required', 'new'],
+        ]);
+        verifyNever(() => context.accept(any()));
+        final done = started.events.last as AgentCompleted;
+        expect(done.transcript.entries, hasLength(2));
+        expect(done.transcript.entries.first, base.entries.first);
+        expect(
+          done.transcript.entries.last.blocks
+              .whereType<TranscriptParagraphBlock>()
+              .single
+              .text,
+          'done',
+        );
+      },
+    );
+
+    test(
+      'a revoked required input stops transmission after planning',
+      () async {
+        final harness = _Harness()..serveReplies([_textReply('unreachable')]);
+        final required = context.requirements;
+        when(() => required.current).thenReturn(false);
+        final started = await harness.startPrimary();
+        await started.agent.run(base, context: context);
+        await pumpEventQueue();
+        expect(harness.permits.single.refused, isTrue);
+        verifyNever(() => context.accept(any()));
+      },
+    );
+
+    test(
       'a fresh permit is consumed for each required-only fallback',
       () async {
         final harness = _Harness()
@@ -740,6 +803,7 @@ void main() {
             contextWindow: 1000,
             cancellationToken: any(named: 'cancellationToken'),
             permit: any(named: 'permit'),
+            requirements: any(named: 'requirements'),
             optionalEntries: [extra],
           ),
         ).thenAnswer((call) {
@@ -791,6 +855,7 @@ void main() {
           contextWindow: 1000,
           cancellationToken: any(named: 'cancellationToken'),
           permit: any(named: 'permit'),
+          requirements: any(named: 'requirements'),
           optionalEntries: [extra],
         ),
       ).thenThrow(StateError('private prompt'));
@@ -827,6 +892,7 @@ void main() {
           contextWindow: 1000,
           cancellationToken: any(named: 'cancellationToken'),
           permit: any(named: 'permit'),
+          requirements: any(named: 'requirements'),
           optionalEntries: [extra],
         ),
       ).thenAnswer((_) async => const SubmissionPlanningCancelled());

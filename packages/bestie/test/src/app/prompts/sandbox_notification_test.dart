@@ -4,48 +4,21 @@ import 'package:sandbox_repository/sandbox_repository.dart';
 import 'package:test/test.dart';
 
 void main() {
-  test('publishes only distinct safe observations and source loss', () async {
+  test('samples each live observation without waiting for delivery', () async {
     final readiness = BehaviorSubject<SandboxReadiness>.seeded(
       const SandboxPreparingHost(),
     );
-    final observations = sandboxContext(readiness.stream).toList();
-    readiness
-      ..add(const SandboxProvisioning())
-      ..add(const SandboxReady())
-      ..addError(StateError('/private'))
-      ..add(const SandboxReady());
+    final context = SandboxContext(SandboxStatus(readiness));
+    expect(context.text, contains('in progress'));
+    readiness.add(const SandboxReady());
+    expect(context.text, contains('ready'));
+    readiness.addError(StateError('/private'));
+    expect(context.text, 'Sandbox status is unavailable.');
+    readiness.add(const SandboxReady());
+    expect(context.text, contains('ready'));
     await readiness.close();
-    final seen = await observations;
-    expect(seen.map((update) => update.source), everyElement('sandbox'));
-    expect(seen.map((update) => update.version), [1, 2, 3, 4, 5]);
-    expect(seen.map((update) => update.text), [
-      contains('in progress'),
-      contains('ready'),
-      'Sandbox status is unavailable.',
-      contains('ready'),
-      'Sandbox status is unavailable.',
-    ]);
+    expect(context.text, 'Sandbox status is unavailable.');
   });
-
-  test(
-    'closing the session detaches the source without a final update',
-    () async {
-      final readiness = BehaviorSubject<SandboxReadiness>.seeded(
-        const SandboxDisabled(),
-      );
-      addTearDown(readiness.close);
-      final seen = <String?>[];
-      final subscription = sandboxContext(readiness.stream).listen(
-        (update) => seen.add(update.text),
-      );
-      await pumpEventQueue();
-      await subscription.cancel();
-      expect(readiness.hasListener, isFalse);
-      readiness.add(const SandboxReady());
-      await pumpEventQueue();
-      expect(seen, [contains('disabled')]);
-    },
-  );
 
   test(
     'distinguishes pending consent, skipped setup, and disabled protection',

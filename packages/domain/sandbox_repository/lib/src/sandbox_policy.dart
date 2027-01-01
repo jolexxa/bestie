@@ -54,8 +54,37 @@ final class NeedsConsent extends AccessEvaluation {
   final AccessMode mode;
 }
 
+/// A terminal result, or a provisional grant that must be finalized.
 @model
-sealed class PolicyChange {
+sealed class GrantPreparation {
+  const GrantPreparation();
+}
+
+/// The directory identity a provisional policy was approved for.
+@model
+final class GrantCandidate extends GrantPreparation {
+  GrantCandidate(SandboxSpec current, this.target, this.mode)
+    : spec = mode == AccessMode.write
+          ? current.withWriteGrants([target.path])
+          : current.withReads(
+              files: {
+                if (target.kind == TargetKind.file)
+                  target.path: target.identity,
+              },
+              directories: {
+                if (target.kind == TargetKind.directory)
+                  target.path: target.identity,
+              },
+            );
+
+  final AccessMode mode;
+
+  final AccessTarget target;
+  final SandboxSpec spec;
+}
+
+@model
+sealed class PolicyChange extends GrantPreparation {
   const PolicyChange();
 }
 
@@ -68,6 +97,12 @@ final class PolicyApplied extends PolicyChange {
 final class PolicyRejected extends PolicyChange {
   const PolicyRejected(this.reason);
   final String reason;
+}
+
+/// Publication may have succeeded. Reconcile policy before allowing access.
+@model
+final class PublicationUnknown extends PolicyRejected {
+  const PublicationUnknown(super.reason);
 }
 
 /// The current policy remains valid because reset could not start.

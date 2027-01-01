@@ -1,12 +1,21 @@
+import 'package:mocktail/mocktail.dart';
 import 'package:sandbox_repository/sandbox_repository.dart';
 import 'package:test/test.dart';
+import 'package:tool_protocol/tool_protocol.dart';
+
+class _Dispatch extends Mock implements ToolDispatch {}
 
 FilesystemApproval _request(String id) => FilesystemApproval(
   id: id,
   path: '/home/cow/$id',
   shownPath: '~/$id',
   reason: 'because',
-  agentId: 'primary',
+  identity: ToolCallIdentity(
+    conversationId: 'session',
+    agentId: 'primary',
+    responseId: 'response',
+    callId: id,
+  ),
 );
 
 void main() {
@@ -16,6 +25,20 @@ void main() {
 
   tearDown(() => queue.dispose());
 
+  test(
+    'an obsolete answer is withdrawn when its registration expires',
+    () async {
+      final dispatch = _Dispatch();
+      final ask = _request('call');
+      expect(ask.agentId, 'primary');
+      expect(ask.callId, 'call');
+      final pending = queue.enqueue(ask, dispatch: dispatch);
+      when(() => dispatch.current).thenReturn(false);
+      expect(queue.answer(ask.id, allow: false), isNull);
+      expect(await pending, ApprovalAnswer.withdrawn);
+    },
+  );
+
   test('a second session cannot settle an identical tool call', () async {
     final other = ApprovalRepository();
     addTearDown(other.dispose);
@@ -23,9 +46,13 @@ void main() {
     final first = queue.enqueue(_request(id));
     final command = CommandApproval(
       id: queue.nextId(),
-      agentId: 'agent',
+      identity: const ToolCallIdentity(
+        conversationId: 'session',
+        agentId: 'agent',
+        responseId: 'response',
+        callId: 'c',
+      ),
       reason: 'test',
-      callId: 'c',
       command: 'test',
       directory: '/work',
       exclusiveGpu: false,
@@ -48,8 +75,12 @@ void main() {
       expect(await queue.enqueue(_request('write')), ApprovalAnswer.withdrawn);
       const command = CommandApproval(
         id: 'once',
-        agentId: 'child',
-        callId: 'c',
+        identity: ToolCallIdentity(
+          conversationId: 'session',
+          agentId: 'child',
+          responseId: 'response',
+          callId: 'c',
+        ),
         reason: 'test',
         command: 'first\nsecond',
         directory: '/work',
@@ -58,7 +89,12 @@ void main() {
       final second = queue.enqueue(command);
       const read = FilesystemApproval(
         id: 'read',
-        agentId: 'primary',
+        identity: ToolCallIdentity(
+          conversationId: 'session',
+          agentId: 'primary',
+          responseId: 'response',
+          callId: 'read',
+        ),
         reason: 'test',
         path: '/one',
         shownPath: '/one',
@@ -66,10 +102,8 @@ void main() {
         kind: TargetKind.file,
       );
       final last = queue.enqueue(read);
-      final generation = queue.generation;
       queue.withdrawCommands();
       expect(await second, ApprovalAnswer.withdrawn);
-      expect(queue.generation, generation);
       expect(command.prompt, contains('GPU'));
       expect(command.prompt, contains('first\nsecond'));
       expect(read.rights, contains('only the file'));
@@ -79,7 +113,6 @@ void main() {
       expect(queue.head.value, read);
       queue.withdrawAll();
       expect(await last, ApprovalAnswer.withdrawn);
-      expect(queue.generation, greaterThan(generation));
       expect(
         approvalText('a\x1b\nb\u202e'),
         r'a\u001b'
@@ -88,6 +121,35 @@ void main() {
       );
     },
   );
+
+  test('a grant stays revocable after the prompt closes', () async {
+    final ask = queue.enqueue(_request('a'));
+    queue.answer('a', allow: true);
+    expect(await ask, ApprovalAnswer.allowed);
+    expect(queue.head.value, isNull);
+    final withdrawn = queue.withdrawal('a')!;
+    queue.withdraw('a');
+    await withdrawn;
+    expect(queue.withdrawal('a'), isNull);
+  });
+
+  test('a no withdraws duplicate prompts for that path and mode', () async {
+    final ask = queue.enqueue(_request('a'));
+    final duplicate = _request('a');
+    final other = queue.enqueue(
+      FilesystemApproval(
+        id: 'b',
+        identity: duplicate.identity,
+        reason: 'different reason',
+        path: duplicate.path,
+        shownPath: duplicate.shownPath,
+      ),
+    );
+    queue.answer('a', allow: false);
+    expect(await ask, ApprovalAnswer.declined);
+    expect(await other, ApprovalAnswer.withdrawn);
+    expect(queue.head.value, isNull);
+  });
 
   test('opens empty', () {
     expect(queue.head.value, isNull);

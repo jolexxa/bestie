@@ -11,7 +11,10 @@ sealed class SubagentStartResult {
 /// once its run is over.
 @model
 final class SubagentStarted extends SubagentStartResult {
-  const SubagentStarted(this.id);
+  const SubagentStarted(this.id, {String? assignmentId})
+    : assignmentId = assignmentId ?? id;
+
+  final String assignmentId;
 
   final AgentSessionId id;
 }

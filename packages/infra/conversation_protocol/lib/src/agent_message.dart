@@ -13,12 +13,14 @@ final class AgentMessage with AgentMessageMappable {
     required this.from,
     required this.name,
     required this.body,
+    this.assignmentId,
   });
 
   /// The sender's session.
   final AgentSessionId from;
 
-  /// What the sender is called, which is all the recipient sees of it.
+  final String? assignmentId;
+
   final AgentName name;
 
   final MessageBody body;
@@ -126,6 +128,11 @@ String composeAgentMessageText(List<AgentMessage> messages) {
   for (final message in messages) {
     buffer
       ..write('\n\n<agent_message from="${message.name}"')
+      ..write(
+        message.assignmentId == null
+            ? ''
+            : ' assignment="${message.assignmentId}"',
+      )
       ..write('${message.body.attributes}>\n')
       ..write(message.body.text)
       ..write('\n</agent_message>');

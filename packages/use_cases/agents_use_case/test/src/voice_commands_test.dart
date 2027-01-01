@@ -8,7 +8,6 @@ import 'package:asset_download_repository/asset_download_repository.dart';
 import 'package:command_protocol/command_protocol.dart';
 import 'package:config_repository/config_repository.dart';
 import 'package:config_repository/testing.dart';
-import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:path/path.dart' as p;
 import 'package:provider_protocol/provider_protocol.dart';
@@ -28,8 +27,6 @@ class _Runtime extends Mock implements AgentRuntime {}
 class _Speech extends Mock implements SpeechSession {}
 
 class _SpeechRepository extends Mock implements SpeechRepository {}
-
-class _Session extends Mock implements AgentSession {}
 
 class _Downloads extends Mock implements AssetDownloadRepository {}
 
@@ -101,7 +98,7 @@ void main() {
       speed: keys.speechSpeed.global,
     );
     final agents = _Agents();
-    final session = _Session();
+
     final provider = _Providers();
     speech = _Speech();
     final repository = _SpeechRepository();
@@ -136,10 +133,12 @@ void main() {
     when(
       () => agents.closeVoice(releasing: any(named: 'releasing')),
     ).thenAnswer((_) async {});
-    when(() => agents.sessionFor('voice')).thenReturn(session);
-    when(() => session.turnSequence).thenReturn(0);
-    when(() => session.conversationPhase).thenReturn(ConversationPhase.idle);
-    when(() => session.sequencedEvents).thenAnswer((_) => const Stream.empty());
+    when(() => agents.revokedVoice).thenAnswer((_) => const Stream.empty());
+    when(() => agents.voiceReservationId).thenReturn('voice');
+    when(() => agents.voiceReady('voice')).thenAnswer((_) async => true);
+    when(() => agents.voiceFeed('voice')).thenReturn(
+      const VoiceTurnFeed(0, Stream.empty(), inTurn: false),
+    );
     when(() => speech.events).thenAnswer((_) => const Stream.empty());
     when(speech.close).thenAnswer((_) async => const SpeechClosed());
     slot = VoiceCallSlot();

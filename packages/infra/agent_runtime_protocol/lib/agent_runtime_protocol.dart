@@ -26,6 +26,7 @@ export 'src/agent.dart'
         StepAdmitted,
         StepRefused,
         SubmissionContext,
+        SubmissionRequirements,
         ToolReply;
 export 'src/agent_runtime.dart' show AgentRuntime;
 export 'src/models/role.dart' show Role;

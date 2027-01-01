@@ -1,3 +1,5 @@
+import 'package:agent_runtime_protocol/agent_runtime_protocol.dart'
+    show SubmissionRequirements;
 import 'package:clock/clock.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:uuid/uuid.dart';
@@ -93,4 +95,33 @@ final class ModelNotificationQueue {
   }
 
   void withdrawOffer() => _offered.clear();
+}
+
+/// A live observation can be withdrawn independently of event delivery.
+abstract interface class LiveContext {
+  String? get text;
+}
+
+/// Re-read the authoritative value at handoff. A changed binding invalidates
+/// the frozen request even when all its optional content was omitted.
+final class RequiredInputs implements SubmissionRequirements {
+  RequiredInputs(this._sources)
+    : _snapshot = {for (final source in _sources) source: source.text};
+
+  final Set<LiveContext> _sources;
+  final Map<LiveContext, String?> _snapshot;
+
+  @override
+  late final List<String> messages = List.unmodifiable([
+    for (final text in _snapshot.values)
+      if (text != null) '<bestie_notification>\n$text\n</bestie_notification>',
+  ]);
+
+  @override
+  bool get current =>
+      _sources.length == _snapshot.length &&
+      _snapshot.entries.every(
+        (entry) =>
+            _sources.contains(entry.key) && entry.key.text == entry.value,
+      );
 }

@@ -23,12 +23,14 @@ final class LiveReservation {
     required this.id,
     required Set<String> dependencies,
     this.foregroundStepId,
+    this.participantId,
     this.assignmentId,
   }) : dependencies = Set.unmodifiable(dependencies);
 
   final String id;
   final Set<String> dependencies;
   final String? foregroundStepId;
+  final String? participantId;
   final String? assignmentId;
 }
 
@@ -37,13 +39,16 @@ final class RewindPlan {
     required this.revision,
     required this.admission,
     required Set<String> displacedWork,
+    required Set<String> removedCalls,
     required Set<String> interruptedAssignments,
-  }) : displacedWork = Set.unmodifiable(displacedWork),
+  }) : removedCalls = Set.unmodifiable(removedCalls),
+       displacedWork = Set.unmodifiable(displacedWork),
        interruptedAssignments = Set.unmodifiable(interruptedAssignments);
 
   final SessionRevision revision;
   final PositionChanged admission;
   final Set<String> displacedWork;
+  final Set<String> removedCalls;
   final Set<String> interruptedAssignments;
 }
 
@@ -190,9 +195,10 @@ extension RewindSelection on SessionRevision {
         positions: base.positions,
       ),
       admission: admission,
+      removedCalls: scan.removedCalls,
       displacedWork: {
         for (final work in reservations)
-          if (scan.displaces(work)) work.id,
+          if (scan.displaces(work, positions[work.participantId])) work.id,
       },
       interruptedAssignments: scan.interruptedAssignments,
     );
@@ -203,6 +209,7 @@ final class _Selection {
   final _retained = <String, HistoryOperation>{};
   final _evidence = <String, CallEvidence>{};
   final _oldReplies = <String, HistoryEntry>{};
+  final removedCalls = <String>{};
   final _cuts = <String>{};
   final interruptedAssignments = <String>{};
   final prefix = <HistoryOperation>[];
@@ -223,6 +230,7 @@ final class _Selection {
     _afterTarget = true;
     switch (operation) {
       case PositionChanged(:final previousId, :final entries):
+        removedCalls.addAll(operation.calls);
         if (previousId != null) _cuts.add(previousId);
         for (final entry in entries) {
           if (entry.callId case final call?) _oldReplies[call] = entry;
@@ -242,7 +250,8 @@ final class _Selection {
     }
   }
 
-  bool displaces(LiveReservation work) =>
+  bool displaces(LiveReservation work, AgentPosition? participant) =>
+      participant != null && !_retained.containsKey(participant.id) ||
       !work.dependencies.every(_retained.containsKey) ||
       interruptedAssignments.contains(work.assignmentId) ||
       work.foregroundStepId != null &&

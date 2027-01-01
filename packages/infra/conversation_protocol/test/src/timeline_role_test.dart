@@ -35,20 +35,27 @@ BackgroundJobTimelineItem _job({DeliveredJobReport? settled}) =>
       id: 'j',
       timestamp: _when,
       job: const JobRunningInBackground(
-        conversationId: 'conversation',
-        agentId: 'agent',
-        callId: 'c',
+        identity: ToolCallIdentity(
+          conversationId: 'conversation',
+          agentId: 'agent',
+          responseId: 'r',
+          callId: 'c',
+        ),
         toolName: 'bash',
       ),
       settled: settled,
     );
 
 const _report = DeliveredJobReport(
-  callId: 'c',
+  identity: ToolCallIdentity(
+    conversationId: 'conversation',
+    agentId: 'agent',
+    responseId: 'r',
+    callId: 'c',
+  ),
   toolName: 'bash',
   succeeded: true,
   body: 'done',
-  outstanding: 0,
 );
 
 final _compaction = CompactionMarkerTimelineItem(

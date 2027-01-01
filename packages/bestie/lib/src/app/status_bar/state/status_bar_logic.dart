@@ -54,13 +54,6 @@ final class StatusBarLogic extends LogicBlock<StatusBarState> {
   final CommandsUseCase _commands;
   final List<StreamSubscription<void>> _subs = [];
 
-  void _refreshConversation(Object? _) => input(
-    ConversationChanged(
-      _chat.conversationState,
-      stats: _chat.statsFor(_chat.viewedSessionId),
-    ),
-  );
-
   @override
   void onStart() {
     _subs
@@ -74,8 +67,15 @@ final class StatusBarLogic extends LogicBlock<StatusBarState> {
           (credits) => input(CreditsChanged(credits)),
         ),
       )
-      ..add(_chat.conversationStream.listen(_refreshConversation))
-      ..add(_chat.viewedSessionStream.listen(_refreshConversation))
+      ..add(
+        _chat.conversationStream
+            .map((state) => state.conversationPhase)
+            .distinct()
+            .listen((phase) => input(ConversationChanged(phase))),
+      )
+      ..add(
+        _chat.viewedStats.listen((stats) => input(ContextStatsChanged(stats))),
+      )
       ..add(
         _chat.reasoningMode.listen((mode) => input(ReasoningModeChanged(mode))),
       )
@@ -196,9 +196,12 @@ final class WatchingState extends StatusBarState {
     });
     on<ConversationChanged>((input) {
       final settled =
-          data.turnInFlight && input.conversation is ConversationIdle;
-      data.turnInFlight = input.conversation is TurnInProgress;
+          data.turnInFlight && input.conversation == ConversationPhase.idle;
+      data.turnInFlight = input.conversation == ConversationPhase.turnInFlight;
       if (settled) output(const RefreshCreditsRequested());
+      return toSelf();
+    });
+    on<ContextStatsChanged>((input) {
       if (input.stats != data.stats) {
         data.stats = input.stats;
         output(const StatusBarStateUpdated());

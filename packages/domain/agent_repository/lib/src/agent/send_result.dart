@@ -30,3 +30,12 @@ final class NoSuchAgent extends SendResult {
 final class AgentSettled extends SendResult {
   const AgentSettled();
 }
+
+/// A lookup binds the next operation to this exact assignment or participant.
+@model
+final class AgentAddress {
+  const AgentAddress({required this.name, required this.target, this.wake});
+  final String name;
+  final String target;
+  final String? wake;
+}

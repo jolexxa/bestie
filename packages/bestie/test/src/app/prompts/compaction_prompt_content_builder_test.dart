@@ -8,9 +8,12 @@ void main() {
 
   JobRunningInBackground job(String callId, {String template = ''}) =>
       JobRunningInBackground(
-        conversationId: 'conversation',
-        agentId: 'agent',
-        callId: callId,
+        identity: ToolCallIdentity(
+          conversationId: 'conversation',
+          agentId: 'agent',
+          responseId: 'r',
+          callId: callId,
+        ),
         toolName: 'shell',
         labelTemplate: template,
         labelArguments: const {'command': 'dart test'},

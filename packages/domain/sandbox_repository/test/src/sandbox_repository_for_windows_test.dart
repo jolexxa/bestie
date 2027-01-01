@@ -295,11 +295,11 @@ void main() {
       ),
     );
     final read = repo.evaluate(path, mode: AccessMode.read) as NeedsConsent;
+    final candidate = await repo.prepareGrant(read) as GrantCandidate;
     expect(
-      await repo.grant(
-        read,
-        cancelled: () => false,
-        persist: (_) => fail('session'),
+      await repo.finishGrant(
+        candidate,
+        repo.validateGrant(candidate) ?? const PolicyApplied(),
       ),
       isA<PolicyApplied>(),
     );
@@ -322,13 +322,14 @@ void main() {
           _enforcement.copyWith(writableRoots: [_ws, _pubCache, _cargo]),
         ),
       );
-      final change = await repo.grant(
-        ask,
-        cancelled: () => false,
-        persist: (path) {
-          repo.configure(settings([_pubCache, path], scope));
-          return const PolicyApplied();
-        },
+      final candidate = await repo.prepareGrant(ask) as GrantCandidate;
+      final refusal = repo.validateGrant(candidate);
+      if (refusal == null && scope == GrantScope.persistent) {
+        repo.configure(settings([_pubCache, candidate.target.path], scope));
+      }
+      final change = await repo.finishGrant(
+        candidate,
+        refusal ?? const PolicyApplied(),
       );
       expect(change, isA<PolicyApplied>());
       final entry = load().sessions.single;

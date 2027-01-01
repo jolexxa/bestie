@@ -34,6 +34,7 @@ extension SessionTurns on AgenticSession {
     String? assignmentId,
     Set<String> dependencies = const {},
     bool compact = false,
+    bool transientWake = false,
   }) async {
     final before = _revision;
     final position = before.positions[agentId];
@@ -66,15 +67,21 @@ extension SessionTurns on AgenticSession {
       );
     } else {
       final batch = turn._inputs(messages, notices, includeWaiting: !compact);
-      if (!compact && batch.entries.isEmpty) return const TurnUnavailable();
+      if (!compact && !transientWake && batch.entries.isEmpty) {
+        return const TurnUnavailable();
+      }
       result = await turn._advance(
         batch.entries,
         admission: batch.admission,
-        dependencies: dependencies,
+        dependencies: {
+          ...dependencies,
+          if (position == null) ...?_live[agentId]?.dependencies,
+        },
         draftId: draftId,
       );
     }
-    if (result is! Committed) return AdmissionFailed(result);
+    final receipt = await (result.recovery ?? Future.value(result));
+    if (receipt is! Committed) return AdmissionFailed(receipt);
     return TurnAdmitted(turn);
   }
 
@@ -149,7 +156,7 @@ final class Turn {
   SessionRevision get _revision => _session._revision;
   AgentPosition? get _position => _revision.positions[agentId];
   bool get current =>
-      _session.canDispatch &&
+      !_session._closed &&
       _position?.responseId == responseId &&
       _position?.outcome == null;
 
@@ -159,7 +166,7 @@ final class Turn {
     required bool includeWaiting,
   }) {
     final deliveries = includeWaiting
-        ? _revision.waiting(agentId).toList()
+        ? _revision.waiting(agentId, assignmentId: assignmentId).toList()
         : const <Delivery>[];
     final entries = <ConversationEntry>[];
     for (final delivery in deliveries) {
@@ -217,13 +224,21 @@ final class Turn {
   Future<CommitResult> admit(
     List<MessageEntry> steering, {
     List<AgentMessage> notices = const [],
+    Set<String> dependencies = const {},
+    bool transientWake = false,
   }) {
     if (!current || _step.calls.isNotEmpty || steering.any(_invalidMessage)) {
       return Future.value(const WriteConflict());
     }
     final batch = _inputs(steering, notices, includeWaiting: !retry);
-    if (batch.entries.isEmpty) return Future.value(const Committed());
-    return _advance(batch.entries, admission: batch.admission);
+    if (batch.entries.isEmpty && (!transientWake || retry)) {
+      return Future.value(const Committed());
+    }
+    return _advance(
+      batch.entries,
+      admission: batch.admission,
+      dependencies: retry ? const {} : dependencies,
+    );
   }
 
   Future<CommitResult> seal(
@@ -249,7 +264,10 @@ final class Turn {
     );
   }
 
-  bool dispatch(ToolCall call) => _session._outputs.started(this, call);
+  bool get canLaunch => current && _session.canDispatch;
+
+  bool dispatch(ToolCall call) =>
+      canLaunch && _session._outputs.started(this, call);
 
   Future<CommitResult> acknowledge(
     ToolCallResponse response, {
@@ -270,9 +288,8 @@ final class Turn {
     )) {
       return Future.value(const WriteConflict());
     }
-    return _session._writer
-        .append(
-          id: _session._newId(),
+    return _session
+        ._append(
           operations: [
             CallEvidence(
               id: _session._newId(),
@@ -288,7 +305,16 @@ final class Turn {
             ),
           ],
         )
-        .whenComplete(() => _session._outputs.ended(response.callId));
+        .then((result) {
+          if (result.recovery case final recovery?) {
+            unawaited(
+              recovery.then((_) => _session._outputs.ended(response.callId)),
+            );
+          } else {
+            _session._outputs.ended(response.callId);
+          }
+          return result;
+        });
   }
 
   PositionChanged get _step => _session._writer.step(_position!.id!);
@@ -296,6 +322,11 @@ final class Turn {
   List<ConversationEntry> get lastEntries => [
     for (final row in _step.entries) _session.selected.value.entries[row.id]!,
   ];
+  Iterable<String> get consumedSenders =>
+      (_step.admission?.consumed ?? const <String>{})
+          .map(_session._writer.messageSender)
+          .whereType<String>();
+
   String get stepId => _step.id;
   bool get pendingCalls => current && _step.calls.isNotEmpty;
 
@@ -313,10 +344,10 @@ final class Turn {
           toolName: call.name,
           message: 'The tool call was interrupted.',
         ),
-      );
+      ).receipt;
       if (result is! Committed) return result;
     }
-    return join();
+    return join().receipt;
   }
 
   Future<CommitResult> join() {
@@ -390,8 +421,7 @@ final class Turn {
       outcome: outcome,
       dependencies: dependencies,
     );
-    return _session._writer.append(
-      id: _session._newId(),
+    return _session._append(
       operations: [op, ...deliveries],
       entries: rows,
       resolvingDraft: draftId,

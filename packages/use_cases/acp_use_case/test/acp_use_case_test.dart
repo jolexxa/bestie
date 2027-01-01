@@ -9,6 +9,7 @@ import 'package:fake_async/fake_async.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:sandbox_repository/sandbox_repository.dart';
 import 'package:test/test.dart';
+import 'package:tool_protocol/tool_protocol.dart';
 
 class _Peer extends Mock implements AcpRepository {}
 
@@ -18,15 +19,24 @@ void main() {
   late StreamController<SessionTurnEvent> events;
   const ask = FilesystemApproval(
     id: 'q',
-    agentId: 'primary',
+    identity: ToolCallIdentity(
+      conversationId: 'session',
+      agentId: 'primary',
+      responseId: 'response',
+      callId: 'q',
+    ),
     reason: 'save',
     path: '/out',
     shownPath: '/out',
   );
   const command = CommandApproval(
     id: 'c',
-    agentId: 'primary',
-    callId: 'tool',
+    identity: ToolCallIdentity(
+      conversationId: 'session',
+      agentId: 'primary',
+      responseId: 'response',
+      callId: 'tool',
+    ),
     reason: 'build',
     command: 'make',
     directory: '/work',

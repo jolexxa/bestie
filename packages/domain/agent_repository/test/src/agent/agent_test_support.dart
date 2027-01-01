@@ -9,6 +9,7 @@ import 'package:conversation_store/conversation_store.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:path/path.dart' as p;
 import 'package:prompt_builder/prompt_builder.dart';
+import 'package:test/test.dart';
 import 'package:tool_protocol/tool_protocol.dart';
 
 export 'package:agentic_session/testing.dart';
@@ -44,7 +45,13 @@ final class FixedCompactionPromptContentBuilder
   }) => content;
 }
 
-class MockAgent extends Mock implements Agent {}
+class MockAgent extends Mock implements Agent {
+  MockAgent() {
+    when(
+      () => submitToolResults(any()),
+    ).thenAnswer((_) async => const SubmitToolResultsAccepted());
+  }
+}
 
 class MockCompactionPromptContentBuilder extends Mock
     implements CompactionPromptContentBuilder {}
@@ -93,6 +100,7 @@ void registerFallbacks() {
     const ToolCallDefault(id: 'x', name: 'x', arguments: {}),
   );
   registerFallbackValue(<ToolCallResponse>[]);
+  registerFallbackValue(<ToolReply>[]);
   registerFallbackValue(
     const ToolCallSucceeded(callId: 'x', toolName: 'x', content: ''),
   );
@@ -138,3 +146,71 @@ const testAgentConfiguration = AgentConfiguration(
   compactionRatio: testCompactionRatio,
   maxToolCallCharacters: testMaxToolCallCharacters,
 );
+
+const bashDefinition = ToolDefinition(
+  name: 'bash',
+  description: 'Run a command',
+  parameters: {},
+  onProgress: r'Running ${command}',
+  onSuccess: 'Ran',
+  onError: 'Failed',
+);
+
+const checksDefinition = ToolDefinition(
+  name: 'test',
+  description: 'Run checks',
+  parameters: {},
+  onProgress: 'Checking',
+  onSuccess: 'Checked',
+  onError: 'Failed',
+);
+
+Future<ToolCallIdentity> backgroundCall(
+  ToolRequester owner,
+  StreamController<AgentRuntimeEvent> events, {
+  required AgentHandle agent,
+  required ToolCall call,
+  bool emitted = false,
+}) async {
+  final offered = owner.toolRequests.first;
+  if (!emitted) {
+    events.add(
+      AgentToolCallEmitted(
+        timestamp: DateTime.utc(2026),
+        agent: agent,
+        entryId: TranscriptEntryId.v7(),
+        blockId: TranscriptBlockId.v7(),
+        toolCall: call,
+      ),
+    );
+  }
+  events.add(
+    AgentAtBreakpoint(
+      timestamp: DateTime.utc(2026),
+      agent: agent,
+      entry: null,
+      toolCalls: [call],
+    ),
+  );
+  final request = await offered;
+  final registration = owner.claim(request)!;
+  addTearDown(registration.release);
+  expect(owner.claim(request), isNull);
+  request.settle(
+    ToolCallInBackground(
+      callId: call.id,
+      toolName: call.name,
+      content: 'private handle',
+    ),
+  );
+  owner.noteRunningInBackground(
+    JobRunningInBackground.stamped(
+      identity: request.identity,
+      toolName: call.name,
+      arguments: call.arguments,
+      definition: request.definition,
+    ),
+  );
+  await pump();
+  return request.identity;
+}

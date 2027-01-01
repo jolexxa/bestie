@@ -36,15 +36,20 @@ class ToolRecordIndex extends ConversationCache<ToolOutput, String> {
   int get capacity => _config.resolve(_configKeys.inspectorHistory.global);
 
   static bool _text(ToolOutput output) =>
-      output.readableBytes != null && output.toolName != 'bash';
+      output.readableBytes != null && output.kind == ToolOutputKind.text;
 
   @override
   Iterable<ToolOutput> newestKeys() => _outputs.newest.where(_text);
 
   @override
   bool authorized(ToolOutput key) =>
-      _text(key) &&
-      _outputs.lookup(key.identity.agentId, key.identity.callId) == key;
+      key.readableBytes != null &&
+      _outputs.lookup(
+            key.identity.agentId,
+            key.identity.callId,
+            kind: ToolOutputKind.text,
+          ) ==
+          key;
 
   @override
   Future<String?> load(ToolOutput key) => _records.textOf(
@@ -58,7 +63,11 @@ class ToolRecordIndex extends ConversationCache<ToolOutput, String> {
 
   void settled(ToolCallRequest request, ToolCallResponse response) {
     if (disposed || response.contribution is! RecordContribution) return;
-    final key = _outputs.lookup(request.agentId, request.call.id);
+    final key = _outputs.lookup(
+      request.agentId,
+      request.call.id,
+      kind: ToolOutputKind.text,
+    );
     if (key != null && key.identity == request.identity) {
       unawaited(fetch(key));
     }

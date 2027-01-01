@@ -228,10 +228,7 @@ final class AppSession extends AppSessionResult {
       );
       resources.repository = agentRepository;
 
-      final sandboxUpdates = sandboxContext(
-        sandboxRepository.readiness,
-      ).listen(agentRepository.updateContext);
-      producers.add(sandboxUpdates.cancel);
+      agentRepository.bindContext(SandboxContext(sandboxRepository.status));
 
       final agentsUseCase = AgentsUseCase(
         replacement: replacement,
@@ -300,6 +297,7 @@ final class AppSession extends AppSessionResult {
         config: configUseCase,
         configKeys: parameters.tools,
       );
+      resources.tools = toolsUseCase;
       producers.add(toolsUseCase.dispose);
 
       return opened = AppSession._(
@@ -330,14 +328,37 @@ final class _SessionResources {
   final release = <Future<void> Function()>[];
   AgentRepository? repository;
   AgentsUseCase? admission;
+  ToolsUseCase? tools;
 
   Future<RuntimeBinding> close({bool retainOpening = false}) async {
     try {
+      repository?.freeze();
+      tools?.freeze();
       final agents = admission;
       if (agents != null) {
         await agents.beginShutdown();
         agents.cancel();
         admission = null;
+      }
+      final host = tools;
+      if (host != null) {
+        final owner = repository!;
+        if (owner.needsSave.value) await owner.retrySave();
+        final drained = await Rx.merge<JobDrain>([
+          host.drain().asStream(),
+          owner.needsSave
+              .where((blocked) => blocked)
+              .map(
+                (_) => JobsUnresolved(host.unresolved),
+              ),
+        ]).first;
+        if (drained case JobsUnresolved(:final calls)) {
+          return RuntimeBindingFailed(
+            AgentRuntimeRejectionReason.busy,
+            unresolvedJobs: calls,
+          );
+        }
+        tools = null;
       }
       await _drain(producers);
       final result = await repository?.dispose();

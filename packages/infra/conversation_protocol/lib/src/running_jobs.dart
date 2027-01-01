@@ -5,9 +5,9 @@ import 'package:tool_protocol/tool_protocol.dart';
 /// Which background jobs have reported back, and which are still running.
 extension RunningJobs on Iterable<ConversationEntry> {
   /// Reports delivered so far, by the call each settles.
-  Map<String, DeliveredJobReport> get reportsByCall => {
+  Map<ToolCallIdentity, DeliveredJobReport> get reportsByCall => {
     for (final entry in whereType<JobReportEntry>())
-      for (final report in entry.reports) report.callId: report,
+      for (final report in entry.reports) report.identity: report,
   };
 
   /// Jobs noted as running whose report has not arrived.
@@ -15,7 +15,7 @@ extension RunningJobs on Iterable<ConversationEntry> {
     final reported = reportsByCall;
     return [
       for (final entry in whereType<JobRunningInBackgroundEntry>())
-        if (!reported.containsKey(entry.job.callId)) entry.job,
+        if (!reported.containsKey(entry.job.identity)) entry.job,
     ];
   }
 }

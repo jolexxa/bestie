@@ -8,16 +8,18 @@ import 'package:agentic_session/src/history/agent_journal.dart';
 import 'package:agentic_session/src/history/session_revision.dart';
 import 'package:agentic_session/src/storage/conversation_store.dart';
 import 'package:agentic_session/src/turn/pending_tool_calls.dart';
-import 'package:agentic_session/src/turn/tool_label_denormalizer.dart';
 import 'package:agentic_session/src/turn/turn_options.dart';
 import 'package:agentic_session/src/turn/turn_projector.dart';
+import 'package:agentic_session/src/turn/turn_rows.dart';
 import 'package:clock/clock.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
-import 'package:meta/meta.dart';
 import 'package:prompt_builder/prompt_builder.dart'
     show CompactionPromptContentBuilder, RunningSubagent;
+import 'package:rxdart/rxdart.dart';
 import 'package:tool_protocol/tool_protocol.dart';
 import 'package:uuid/uuid.dart';
+
+part 'session_phase.dart';
 
 /// Synchronous transitions let registration observe a consistent snapshot,
 /// even when a tool finishes before a transcript reader subscribes.
@@ -26,7 +28,7 @@ abstract interface class TurnObserver {
   void received(AgentSessionId id, Iterable<AgentSessionId> senders);
   void invoked(AgentSessionId id, ToolCall call);
   void replied(AgentSessionId id, ToolCallResponse response);
-  void ended(AgentSessionId id, TurnEnded outcome);
+  void ended(AgentSessionId id, TurnEnded outcome, {required String? originId});
 }
 
 sealed class PromptResult {
@@ -66,21 +68,34 @@ class AgentSession {
     required AgenticSession session,
     required this.snapshots,
     required PendingToolCalls tools,
+    this.assignmentId,
     this.observer,
   }) : _session = session,
        _tools = tools {
     _projectWaiting();
     _refreshCommitted();
     _lastState = _buildIdleState();
+    _snapshots = BehaviorSubject.seeded(_currentSnapshot());
+    _pendingChanges = followUps.stream.listen((pending) {
+      if (_disposed || !identical(pending, followUps.state)) return;
+      if (!identical(_snapshots.value.followUps, pending)) {
+        _snapshots.add(_currentSnapshot());
+      }
+    });
   }
 
   /// This session's id within the repository.
   final AgentSessionId id;
+  final String? assignmentId;
   final TurnObserver? observer;
 
   /// What is waiting for the model.
   final FollowUpQueue followUps = FollowUpQueue();
   final _notifications = ModelNotificationQueue();
+  final _required = <LiveContext>{};
+
+  void bindContext(LiveContext source) => _required.add(source);
+  void unbindContext(LiveContext source) => _required.remove(source);
 
   /// Holds this session's outstanding tool calls, filing spilled output under
   /// the conversation currently loaded.
@@ -92,12 +107,20 @@ class AgentSession {
   final AgenticSession _session;
   final SnapshotReader snapshots;
   AgentJournal get _journal => _session.journal(id);
+  List<ConversationEntry> get answerEntries =>
+      _journal.assignmentEntries(assignmentId ?? id, answer: true);
   final _notices = <NoticeEntry>[];
   int _pending = 0;
 
+  // Only a live arrival may initiate work. A restored inbox waits for input.
+  bool _wakePending = false;
+
   void _projectWaiting() {
     followUps.project([
-      for (final delivery in _session.selected.value.revision.waiting(id))
+      for (final delivery in _session.selected.value.revision.waiting(
+        id,
+        assignmentId: assignmentId,
+      ))
         switch (delivery) {
           MessageDelivery(:final message) => AgentMessageFollowUp(message),
           ReportDelivery(:final report) => JobReportFollowUp(report),
@@ -105,13 +128,24 @@ class AgentSession {
     ]);
   }
 
-  void selectionChanged() {
+  void refreshWaiting() {
+    final waiting = followUps.state.waiting.whereType<WatchFollowUp>();
+    followUps.discard([
+      for (final notice in waiting)
+        if (notice.originId case final origin?)
+          if (!_session.selectedOperation(origin)) notice.source,
+    ]);
+    _projectWaiting();
+  }
+
+  void selectionChanged({bool wake = false}) {
     _notifications.clear();
     _notices.clear();
     _failure = null;
     _projectWaiting();
     _refreshCommitted();
     emitState();
+    if (wake) _wakePending = true;
     _admitTurn();
   }
 
@@ -119,6 +153,7 @@ class AgentSession {
   String? _committedHeadline;
   ModelCardTimelineItem? _liveModelStatus;
   bool _disposed = false;
+  bool _frozen = false;
 
   int _turnSequence = 0;
   int get turnSequence => _turnSequence;
@@ -130,7 +165,23 @@ class AgentSession {
     _turnEvents.add(SessionTurnEvent(turn.sequence, event));
   }
 
-  final _stateController = StreamController<ConversationState>.broadcast();
+  late final BehaviorSubject<AgentSnapshot> _snapshots;
+  late final StreamSubscription<FollowUpQueueState> _pendingChanges;
+  late AgentJournal _committed;
+  ComposerDraft? _draft;
+
+  ValueStream<AgentSnapshot> get snapshot => _snapshots.stream;
+
+  AgentAvailable _currentSnapshot() => AgentAvailable(
+    openId: _session.openId,
+    agentId: id,
+    positionId: _committed.position?.id,
+    committed: _committed,
+    conversation: _lastState,
+    followUps: followUps.state,
+    draft: _draft,
+  );
+
   late ConversationState _lastState;
 
   _Phase _phase = const _Detached();
@@ -147,7 +198,11 @@ class AgentSession {
   // ── Reactive surface ──────────────────────────────────
 
   /// Broadcast stream of conversation state changes.
-  Stream<ConversationState> get stream => _stateController.stream;
+  Stream<ConversationState> get stream => snapshot
+      .map((value) => value.conversation)
+      .whereNotNull()
+      .distinct()
+      .skip(1);
 
   /// Current state.
   ConversationState get state => _lastState;
@@ -175,7 +230,7 @@ class AgentSession {
   bool acceptsTool(String name) =>
       _phase.driver?.toolDefinitions.definitionFor(name) != null;
 
-  bool get canRunTurns => _phase is! _Detached;
+  bool get canRunTurns => !_frozen && _phase is! _Detached;
 
   /// Whether no turn is running and nothing waits to start one.
   bool get isAtRest => !busy && followUps.isEmpty;
@@ -262,9 +317,27 @@ class AgentSession {
         compactionPromptContentBuilder: compactionPromptContentBuilder,
         runningSubagents: runningSubagents,
       ),
-    );
+    ).withHold(hold: _frozen);
     emitState();
     _admitTurn();
+  }
+
+  List<JobRunningInBackground> _jobs = const [];
+  int _jobVersion = 0;
+
+  void updateJobs(List<JobRunningInBackground> running) {
+    _jobs = List.unmodifiable(running);
+    final count = running.length;
+    _notifications.update(
+      ModelContextUpdate(
+        'jobs',
+        ++_jobVersion,
+        count == 0
+            ? null
+            : '<pending>$count job${count == 1 ? "" : "s"} '
+                  'still pending, will notify on completion.</pending>',
+      ),
+    );
   }
 
   void updateWorkers(List<RunningSubagent> running) {
@@ -320,9 +393,18 @@ class AgentSession {
     _phase.driver?.options = options;
   }
 
+  /// Stops admission permanently while keeping receipt intake open.
+  void freeze() {
+    if (_frozen) return;
+    _frozen = true;
+    holdUpdates(hold: true);
+    cancel();
+  }
+
   /// Defer queued input at idle and at tool breakpoints without interrupting
   /// an active turn. The hold belongs to the current attachment.
   void holdUpdates({required bool hold}) {
+    if (_frozen && !hold) return;
     switch (_phase) {
       case _Detached():
         return;
@@ -337,7 +419,9 @@ class AgentSession {
   PromptResult prompt(String text, TurnOptions options) {
     final ready = _phase;
     if (ready is! _Ready ||
-        !isAtRest ||
+        busy ||
+        _wakePending ||
+        followUps.state.drafts.isNotEmpty ||
         !_session.canDispatch ||
         text.trim().isEmpty ||
         _session.selected.value.draft != null) {
@@ -374,7 +458,7 @@ class AgentSession {
     String? draftId,
   }) {
     final phase = _phase;
-    if (phase.driver == null ||
+    if (!canRunTurns ||
         !_session.canDispatch ||
         text.trim().isEmpty ||
         _session.selected.value.draft?.id != draftId) {
@@ -391,7 +475,7 @@ class AgentSession {
 
   /// Queues the user's [text] for the model.
   bool submit(String text, {MessageOrigin origin = MessageOrigin.written}) {
-    if (_phase.driver == null ||
+    if (!canRunTurns ||
         !_session.canDispatch ||
         text.trim().isEmpty ||
         id == _session.primaryId && _session.selected.value.draft != null) {
@@ -405,7 +489,7 @@ class AgentSession {
   void deliver(FollowUp followUp, {String? producerId, bool wake = true}) {
     if (_disposed) return;
     if (followUp is WatchFollowUp) {
-      if (followUps.add(followUp) && wake) _admitTurn();
+      if (followUps.add(followUp) && wake) _wake();
       return;
     }
     final write = switch (followUp) {
@@ -423,16 +507,43 @@ class AgentSession {
     unawaited(_record(write, wake: wake));
   }
 
-  Future<void> _record(Future<CommitResult> write, {bool wake = true}) async {
+  Future<CommitResult> acceptMessage(
+    AgentMessage message, {
+    String? producerId,
+  }) => _record(
+    _session.deliver(
+      id,
+      message: message,
+      targetAssignmentId: assignmentId,
+      producerId: producerId,
+    ),
+    wake: true,
+  );
+
+  void _wake() {
+    _wakePending = true;
+    _admitTurn();
+  }
+
+  Future<CommitResult> acceptReport(
+    DeliveredJobReport report, {
+    required bool wake,
+  }) => _record(_session.saveReport(report), wake: wake);
+
+  Future<CommitResult> _record(
+    Future<CommitResult> write, {
+    bool wake = false,
+  }) async {
     _pending++;
     _activity.add(null);
-    final result = await _session.receipt(id, write);
+    final result = await write.receipt;
     _pending--;
-    if (_disposed) return;
+    if (_disposed) return result;
     if (result is Committed) {
       _projectWaiting();
       if (_phase is! _InTurn) _refreshCommitted();
-      if (wake) _admitTurn();
+      if (wake) _wakePending = true;
+      _admitTurn();
     } else {
       _failure = const TurnFailure(
         reason: AgentRunFailureReason.loopFailed,
@@ -441,6 +552,7 @@ class AgentSession {
     }
     emitState();
     _activity.add(null);
+    return result;
   }
 
   void updateContext(ModelContextUpdate update) =>
@@ -484,6 +596,7 @@ class AgentSession {
     if (id == _session.primaryId && _session.selected.value.draft != null) {
       return;
     }
+    if (!_wakePending && followUps.state.drafts.isEmpty) return;
     final batch = ready.take(followUps);
     if (batch != null) unawaited(_start(ready, batch, TurnGoal.respond));
   }
@@ -495,6 +608,7 @@ class AgentSession {
     Completer<bool>? admitted,
     String? draftId,
   }) async {
+    _wakePending = false;
     final sequence = ++_turnSequence;
     final opening = _Admitting(ready);
     _phase = opening;
@@ -515,8 +629,12 @@ class AgentSession {
       agentId: id,
       messages: messages,
       notices: batch.notices,
+      dependencies: batch.noticeOrigins,
+      transientWake: batch.waiting.whereType<WatchFollowUp>().any(
+        (notice) => notice.transient,
+      ),
       draftId: draftId,
-      assignmentId: id == _session.primaryId ? null : id,
+      assignmentId: id == _session.primaryId ? null : assignmentId ?? id,
       compact: goal == TurnGoal.compact,
     );
     try {
@@ -563,10 +681,7 @@ class AgentSession {
         base: journal.transcript,
         responseId: journal.group(turn.responseId),
         goal: goal,
-        senders: turn.lastEntries
-            .whereType<AgentMessageEntry>()
-            .expand((row) => row.messages)
-            .map((message) => message.from),
+        senders: turn.consumedSenders,
       );
     } finally {
       if (admitted != null && !admitted.isCompleted) admitted.complete(false);
@@ -622,10 +737,13 @@ class AgentSession {
         attempt: attempt,
         sequence: sequence,
         events: driver.agent.events.listen(_onEvent),
-        startedAt: clock.now(),
-        projector: TurnProjector(
-          responseId: responseId,
-          committedLength: base.entries.length,
+        rows: TurnRows(
+          tools: driver.toolDefinitions,
+          startedAt: clock.now(),
+          projector: TurnProjector(
+            responseId: responseId,
+            committedLength: base.entries.length,
+          ),
         ),
       ),
     );
@@ -697,6 +815,7 @@ class AgentSession {
   /// Records a durable model-change entry and clears any live status.
   void recordModelChange(ModelSnapshot loaded) {
     _liveModelStatus = null;
+    if (_draft != null) return;
     unawaited(
       _record(
         _session.annotate(
@@ -718,6 +837,7 @@ class AgentSession {
   /// to the model's prompt.
   void recordModelResume(ModelSnapshot loaded) {
     _liveModelStatus = null;
+    if (_draft != null) return;
     final entry = ModelChangeEntry(
       id: _nextEntryId(),
       timestamp: clock.now(),
@@ -728,7 +848,7 @@ class AgentSession {
       resumed: true,
     );
     if (_phase case _InTurn(:final turn)) {
-      turn.resumes.add(_ResumeMarker(turn.projector.turnEntries.length, entry));
+      turn.rows.resume(entry);
     } else {
       unawaited(_record(_session.annotate(id, entry)));
     }
@@ -755,10 +875,12 @@ class AgentSession {
     await detach();
     _tools.dispose();
     _notifications.clear();
+    await _pendingChanges.cancel();
+    _snapshots.add(AgentUnavailable(openId: _session.openId, agentId: id));
+    await _snapshots.close();
     await followUps.dispose();
     await _turnEvents.close();
     await _activity.close();
-    await _stateController.close();
     await _session.settled;
   }
 
@@ -767,12 +889,28 @@ class AgentSession {
   String _nextEntryId() => const Uuid().v7();
 
   void _refreshCommitted() {
-    _committedTimeline = foldTimeline(_notices, prefix: _journal.timeline);
+    _committed = _journal;
+    final selected = _session.selected.value;
+    final draft = id == _session.primaryId ? selected.draft : null;
+    _draft = draft == null
+        ? null
+        : ComposerDraft(
+            draft.id,
+            originalText(
+              draft.original.entries
+                  .map((entry) => selected.entries[entry.id])
+                  .whereType<MessageEntry>(),
+            ),
+          );
+    _committedTimeline = foldTimeline(_notices, prefix: _committed.timeline);
     _committedHeadline = _committedTexts.map(_snippetOf).nonNulls.firstOrNull;
   }
 
   ConversationTimeline _currentTimeline() => switch (_phase) {
-    final _InTurn phase => _turnTimeline(phase),
+    _InTurn(:final turn) => turn.rows.timeline(
+      _committedTimeline,
+      _liveModelStatus,
+    ),
     _ => _committedTimeline.withSuffix([?_liveModelStatus]),
   };
 
@@ -786,7 +924,7 @@ class AgentSession {
   void emitState() {
     if (_disposed) return;
     _lastState = _buildState();
-    _stateController.add(_lastState);
+    _snapshots.add(_currentSnapshot());
   }
 
   // ── Turn machinery ────────────────────────────────────
@@ -817,17 +955,15 @@ class AgentSession {
           unawaited(
             phase.driver.agent.submitCompactionPrompt(
               phase.driver.compactionPromptContentBuilder.build(
-                runningJobs: [
-                  ..._journal.entries.runningJobs,
-                  ...phase.turn.jobs,
-                ],
+                runningJobs: _jobs,
                 runningSubagents: phase.driver.runningSubagents,
               ),
             ),
           );
         case CompactionCommitted(:final summary, :final tokensBefore):
-          phase.turn.compactions.add(
-            _CompactionRecord(
+          phase.turn.rows.compact(
+            CompactionEntry(
+              timestamp: clock.now(),
               id: _nextEntryId(),
               summary: summary,
               tokensBefore: tokensBefore,
@@ -850,7 +986,8 @@ class AgentSession {
     final turn = phase.turn;
     final attempt = turn.attempt;
     final step = _remaining(phase);
-    final sealed = await _session.receipt(id, attempt.seal(step));
+    final sealed = await attempt.seal(step).receipt;
+    await _session.resumed;
     if (!identical(phase, _phase)) return;
     if (sealed is! Committed || !attempt.pendingCalls) {
       _failTurn(
@@ -889,7 +1026,7 @@ class AgentSession {
     final receipts = await Future.wait(writes);
     if (!identical(_phase, phase)) return;
     if (receipts.any((result) => result is! Committed) ||
-        await _session.receipt(id, attempt.join()) is! Committed) {
+        await attempt.join().receipt is! Committed) {
       if (identical(_phase, phase)) {
         _failTurn(
           phase,
@@ -915,25 +1052,34 @@ class AgentSession {
   Future<CommitResult> _acknowledge(Turn attempt, String callId) async {
     final result = await _tools.answer(callId);
     final artifact = _tools.artifact(callId);
-    return _session.receipt(
-      id,
-      attempt.acknowledge(
-        result,
-        artifact: artifact?.outputPath,
-        readableBytes: artifact?.readableBytes,
-      ),
-    );
+    return attempt
+        .acknowledge(
+          result,
+          artifact: artifact?.outputPath,
+          readableBytes: artifact?.readableBytes,
+        )
+        .receipt;
   }
 
   Future<StepAdmission> _admitStep(_InTurn phase) async {
     final turn = phase.turn;
     final batch = phase.next.take(followUps);
     if (batch == null) return StepAdmitted(const []);
+    _wakePending = false;
     final attempt = turn.attempt;
     final previous = attempt.stepId;
-    final result = await attempt.admit([
-      for (final item in batch.drafts) _userMessage(item, clock.now(), 0),
-    ], notices: batch.notices);
+    final result = await attempt
+        .admit(
+          [
+            for (final item in batch.drafts) _userMessage(item, clock.now(), 0),
+          ],
+          notices: batch.notices,
+          dependencies: batch.noticeOrigins,
+          transientWake: batch.waiting.whereType<WatchFollowUp>().any(
+            (notice) => notice.transient,
+          ),
+        )
+        .receipt;
     if (result is! Committed && !_disposed) {
       followUps.restoreDrafts(batch.drafts);
     }
@@ -948,16 +1094,8 @@ class AgentSession {
     }
     if (attempt.stepId == previous) return StepAdmitted(const []);
     final admitted = attempt.lastEntries;
-    observer?.received(
-      id,
-      admitted
-          .whereType<AgentMessageEntry>()
-          .expand((row) => row.messages)
-          .map((m) => m.from),
-    );
-    for (final row in admitted) {
-      turn.deliveries[row.id] = row;
-    }
+    observer?.received(id, attempt.consumedSenders);
+    turn.rows.admit(admitted);
     return StepAdmitted(AgentJournal.promptEntries(admitted));
   }
 
@@ -995,7 +1133,7 @@ class AgentSession {
       if (remaining.whereType<MessageEntry>().any(
         (m) => m.entry.toolCallBlocks.isNotEmpty,
       )) {
-        await _session.receipt(id, attempt.seal(remaining));
+        await attempt.seal(remaining).receipt;
       }
     }
     if (attempt.pendingCalls) {
@@ -1014,16 +1152,15 @@ class AgentSession {
         TurnErrored() => HistoryOutcome.failed,
         TurnFinished() => HistoryOutcome.completed,
       };
-      final saved = await _session.receipt(
-        id,
-        attempt.finish(
-          outcome,
-          entries: _remaining(
-            phase,
-            complete: outcome == HistoryOutcome.completed,
-          ),
-        ),
-      );
+      final saved = await attempt
+          .finish(
+            outcome,
+            entries: _remaining(
+              phase,
+              complete: outcome == HistoryOutcome.completed,
+            ),
+          )
+          .receipt;
       if (saved is! Committed) {
         _failure = const TurnFailure(
           reason: AgentRunFailureReason.loopFailed,
@@ -1038,7 +1175,16 @@ class AgentSession {
       );
     }
     _refreshCommitted();
-    observer?.ended(id, result);
+    final position = _committed.position;
+    observer?.ended(
+      id,
+      result,
+      originId:
+          position?.responseId == attempt.responseId &&
+              position?.outcome != null
+          ? position?.id
+          : null,
+    );
     _emitTurn(turn, result);
   }
 
@@ -1050,297 +1196,23 @@ class AgentSession {
     _finishTurn(phase);
   }
 
-  List<ConversationEntry> _remaining(_InTurn phase, {bool complete = false}) {
-    final turn = phase.turn;
-    final existing = _session.selected.value.entries;
-    final rows = <ConversationEntry>[];
-    for (final marker in turn.resumes) {
-      if (!existing.containsKey(marker.entry.id)) rows.add(marker.entry);
-    }
-    final answered = {
-      for (final entry in existing.values.whereType<MessageEntry>())
-        for (final block in entry.entry.toolResponseBlocks)
-          block.response.callId,
-    };
-    for (final job in turn.jobs) {
-      if (!existing.containsKey(job.callId) && answered.contains(job.callId)) {
-        rows.add(_liveJobEntry(job, clock.now()));
-      }
-    }
-    for (final entry in labelTurnEntries(
-      turn.projector.turnEntries,
-      phase.driver.toolDefinitions.definitionFor,
-    )) {
-      final key = entry.id.value.uuid;
-      if (existing.containsKey(key)) continue;
-      if (_isSummaryCheckpoint(entry)) {
-        final summary = entry.blocks.whereType<TranscriptSummaryBlock>().single;
-        rows.add(
-          CompactionEntry(
-            id: key,
-            timestamp: clock.now(),
-            summary: summary.text,
-            retainedEntries: summary.retainedEntries,
-            tokensBefore:
-                turn.compactions
-                    .where((c) => c.summary == summary.text)
-                    .lastOrNull
-                    ?.tokensBefore ??
-                0,
-          ),
-        );
-      } else if (entry.role == Role.assistant) {
-        rows.add(
-          MessageEntry(
-            id: key,
-            timestamp: clock.now(),
-            responseId: turn.projector.responseId,
-            entry: _lexer.lexEntry(entry),
-          ),
-        );
-      }
-    }
-    if (complete) {
-      final anchored = turn.projector.turnEntries
-          .where(_isSummaryCheckpoint)
-          .length;
-      for (final fold in turn.compactions.skip(anchored)) {
-        if (!existing.containsKey(fold.id)) {
-          rows.add(_liveCompactionEntry(fold, clock.now(), 0));
-        }
-      }
-    }
-    for (final job in turn.jobs) {
-      if (!existing.containsKey(job.callId) && !answered.contains(job.callId)) {
-        rows.add(_liveJobEntry(job, clock.now()));
-      }
-    }
-    return rows;
-  }
-
-  bool _isSummaryCheckpoint(TranscriptEntry te) =>
-      te.role == Role.system &&
-      te.blocks.any((b) => b is TranscriptSummaryBlock);
+  List<ConversationEntry> _remaining(_InTurn phase, {bool complete = false}) =>
+      phase.turn.rows.remaining(
+        _session.selected.value.entries,
+        complete: complete,
+      );
 
   /// Appends the UI-only row for a call whose work carried on past it, or
   /// holds it until the turn it belongs to ends.
   void noteRunningInBackground(JobRunningInBackground job) {
     if (_phase case _InTurn(:final turn)) {
-      turn.jobs.add(job);
+      turn.rows.background(job);
       emitState();
       return;
     }
-    unawaited(_record(_session.annotate(id, _liveJobEntry(job, clock.now()))));
-  }
-
-  /// The turn's rows in the order they belong, as slots for the caller to
-  /// materialize.
-  List<_TurnSlot> _projectTurn(
-    _InTurn phase,
-    List<TranscriptEntry> entries, {
-    required bool trailingCompactions,
-  }) {
-    final turn = phase.turn;
-    final slots = <_TurnSlot>[];
-    final pending = [...turn.jobs];
-    final undelivered = {...turn.deliveries};
-    final labelled = labelTurnEntries(
-      entries,
-      phase.driver.toolDefinitions.definitionFor,
+    unawaited(
+      _record(_session.annotate(id, TurnRows.jobEntry(job, clock.now()))),
     );
-    // Each summary checkpoint anchors its completed compaction inline, so a
-    // locked marker never floats past the messages that came after its fold.
-    var compaction = 0;
-    final resumes = turn.resumes.iterator;
-    var hasResume = resumes.moveNext();
-    final awaiting = <String>{};
-    var index = 0;
-    for (final entry in labelled) {
-      while (hasResume && resumes.current.offset <= index && awaiting.isEmpty) {
-        slots.add(_EntrySlot(resumes.current.entry));
-        hasResume = resumes.moveNext();
-      }
-      index++;
-      if (hasResume) {
-        for (final call in entry.toolCallBlocks) {
-          awaiting.add(call.toolCall.id);
-        }
-        for (final result in entry.toolResponseBlocks) {
-          awaiting.remove(result.response.callId);
-        }
-      }
-      if (_isSummaryCheckpoint(entry)) {
-        if (compaction < turn.compactions.length) {
-          slots.add(
-            _CompactionSlot(
-              compaction++,
-              entry.blocks
-                  .whereType<TranscriptSummaryBlock>()
-                  .first
-                  .retainedEntries,
-            ),
-          );
-        }
-        continue;
-      }
-      if (undelivered.remove(entry.id.value.uuid) case final delivery?) {
-        slots.add(_EntrySlot(delivery));
-        continue;
-      }
-      slots.add(_MessageSlot(entry));
-      for (final job in _takeJobsAnsweredBy(entry, pending)) {
-        slots.add(_JobSlot(job));
-      }
-    }
-    while (hasResume) {
-      slots.add(_EntrySlot(resumes.current.entry));
-      hasResume = resumes.moveNext();
-    }
-    if (trailingCompactions) {
-      for (; compaction < turn.compactions.length; compaction++) {
-        slots.add(_CompactionSlot(compaction));
-      }
-    }
-    // A job whose answer the mirror has not caught up to yet trails likewise,
-    // and is still filed — the work is running either way.
-    for (final job in pending) {
-      slots.add(_JobSlot(job));
-    }
-
-    for (final delivery in undelivered.values) {
-      slots.add(_EntrySlot(delivery));
-    }
-    return slots;
-  }
-
-  /// Removes from [pending] every job whose call [entry] answers, in order.
-  List<JobRunningInBackground> _takeJobsAnsweredBy(
-    TranscriptEntry entry,
-    List<JobRunningInBackground> pending,
-  ) {
-    final answered = {
-      for (final block in entry.blocks)
-        if (block is TranscriptToolCallResponseBlock) block.response.callId,
-    };
-    if (answered.isEmpty) return const [];
-    final taken = [
-      for (final job in pending)
-        if (answered.contains(job.callId)) job,
-    ];
-    pending.removeWhere((job) => answered.contains(job.callId));
-    return taken;
-  }
-
-  ConversationTimeline _turnTimeline(_InTurn phase) {
-    final turn = phase.turn;
-    final timestamp = turn.startedAt;
-    final projector = turn.projector;
-
-    final live = <ConversationEntry>[
-      for (final slot in _projectTurn(
-        phase,
-        projector.turnEntries,
-        trailingCompactions: true,
-      ))
-        switch (slot) {
-          _MessageSlot(:final entry) => MessageEntry(
-            id: entry.id.value.uuid,
-            timestamp: timestamp,
-            entry: entry,
-            responseId: projector.responseId,
-          ),
-          _CompactionSlot(:final index, :final retainedEntries) =>
-            _liveCompactionEntry(
-              turn.compactions[index],
-              timestamp,
-              retainedEntries,
-            ),
-          _JobSlot(:final job) => _liveJobEntry(job, timestamp),
-          _EntrySlot(:final entry) => entry,
-        },
-    ];
-    return foldTimeline(
-      live,
-      prefix: _committedTimeline,
-      trailing: [..._frontierRow(projector, timestamp), ?_liveModelStatus],
-      live: true,
-      toolProgress: projector.toolProgress,
-      tailOpen: projector.activity != TurnActivity.draftingToolCall,
-    );
-  }
-
-  JobRunningInBackgroundEntry _liveJobEntry(
-    JobRunningInBackground job,
-    DateTime timestamp,
-  ) => JobRunningInBackgroundEntry(
-    id: job.callId,
-    timestamp: timestamp,
-    job: job,
-  );
-
-  CompactionEntry _liveCompactionEntry(
-    _CompactionRecord record,
-    DateTime timestamp,
-    int retainedEntries,
-  ) => CompactionEntry(
-    id: record.id,
-    timestamp: timestamp,
-    summary: record.summary,
-    retainedEntries: retainedEntries,
-    tokensBefore: record.tokensBefore,
-  );
-
-  /// The single row past the last streamed block: an in-flight compaction
-  /// marker while folding (summary streaming, context reprocessing), the
-  /// tool call being drafted, or a neutral pending-response stub while the
-  /// main prompt reprocesses.
-  List<TimelineItem> _frontierRow(
-    TurnProjector projector,
-    DateTime timestamp,
-  ) => switch (projector.activity) {
-    TurnActivity.compacting => [
-      CompactionMarkerTimelineItem(
-        id: 'live-compaction-active',
-        timestamp: timestamp,
-        summary: projector.liveSummary ?? '',
-        summaryReasoning: projector.liveSummaryReasoning ?? '',
-        tokensBefore: projector.compactionTokensBefore ?? 0,
-        running: true,
-      ),
-    ],
-    TurnActivity.draftingToolCall => [
-      ToolCallDraftTimelineItem(
-        id: 'live-tool-draft',
-        timestamp: timestamp,
-        responseId: projector.responseId,
-      ),
-    ],
-    TurnActivity.thinking when _stepHasNothingYet(projector) => [
-      ReasoningStubTimelineItem(
-        id: 'live-thinking',
-        timestamp: timestamp,
-        text: '',
-        responseId: projector.responseId,
-        running: true,
-        prefillFraction: projector.prefillFraction,
-        imageStage: projector.imageStage,
-      ),
-    ],
-    TurnActivity.thinking ||
-    TurnActivity.responding ||
-    TurnActivity.executingTools => const [],
-  };
-
-  /// True until the step in flight streams its first block.
-  bool _stepHasNothingYet(TurnProjector projector) {
-    TranscriptBlock? last;
-    for (final te in projector.turnEntries) {
-      if (te.role == Role.user) continue;
-      for (final block in te.blocks) {
-        last = block;
-      }
-    }
-    return last == null || last is TranscriptToolCallResponseBlock;
   }
 
   ConversationState _buildState() => switch (_phase) {
@@ -1359,225 +1231,7 @@ class AgentSession {
   };
 }
 
-/// Where a session is between an agent attaching and letting go.
-sealed class _Phase {
-  const _Phase();
-
-  /// The agent driving the session, while one is.
-  _AttachedAgent? get driver;
-}
-
-/// No agent; the conversation stays and turns are refused.
-final class _Detached extends _Phase {
-  const _Detached();
-
-  @override
-  _AttachedAgent? get driver => null;
-}
-
-/// Where the session rests between turns. The same admission state decides
-/// whether a running turn can consume waiting messages at a breakpoint.
-sealed class _AtRest extends _Phase {
-  const _AtRest(this.driver);
-
-  @override
-  final _AttachedAgent driver;
-
-  _AtRest withHold({required bool hold}) => switch (this) {
-    _Ready() when hold => _Holding(driver),
-    _Holding() when !hold => _Ready(driver),
-    _ => this,
-  };
-
-  FollowUpQueueState? take(FollowUpQueue queue);
-}
-
-final class _Ready extends _AtRest {
-  const _Ready(super.driver);
-
-  @override
-  FollowUpQueueState? take(FollowUpQueue queue) =>
-      queue.isEmpty ? null : queue.drain();
-}
-
-final class _Holding extends _AtRest {
-  const _Holding(super.driver);
-
-  @override
-  FollowUpQueueState? take(FollowUpQueue queue) => null;
-}
-
-/// Changing admission leaves the current operation's identity intact.
-sealed class _Busy extends _Phase {
-  _Busy(this.next);
-  _AtRest next;
-
-  @override
-  _AttachedAgent get driver => next.driver;
-}
-
-final class _Admitting extends _Busy {
-  _Admitting(super.next);
-  final done = Completer<void>();
-  bool cancelled = false;
-}
-
-/// A turn was just cancelled and the runtime has yet to finish stopping it;
-/// the next turn waits for that.
-final class _Settling extends _Busy {
-  _Settling(super.next, this.cancelling);
-
-  final Future<void> cancelling;
-}
-
-/// A turn is in flight.
-final class _InTurn extends _Busy implements SubmissionContext {
-  _InTurn(super.next, this._owner, this.turn);
-
-  AgentSession? _owner;
-  final _OpenTurn turn;
-  final _admissions = <TranscriptEntryId, Future<StepAdmission>>{};
-
-  void revoke() {
-    _owner?._notifications.withdrawOffer();
-    _owner = null;
-    _admissions.clear();
-  }
-
-  @override
-  Future<StepAdmission> admit(TranscriptEntryId stepId) {
-    final owner = _owner;
-    if (owner == null) return Future.value(const StepRefused('Turn closed.'));
-    return _admissions.putIfAbsent(stepId, () => owner._admitStep(this));
-  }
-
-  @override
-  List<TranscriptEntry> pending(Iterable<TranscriptEntryId> activeIds) =>
-      _owner?._notifications.pending(activeIds) ?? const [];
-
-  @override
-  bool launch(List<TranscriptEntry> entries) =>
-      turn.attempt.current &&
-      (_owner?._notifications.isCurrent(entries) ?? false);
-
-  @override
-  Future<bool> accept(List<TranscriptEntry> entries) async {
-    final owner = _owner;
-    if (owner == null || !turn.attempt.current) return false;
-    return owner._notifications.accept(entries).length == entries.length;
-  }
-}
-
-/// What a session holds for one turn, from its start until it is committed.
-final class _OpenTurn {
-  _OpenTurn({
-    required this.attempt,
-    required this.sequence,
-    required this.events,
-    required this.startedAt,
-    required this.projector,
-  });
-
-  final Turn attempt;
-  Future<void>? dispatch;
-  final int sequence;
-  final StreamSubscription<AgentRuntimeEvent> events;
-
-  final DateTime startedAt;
-  final TurnProjector projector;
-
-  final compactions = <_CompactionRecord>[];
-
-  /// Jobs backgrounded while the turn is open, held until it ends.
-  final jobs = <JobRunningInBackground>[];
-  final resumes = <_ResumeMarker>[];
-
-  /// Original journal entries for follow-ups admitted during this turn.
-  final deliveries = <String, ConversationEntry>{};
-}
-
-/// What a session holds while an agent is attached to it.
-final class _AttachedAgent {
-  _AttachedAgent({
-    required this.agent,
-    required this.options,
-    required this.toolDefinitions,
-    required this.compactionPromptContentBuilder,
-    required this.runningSubagents,
-  });
-
-  final Agent agent;
-  final ToolDefinitions toolDefinitions;
-
-  /// Resolves the compaction summarizer's prompt content fresh each time the
-  /// agent pauses for it.
-  final CompactionPromptContentBuilder compactionPromptContentBuilder;
-
-  /// The subagents this agent started that are still at work, read when a
-  /// compaction needs them.
-  List<RunningSubagent> runningSubagents;
-
-  /// What turns run under, remembered from the last submission so a turn
-  /// started by a report alone runs the same way.
-  TurnOptions options;
-}
-
 /// Max characters shown in the live reasoning snippet before eliding.
 const _reasoningSnippetMaxChars = 120;
 
 final _word = RegExp(r'\S+');
-
-final class _ResumeMarker {
-  const _ResumeMarker(this.offset, this.entry);
-  final int offset;
-  final ModelChangeEntry entry;
-}
-
-/// One row of a projected turn, in the order it belongs.
-sealed class _TurnSlot {
-  const _TurnSlot();
-}
-
-/// A transcript entry of the turn itself.
-final class _MessageSlot extends _TurnSlot {
-  const _MessageSlot(this.entry);
-
-  final TranscriptEntry entry;
-}
-
-/// The compaction record at [index], anchored to its summary checkpoint.
-final class _CompactionSlot extends _TurnSlot {
-  const _CompactionSlot(this.index, [this.retainedEntries = 0]);
-  final int retainedEntries;
-
-  final int index;
-}
-
-/// A job left running by the answer immediately above it.
-final class _JobSlot extends _TurnSlot {
-  const _JobSlot(this.job);
-
-  final JobRunningInBackground job;
-}
-
-/// A display entry delivered mid-turn.
-final class _EntrySlot extends _TurnSlot {
-  const _EntrySlot(this.entry);
-
-  final ConversationEntry entry;
-}
-
-/// One completed compaction pass this turn: its rolling summary and the
-/// pre-fold token cost, captured from `AgentCompactionStarted`/`Completed`.
-@immutable
-class _CompactionRecord {
-  const _CompactionRecord({
-    required this.id,
-    required this.summary,
-    required this.tokensBefore,
-  });
-
-  final String id;
-  final String summary;
-  final int tokensBefore;
-}

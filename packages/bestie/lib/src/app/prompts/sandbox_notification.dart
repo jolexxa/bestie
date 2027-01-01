@@ -1,23 +1,17 @@
 import 'package:agent_repository/agent_repository.dart';
-import 'package:rxdart/rxdart.dart';
 import 'package:sandbox_repository/sandbox_repository.dart';
 
-/// A new binding starts with the current readiness. Losing the source
-/// replaces its last observation without exposing host diagnostics.
-Stream<ModelContextUpdate> sandboxContext(
-  ValueStream<SandboxReadiness> readiness,
-) {
-  var version = 0;
-  return readiness
-      .materialize()
-      .map(
-        (event) => switch (event) {
-          DataNotification(:final value) => sandboxNotification(value),
-          _ => 'Sandbox status is unavailable.',
-        },
-      )
-      .distinct()
-      .map((text) => ModelContextUpdate('sandbox', ++version, text));
+/// Sample the current readiness directly, even when the event stream lags.
+final class SandboxContext implements LiveContext {
+  const SandboxContext(this._status);
+
+  final SandboxStatus _status;
+
+  @override
+  String get text => switch (_status.current) {
+    final status? => sandboxNotification(status),
+    null => 'Sandbox status is unavailable.',
+  };
 }
 
 /// Only describe the effect on tools. Host diagnostics can contain private

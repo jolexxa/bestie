@@ -45,13 +45,15 @@ final class CreditsChanged extends StatusBarInput {
   final CreditsResult credits;
 }
 
-/// The primary conversation moved; a turn may have just finished, and the
-/// viewed conversation's context fill may have changed.
 @model
 final class ConversationChanged extends StatusBarInput {
-  const ConversationChanged(this.conversation, {required this.stats});
+  const ConversationChanged(this.conversation);
+  final ConversationPhase conversation;
+}
 
-  final ConversationState conversation;
+@model
+final class ContextStatsChanged extends StatusBarInput {
+  const ContextStatsChanged(this.stats);
   final ChatContextStats? stats;
 }
 

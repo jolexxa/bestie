@@ -42,9 +42,10 @@ final class ToolSettlements {
   /// terminal response, a handoff becomes [ToolCallInBackground] and hands
   /// the entry to the reporter, and a request settled from the other side
   /// stops the job.
-  Future<void> settle(
+  Future<bool> settle(
     ToolCallRequest request,
     JobEntry entry,
+    ToolRegistration registration,
   ) async {
     switch (await _first(entry.job, until: request.response)) {
       case _Outcome(:final outcome):
@@ -75,13 +76,15 @@ final class ToolSettlements {
             : null;
         if (request.settle(response, readableBytes: bytes) &&
             response is ToolCallInBackground) {
-          _reporter.watch(entry);
+          _reporter.watch(entry, registration: registration);
+          return true;
         } else {
           entry.job.stop();
         }
       case _RequestLost():
         entry.job.stop();
     }
+    return false;
   }
 
   Future<ToolCallResponse> _withSnapshot(

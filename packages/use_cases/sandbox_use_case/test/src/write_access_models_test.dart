@@ -8,7 +8,12 @@ const _ask = FilesystemApproval(
   path: '/home/cow/.pub-cache',
   shownPath: '~/.pub-cache',
   reason: 'dart pub get keeps packages there',
-  agentId: 'primary',
+  identity: ToolCallIdentity(
+    conversationId: 'session',
+    agentId: 'primary',
+    responseId: 'response',
+    callId: 'a',
+  ),
 );
 
 void main() {
@@ -19,7 +24,12 @@ void main() {
         path: '/home/cow/.pub-cache',
         shownPath: '~/.pub-cache',
         reason: 'dart pub get keeps packages there',
-        agentId: 'primary',
+        identity: ToolCallIdentity(
+          conversationId: 'session',
+          agentId: 'primary',
+          responseId: 'response',
+          callId: 'a',
+        ),
       );
 
       expect(same, _ask);
@@ -33,7 +43,12 @@ void main() {
           path: '/home/cow/.pub-cache',
           shownPath: '~/.pub-cache',
           reason: 'dart pub get keeps packages there',
-          agentId: 'subagent',
+          identity: ToolCallIdentity(
+            conversationId: 'session',
+            agentId: 'subagent',
+            responseId: 'response',
+            callId: 'a',
+          ),
         ),
         isNot(_ask),
       );
@@ -43,7 +58,12 @@ void main() {
           path: '/home/cow/.pub-cache',
           shownPath: '~/.pub-cache',
           reason: 'another reason',
-          agentId: 'primary',
+          identity: ToolCallIdentity(
+            conversationId: 'session',
+            agentId: 'primary',
+            responseId: 'response',
+            callId: 'a',
+          ),
         ),
         isNot(_ask),
       );
@@ -66,7 +86,9 @@ void main() {
 
   group('FilesystemAccessJob', () {
     test('never goes to the background', () async {
-      final job = FilesystemAccessJob(onStop: () {});
+      final approvals = ApprovalRepository();
+      addTearDown(approvals.dispose);
+      final job = FilesystemAccessJob(approvals, approvals.nextId());
       const stillWaiting = 'still waiting';
 
       expect(

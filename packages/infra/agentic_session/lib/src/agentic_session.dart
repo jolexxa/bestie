@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:agentic_session/src/history/agent_journal.dart';
 import 'package:agentic_session/src/history/session_revision.dart';
 import 'package:agentic_session/src/storage/conversation_store.dart';
@@ -6,7 +8,12 @@ import 'package:clock/clock.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:rxdart/rxdart.dart';
 import 'package:tool_protocol/tool_protocol.dart'
-    show ToolOutput, ToolOutputAccess;
+    show
+        JobRunningInBackground,
+        ToolOutput,
+        ToolOutputAccess,
+        ToolOutputKind,
+        ToolRegistration;
 import 'package:uuid/uuid.dart';
 
 part 'rewind.dart';
@@ -28,10 +35,30 @@ final class AgenticSession {
   final String openId;
   late final _outputs = _Outputs(this);
   ToolOutputAccess get outputs => _outputs;
+
+  void observe(ToolCallIdentity reader, Iterable<String> witnesses) =>
+      _outputs.observe(reader, witnesses);
+  ToolRegistration? claim(ToolCallIdentity identity) =>
+      _outputs.claim(identity);
+  bool background(JobRunningInBackground job) => _outputs.background(job);
+  bool jobEnded(ToolCallIdentity identity) => _outputs.jobEnded(identity);
+  List<JobRunningInBackground> runningJobs(String agentId) =>
+      _outputs.jobs(agentId);
+  Future<bool> settledJob(ToolCallIdentity identity, String toolName) =>
+      _outputs.settledJob(identity, toolName);
+
+  Set<ToolCallIdentity> displacedCalls(Set<String> revoked) => {
+    for (final job in _outputs._registrations.values)
+      if (revoked.contains(job.id)) job.identity,
+  };
+
   final _transcripts = <String, TranscriptId>{};
   final _live = <String, LiveReservation>{};
   final _revoked = <String>{};
   RewindPlan? _changing;
+  Completer<void>? _checkout;
+  final _rewinds = StreamController<Rewound>.broadcast(sync: true);
+  Stream<Rewound> get rewinds => _rewinds.stream;
   bool _closed = false;
 
   String get id => _writer.session.id;
@@ -55,10 +82,24 @@ final class AgenticSession {
 
   ValueStream<bool> get needsSave => _writer.blocked;
 
-  Future<CommitResult> receipt(
-    String agentId,
-    Future<CommitResult> write,
-  ) async => _writer.waitForReceipt(agentId, await write);
+  Future<void> get resumed => _checkout?.future ?? _writer.resumed;
+
+  Future<CommitResult> _append({
+    required List<HistoryOperation> operations,
+    List<ConversationEntry> entries = const [],
+    String? resolvingDraft,
+  }) async {
+    while (!canDispatch && !_closed) {
+      await resumed;
+    }
+    if (_closed) return const WriteConflict();
+    return _writer.append(
+      id: _newId(),
+      operations: operations,
+      entries: entries,
+      resolvingDraft: resolvingDraft,
+    );
+  }
 
   Future<bool> retryPending() async {
     if (_writer.paused) await reconcile();
@@ -79,9 +120,39 @@ final class AgenticSession {
         )
       : Future.value(const WriteConflict());
 
+  /// A live result always belongs to its selected handoff, even after a pause.
+  Future<CommitResult> saveReport(DeliveredJobReport report) {
+    final identity = report.identity;
+    final evidence = _writer.result(identity.callId);
+    if (identity.conversationId != id ||
+        evidence == null ||
+        !evidence.handoff ||
+        evidence.response.toolName != report.toolName ||
+        evidence.agentId != identity.agentId ||
+        _writer.step(evidence.stepId).responseId != identity.responseId) {
+      return Future.value(const WriteConflict());
+    }
+    if (_writer.report(identity.callId)?.report == report) {
+      return Future.value(const Committed());
+    }
+    return _append(
+      operations: [
+        ReportDelivery(
+          id: _newId(),
+          agentId: evidence.agentId,
+          producerId: evidence.id,
+          recipientId: evidence.agentId,
+          report: report,
+        ),
+      ],
+    );
+  }
+
   Future<CommitResult> deliver(
     String recipient, {
     AgentMessage? message,
+    WorkerAssignment? opens,
+    String? targetAssignmentId,
     DeliveredJobReport? report,
     String? producerId,
   }) {
@@ -102,6 +173,7 @@ final class AgenticSession {
           id: origin,
           agentId: primaryId,
           previousId: _revision.positions[primaryId]?.id,
+          outcome: HistoryOutcome.completed,
         ),
       );
     }
@@ -113,6 +185,13 @@ final class AgenticSession {
               producerId: origin,
               recipientId: recipient,
               message: message,
+              opens: opens,
+              targetAssignmentId: targetAssignmentId,
+              dependencies: {
+                if (opens != null) ?_revision.positions[recipient]?.id,
+                if (targetAssignmentId != null && opens == null)
+                  ?_revision.assignments[targetAssignmentId]?.id,
+              },
             )
           : ReportDelivery(
               id: _newId(),
@@ -136,6 +215,8 @@ final class AgenticSession {
     _live[work.id] = work;
     return true;
   }
+
+  bool selectedOperation(String id) => _writer.contains(id);
 
   bool authorized(String reservationId) =>
       canDispatch &&
@@ -169,6 +250,7 @@ final class AgenticSession {
     _closed = true;
     await _writer.settled;
     if (hasOutstandingWrites || _live.isNotEmpty) return false;
+    await _rewinds.close();
     await _outputs.dispose();
     await _writer.dispose();
     return true;

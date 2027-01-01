@@ -7,7 +7,63 @@ final class _Outputs implements ToolOutputAccess {
   final AgenticSession _owner;
   final _active = <String, ToolOutput>{};
   final _reads = <ToolCallIdentity, Set<String>>{};
+  final _running = <ToolCallIdentity, JobRunningInBackground>{};
   final _updated = BehaviorSubject<int>.seeded(0);
+
+  final _registrations = <ToolCallIdentity, _Registration>{};
+
+  ToolRegistration? claim(ToolCallIdentity identity) {
+    final entry = _registrations[identity];
+    if (entry == null || entry.claimed) return null;
+    entry.claimed = true;
+    return entry;
+  }
+
+  List<JobRunningInBackground> jobs(String agentId) => List.unmodifiable([
+    for (final job in _running.values)
+      if (job.agentId == agentId &&
+          _registrations[job.identity]?.retained == true)
+        job,
+  ]);
+
+  bool background(JobRunningInBackground job) {
+    final identity = job.identity;
+    final entry = _registrations[identity];
+    if (entry == null ||
+        !entry.claimed ||
+        !entry.retained ||
+        job.toolName != _active[identity.callId]?.toolName ||
+        _running.containsKey(identity)) {
+      return false;
+    }
+    _running[identity] = job;
+    _updated.add(_updated.value + 1);
+    return true;
+  }
+
+  bool jobEnded(ToolCallIdentity identity) {
+    if (_running.remove(identity) == null) return false;
+    final registration = _registrations[identity]!;
+    _owner.release(registration.id);
+    _updated.add(_updated.value + 1);
+    return true;
+  }
+
+  Future<bool> settledJob(ToolCallIdentity identity, String toolName) async {
+    final entry = _registrations[identity];
+    if (entry == null || !entry.claimed) return false;
+    await entry.receipt.future;
+    await entry.resumed;
+    final evidence = _owner._writer.result(identity.callId);
+    return entry.retained &&
+        evidence != null &&
+        evidence.handoff &&
+        evidence.response.toolName == toolName &&
+        evidence.agentId == identity.agentId &&
+        _owner._writer.step(evidence.stepId).responseId ==
+            identity.responseId &&
+        _owner._writer.report(identity.callId) == null;
+  }
 
   bool started(Turn turn, ToolCall call) {
     if (!turn.current ||
@@ -19,13 +75,22 @@ final class _Outputs implements ToolOutputAccess {
             .any((block) => block.toolCall == call)) {
       return false;
     }
+    final identity = ToolCallIdentity(
+      conversationId: _owner.id,
+      agentId: turn.agentId,
+      responseId: turn.responseId,
+      callId: call.id,
+    );
+    final id = _owner._newId();
+    final work = LiveReservation(
+      id: id,
+      dependencies: {turn.stepId},
+      foregroundStepId: turn.stepId,
+    );
+    if (!_owner.register(work)) return false;
+    _registrations[identity] = _Registration(this, id, identity);
     _active[call.id] = ToolOutput(
-      identity: ToolCallIdentity(
-        conversationId: _owner.id,
-        agentId: turn.agentId,
-        responseId: turn.responseId,
-        callId: call.id,
-      ),
+      identity: identity,
       toolName: call.name,
       evidenceId: turn.stepId,
       readableBytes: null,
@@ -34,11 +99,47 @@ final class _Outputs implements ToolOutputAccess {
     return true;
   }
 
+  void observe(ToolCallIdentity reader, Iterable<String> witnesses) {
+    final active = _active[reader.callId];
+    final entry = _registrations[reader];
+    if (active?.identity != reader || entry == null || !entry.current) return;
+    final observed = (_reads[reader] ??= {})..addAll(witnesses);
+    _owner._live[entry.id] = LiveReservation(
+      id: entry.id,
+      foregroundStepId: active!.evidenceId,
+      dependencies: {active.evidenceId, ...observed},
+    );
+  }
+
   Set<String> observed(String callId) =>
       _reads.remove(_active[callId]?.identity) ?? {};
 
+  void revoke(Set<String> revoked) {
+    for (final entry in _registrations.values.toList()) {
+      if (!revoked.contains(entry.id)) continue;
+      _active.remove(entry.identity.callId);
+      _reads.remove(entry.identity);
+      if (!entry.receipt.isCompleted) entry.receipt.complete();
+      if (!entry.claimed) entry.release();
+    }
+  }
+
   void ended(String callId) {
-    _active.remove(callId);
+    final identity = _active.remove(callId)?.identity;
+    final entry = _registrations[identity];
+    if (entry != null) {
+      final evidence = _owner._writer.result(callId);
+      if (evidence != null &&
+          evidence.handoff &&
+          _running.containsKey(identity)) {
+        _owner._live[entry.id] = LiveReservation(
+          id: entry.id,
+          dependencies: {evidence.id},
+        );
+      }
+      entry.receipt.complete();
+      if (!entry.claimed) entry.release();
+    }
     _updated.add(_updated.value + 1);
   }
 
@@ -55,20 +156,38 @@ final class _Outputs implements ToolOutputAccess {
   ToolOutput? _settled(CallEvidence evidence) {
     final step = _owner._writer.step(evidence.stepId);
     final response = step.responseId;
-    final report = _owner._writer.report(evidence.callId);
+    if (response == null) return null;
+    final identity = ToolCallIdentity(
+      conversationId: _owner.id,
+      agentId: step.agentId,
+      responseId: response,
+      callId: evidence.callId,
+    );
+    final latest = _owner._writer.report(evidence.callId);
+    final report = latest?.report.identity == identity ? latest : null;
     final bytes = report?.report.readableBytes ?? evidence.readableBytes;
-    if (bytes == null || response == null || bytes < 0) return null;
+    final live =
+        evidence.handoff &&
+        _running.containsKey(identity) &&
+        _registrations[identity]?.retained == true;
+    if (!live && (bytes == null || bytes < 0)) return null;
     return ToolOutput(
-      identity: ToolCallIdentity(
-        conversationId: _owner.id,
-        agentId: step.agentId,
-        responseId: response,
-        callId: evidence.callId,
-      ),
+      identity: identity,
       toolName: evidence.response.toolName,
       evidenceId: report?.id ?? evidence.id,
-      readableBytes: bytes,
+      readableBytes: live ? null : bytes,
     );
+  }
+
+  ToolOutput? _selected(String agentId, String callId, ToolOutputKind? kind) {
+    final evidence = _owner._writer.result(callId);
+    final output = evidence == null ? _active[callId] : _settled(evidence);
+    if (output == null || output.identity.agentId != agentId) return null;
+    if (kind != null && output.kind != kind) return null;
+    if (evidence == null && _registrations[output.identity]?.retained != true) {
+      return null;
+    }
+    return _owner._writer.contains(output.evidenceId) ? output : null;
   }
 
   @override
@@ -76,27 +195,20 @@ final class _Outputs implements ToolOutputAccess {
     String agentId,
     String callId, {
     ToolCallIdentity? reader,
+    ToolOutputKind? kind,
   }) {
     if (_owner._closed) return null;
-    final evidence = _owner._writer.result(callId);
-    final output = evidence == null ? _active[callId] : _settled(evidence);
-    final permitted =
-        output != null &&
-        output.identity.agentId == agentId &&
-        _owner._writer.contains(output.evidenceId);
-    if (reader != null) {
-      final active = _active[reader.callId];
-      if (reader.agentId != agentId ||
-          active?.identity != reader ||
-          !_owner._writer.contains(active!.evidenceId)) {
-        return null;
-      }
-      final witness = permitted
-          ? output.evidenceId
-          : _owner._revision.positions[agentId]?.id;
-      if (witness != null) (_reads[reader] ??= {}).add(witness);
+    final selected = _selected(agentId, callId, kind);
+    if (reader == null) return selected;
+    if (reader.agentId != agentId ||
+        _active[reader.callId]?.identity != reader) {
+      return null;
     }
-    return permitted ? output : null;
+    if (_registrations[reader]?.current != true) return null;
+    final witness =
+        selected?.evidenceId ?? _owner._revision.positions[agentId]?.id;
+    if (witness != null) observe(reader, [witness]);
+    return selected;
   }
 
   @override
@@ -107,4 +219,33 @@ final class _Outputs implements ToolOutputAccess {
   ).distinct();
 
   Future<void> dispose() => _updated.close();
+}
+
+final class _Registration implements ToolRegistration {
+  _Registration(this._outputs, this.id, this.identity);
+
+  final _Outputs _outputs;
+  final String id;
+  final ToolCallIdentity identity;
+  final receipt = Completer<void>();
+  bool claimed = false;
+
+  bool get retained =>
+      !_outputs._owner._revoked.contains(id) &&
+      identical(_outputs._registrations[identity], this);
+
+  @override
+  Future<void> get resumed => _outputs._owner.resumed;
+
+  @override
+  bool get current => _outputs._owner.authorized(id);
+
+  @override
+  void release() {
+    if (!identical(_outputs._registrations[identity], this)) return;
+    _outputs._registrations.remove(identity);
+    _outputs._running.remove(identity);
+    _outputs._owner.release(id);
+    _outputs._updated.add(_outputs._updated.value + 1);
+  }
 }

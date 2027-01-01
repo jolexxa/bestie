@@ -21,6 +21,8 @@ import 'package:test/test.dart';
 import 'package:tool_protocol/tool_protocol.dart';
 import 'package:tools_use_case/tools_use_case.dart';
 
+import '../../../../helpers/agent_snapshot.dart';
+
 class _MockAgentsUseCase extends Mock implements AgentsUseCase {
   _MockAgentsUseCase() {
     when(() => capabilitiesOf(any())).thenReturn(SessionCapabilities.observer);
@@ -79,9 +81,12 @@ const _roster = [
 
 JobRunningInBackground _job(String callId, String toolName) =>
     JobRunningInBackground(
-      conversationId: 'conversation',
-      agentId: 'agent',
-      callId: callId,
+      identity: ToolCallIdentity(
+        conversationId: 'conversation',
+        agentId: 'agent',
+        responseId: 'r',
+        callId: callId,
+      ),
       toolName: toolName,
     );
 
@@ -123,23 +128,12 @@ void main() {
     when(
       () => sandbox.pendingApproval,
     ).thenAnswer((_) => _seeded<ApprovalRequest?>(null));
-    const idle = ConversationIdle(
-      timeline: ConversationTimeline.empty,
-      conversationPhase: ConversationPhase.idle,
-    );
-    when(() => useCase.conversationState).thenReturn(idle);
-    when(() => useCase.conversationStateOf(any())).thenReturn(idle);
-    when(() => useCase.viewedSessionId).thenReturn(primaryAgentSessionId);
-    when(
-      () => useCase.viewedSessionStream,
-    ).thenAnswer((_) => _seeded(primaryAgentSessionId));
-    when(
-      () => useCase.conversationStreamOf(any()),
-    ).thenAnswer((_) => const Stream.empty());
     when(() => useCase.viewSession(any())).thenReturn(null);
     when(
       () => useCase.endSubagent(any()),
     ).thenReturn(const AgentStopping());
+    final snapshots = _seeded<AgentSnapshot>(observed());
+    when(() => useCase.viewedSnapshot).thenAnswer((_) => snapshots);
     when(() => provider.status).thenReturn(const ProviderStatusUnconfigured());
     when(() => provider.statusStream).thenAnswer((_) => const Stream.empty());
     when(
@@ -154,12 +148,6 @@ void main() {
     when(() => useCase.rewindRequests).thenAnswer((_) => const Stream.empty());
     when(() => useCase.reasoningMode).thenAnswer((_) => _seeded('auto'));
     when(() => useCase.debugView).thenAnswer((_) => _seeded(false));
-    when(
-      () => useCase.followUpsStateOf(any()),
-    ).thenReturn(FollowUpQueueState.empty);
-    when(
-      () => useCase.followUpsOf(any()),
-    ).thenAnswer((_) => const Stream.empty());
     when(() => tools.backgroundJobs).thenAnswer((_) => _seeded(_jobs));
     logic = ChatLogic(
       useCase: useCase,

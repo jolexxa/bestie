@@ -1,5 +1,4 @@
 import 'package:agent_repository/src/agent/agent_repository.dart';
-import 'package:agent_repository/src/agent/send_result.dart';
 import 'package:agent_repository/src/agent/session_role.dart';
 import 'package:agent_repository/src/agent/watch_event.dart';
 import 'package:agentic_session/agentic_session.dart';
@@ -81,18 +80,44 @@ final class _Target {
       events.contains(WatchEvent.job) ? 'Job $reference' : 'Tool $reference';
 }
 
-/// An approval is current only for the lifetime of its UI request.
-final class _PendingApproval {
-  _PendingApproval(this.target, this.requestId);
+/// Read-only proof that one qualified request still owns the prompt.
+@model
+abstract interface class LiveApproval {
+  String get id;
+  ToolCallIdentity get identity;
+  bool get current;
+}
 
-  final _Target target;
-  final String requestId;
-  final deliveries = <String, AgentSession>{};
+final class _ApprovalAlert implements LiveContext {
+  _ApprovalAlert(this.request, this.recipient, this.notice);
+
+  final LiveApproval request;
+  final AgentSession recipient;
+  final WatchFollowUp notice;
+
+  @override
+  String? get text => request.current ? notice.message.body.text : null;
 
   void withdraw() {
-    for (final entry in deliveries.entries) {
-      entry.value.followUps.discard([entry.key]);
-    }
+    recipient
+      ..unbindContext(this)
+      ..followUps.discard([notice.source]);
+  }
+}
+
+final class _PendingApproval {
+  _PendingApproval(this.target, this.request);
+
+  final _Target target;
+  final LiveApproval request;
+  final deliveries = <_ApprovalAlert>[];
+
+  void withdraw([AgentSessionId? watcher]) {
+    deliveries.removeWhere((alert) {
+      if (watcher != null && alert.recipient.id != watcher) return false;
+      alert.withdraw();
+      return true;
+    });
   }
 }
 
@@ -119,7 +144,7 @@ final class WatchRegistry implements TurnObserver {
   final _watches = <String, _Watch>{};
   final _recent = <String>[];
   _PendingApproval? _approval;
-  AgentSession? _awaitingTurn;
+  AgentSession? voice;
 
   String _issue() => '$generation.${++_issued}';
 
@@ -161,16 +186,9 @@ final class WatchRegistry implements TurnObserver {
   void workerEnded(AgentSessionId id, RunOutcome outcome) {
     final target = _agents.remove(id);
     if (target == null) return;
-    if (_approval?.target == target) approvalChanged(null, null);
+    if (_approval?.target == target) approvalChanged(null);
     // The primary receives the worker's ordinary settlement message.
     _finish(target, outcome.status, deliveredTo: primaryAgentSessionId);
-  }
-
-  /// A call can have several messages in the same pending batch. They
-  /// will all be received in the same turn and need one notification.
-  Sent followReply(AgentSession voice) {
-    _awaitingTurn = voice;
-    return const Sent(notice: ReplyNotice.turnEnded);
   }
 
   @override
@@ -187,12 +205,11 @@ final class WatchRegistry implements TurnObserver {
   @override
   void received(AgentSessionId id, Iterable<AgentSessionId> senders) {
     if (id != primaryAgentSessionId) return;
-    final voice = _awaitingTurn;
-    if (voice == null || !senders.contains(voice.id)) return;
-    _awaitingTurn = null;
+    final participant = voice;
+    if (participant == null || !senders.contains(participant.id)) return;
     final turn = _turns[id];
     if (turn == null) return;
-    register(voice, SessionRole.voice, turn.ref, WatchEvent.turn);
+    register(participant, SessionRole.voice, turn.ref, WatchEvent.turn);
   }
 
   @override
@@ -218,7 +235,11 @@ final class WatchRegistry implements TurnObserver {
   }
 
   @override
-  void ended(AgentSessionId id, TurnEnded outcome) {
+  void ended(
+    AgentSessionId id,
+    TurnEnded outcome, {
+    required String? originId,
+  }) {
     final turn = _turns.remove(id);
     if (turn == null) return;
     final result = switch (outcome) {
@@ -229,7 +250,7 @@ final class WatchRegistry implements TurnObserver {
     for (final target in [...?_calls[id]?.values]) {
       if (!target.events.contains(WatchEvent.job)) _finish(target, result);
     }
-    _finish(turn, result);
+    _finish(turn, result, originId: originId);
   }
 
   void background(JobRunningInBackground job) {
@@ -259,13 +280,16 @@ final class WatchRegistry implements TurnObserver {
     }, deliveredTo: report.agentId);
   }
 
-  void approvalChanged(AgentSessionId? agent, String? request) {
-    final target = _agents[agent];
+  _Target? get _awaitingApproval =>
+      _approval?.request.current == true ? _approval?.target : null;
+
+  void approvalChanged(LiveApproval? request) {
+    final target = _agents[request?.identity.agentId];
     final current = _approval;
-    if (current?.target == target && current?.requestId == request) return;
+    if (current?.target == target && current?.request.id == request?.id) return;
     current?.withdraw();
     _approval = null;
-    if (target == null || request == null) return;
+    if (target == null || request == null || !request.current) return;
     _approval = _PendingApproval(target, request);
     _notify(
       target,
@@ -280,7 +304,7 @@ final class WatchRegistry implements TurnObserver {
       ConversationIdle() => 'idle',
     };
     final target = _agents[id];
-    final pending = target != null && _approval?.target == target;
+    final pending = target != null && _awaitingApproval == target;
     return [
       'Activity: $phase',
       if (pending) 'Approval: pending in Bestie' else 'Approval: none',
@@ -321,7 +345,7 @@ final class WatchRegistry implements TurnObserver {
     }
     if (event == WatchEvent.approval) {
       if (target.outcome != null) return const WatchStale();
-      if (_approval?.target == target) {
+      if (_awaitingApproval == target) {
         return WatchSatisfied(
           '${target.label} has a pending approval in the user interface.',
         );
@@ -357,12 +381,17 @@ final class WatchRegistry implements TurnObserver {
   }
 
   void cancelAll(AgentSessionId id) {
-    if (_awaitingTurn?.id == id) _awaitingTurn = null;
+    if (voice?.id == id) voice = null;
     _watches.removeWhere((_, watch) => watch.watcher.id == id);
-    _approval?.deliveries.removeWhere((_, watcher) => watcher.id == id);
+    _approval?.withdraw(id);
   }
 
-  void _finish(_Target target, String outcome, {AgentSessionId? deliveredTo}) {
+  void _finish(
+    _Target target,
+    String outcome, {
+    AgentSessionId? deliveredTo,
+    String? originId,
+  }) {
     target.outcome = outcome;
     if (target.callId case final id?) {
       final calls = _calls[target.owner]!..remove(id);
@@ -370,7 +399,7 @@ final class WatchRegistry implements TurnObserver {
     }
     _recent.add(target.ref);
     if (_recent.length > 256) _targets.remove(_recent.removeAt(0));
-    _notify(target, outcome, deliveredTo: deliveredTo);
+    _notify(target, outcome, deliveredTo: deliveredTo, originId: originId);
   }
 
   void _notify(
@@ -378,6 +407,7 @@ final class WatchRegistry implements TurnObserver {
     String outcome, {
     WatchEvent? event,
     AgentSessionId? deliveredTo,
+    String? originId,
   }) {
     final deliveries = <AgentSession, List<String>>{};
     final kinds = <WatchEvent>{};
@@ -394,6 +424,8 @@ final class WatchRegistry implements TurnObserver {
     for (final entry in deliveries.entries) {
       final notice = WatchFollowUp(
         ids: entry.value,
+        transient: event == WatchEvent.approval,
+        originId: originId,
         target: target.ref,
         agent: target.owner,
         events: kinds.map((e) => e.key).toList(),
@@ -401,26 +433,13 @@ final class WatchRegistry implements TurnObserver {
         summary: target.summary(outcome),
       );
       if (event == WatchEvent.approval) {
-        _approval?.deliveries[notice.source] = entry.key;
+        final approval = _approval!;
+        final alert = _ApprovalAlert(approval.request, entry.key, notice);
+        approval.deliveries.add(alert);
+        entry.key.bindContext(alert);
       }
       entry.key.deliver(notice);
     }
-  }
-
-  /// Jobs owned by a removed call or by a worker it spawned.
-  Map<AgentSessionId, Set<String>> jobsInCut(Set<String> removed) {
-    final jobs = <AgentSessionId, Set<String>>{};
-    for (final owner in _calls.entries) {
-      for (final call in owner.value.entries) {
-        if (!call.value.events.contains(WatchEvent.job)) continue;
-        if (owner.key == primaryAgentSessionId
-            ? removed.contains(call.key)
-            : removed.contains(owner.key)) {
-          jobs.putIfAbsent(owner.key, () => {}).add(call.key);
-        }
-      }
-    }
-    return jobs;
   }
 
   /// Invalidate old references, then publish fresh ones for surviving work.
@@ -430,6 +449,9 @@ final class WatchRegistry implements TurnObserver {
       _agents.remove(id);
       _turns.remove(id);
       _calls.remove(id);
+    }
+    if (removed.contains(_approval?.request.identity.callId)) {
+      approvalChanged(null);
     }
     _calls[primaryAgentSessionId]?.removeWhere((id, _) => removed.contains(id));
     _refreshTargets();
@@ -449,12 +471,11 @@ final class WatchRegistry implements TurnObserver {
 
   void _refreshTargets() {
     final pending = _approval;
-    _awaitingTurn = null;
     generation = const Uuid().v7();
     _targets.clear();
     _recent.clear();
     _watches.clear();
-    approvalChanged(null, null);
+    approvalChanged(null);
     for (final target in [
       ..._agents.values,
       ..._turns.values,
@@ -464,7 +485,7 @@ final class WatchRegistry implements TurnObserver {
       _targets[target.ref] = target;
     }
     if (pending != null && _agents.containsValue(pending.target)) {
-      approvalChanged(pending.target.owner, pending.requestId);
+      approvalChanged(pending.request);
     }
   }
 }

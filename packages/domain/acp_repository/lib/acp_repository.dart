@@ -32,7 +32,7 @@ class AcpRepository {
       final params = acp.RequestPermissionRequest(
         sessionId: _sessionId,
         toolCall: acp.ToolCallUpdate(
-          toolCallId: ask.callId ?? ask.id,
+          toolCallId: ask.callId,
           title: approvalText(title),
           status: acp.ToolCallStatus.pending,
         ),

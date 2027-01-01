@@ -9,13 +9,15 @@ void main() {
   DeliveredJobReport failing(JobFailed outcome) =>
       DeliveredJobReport.fromJobReport(
         JobReport(
-          conversationId: 'c',
-          agentId: 'a',
-          callId: 'call',
+          identity: const ToolCallIdentity(
+            conversationId: 'c',
+            agentId: 'a',
+            responseId: 'r',
+            callId: 'call',
+          ),
           toolName: 'shell',
           arguments: const {},
           outcome: outcome,
-          outstanding: 2,
         ),
       );
 
@@ -27,12 +29,12 @@ void main() {
     );
 
     expect(report.body, 'exit 1\n\nbash_read(id: "call")');
-    expect(
-      composeJobReportText([report]),
-      contains(
-        '<pending>2 jobs still pending, will notify on completion.</pending>',
-      ),
-    );
+    expect(composeJobReportText([report]), isNot(contains('<pending>')));
+  });
+
+  test('keeps an unconfirmed release distinct from a failed command', () {
+    final report = failing(const JobReleaseUnknown('lost'));
+    expect(report.status, DeliveredJobStatus.unknown);
   });
 
   test('renders a failure that left nothing behind as its message alone', () {
@@ -61,11 +63,15 @@ void main() {
   test('older reports retain their success and failure meanings', () {
     for (final succeeded in [true, false]) {
       final report = DeliveredJobReportMapper.fromMap({
-        'callId': 'call',
+        'identity': {
+          'callId': 'call',
+          'agentId': 'agent',
+          'responseId': 'r',
+          'conversationId': 'conversation',
+        },
         'toolName': 'shell',
         'succeeded': succeeded,
         'body': 'cancelled',
-        'outstanding': 0,
       });
       expect(report.succeeded, succeeded);
       expect(report.cancelled, isFalse);
@@ -78,12 +84,16 @@ void main() {
 
   test('unknown settlement survives storage without claiming failure', () {
     const pending = DeliveredJobReport(
-      callId: 'call',
+      identity: ToolCallIdentity(
+        conversationId: 'conversation',
+        agentId: 'agent',
+        responseId: 'r',
+        callId: 'call',
+      ),
       toolName: 'shell',
       succeeded: false,
       unknown: true,
       body: 'No recorded outcome',
-      outstanding: 0,
     );
     final restored = DeliveredJobReportMapper.fromJson(pending.toJson());
     expect(restored.status, DeliveredJobStatus.unknown);
@@ -115,16 +125,18 @@ void main() {
     );
 
     JobReport report(JobOutcome outcome) => JobReport(
-      conversationId: 'c',
-      agentId: 'a',
-      callId: 'call',
+      identity: const ToolCallIdentity(
+        conversationId: 'c',
+        agentId: 'a',
+        responseId: 'r',
+        callId: 'call',
+      ),
       toolName: 'subagent',
       arguments: const {
         'title': 'Web Search',
         'prompt': 'a very long prompt',
       },
       outcome: outcome,
-      outstanding: 0,
     );
 
     test('stamps the finished-job label and only the arguments it uses', () {

@@ -92,7 +92,9 @@ final class WorkerArchived extends WorkerView {
 /// has been returned. A stop cannot cancel the runtime's open request.
 @PartOf(AgentRepository)
 final class WorkerReservation {
-  WorkerReservation(this.id, this.parent, this.name);
+  WorkerReservation(this.id, this.parent, this.name, this.assignmentId);
+
+  final String assignmentId;
 
   final AgentSessionId id;
   final AgentSessionId parent;
@@ -125,6 +127,8 @@ final class TaskWorker extends Subagent {
     : super(session, name, SessionRole.worker);
 
   final AgentSessionId parent;
+  String get assignmentId => session.assignmentId ?? id;
+
   final _released = Completer<void>();
   _WorkerPhase _phase = _WorkerPhase.starting;
 
@@ -134,6 +138,7 @@ final class TaskWorker extends Subagent {
     name: name,
     headline: headline,
     status: status,
+    assignmentId: assignmentId,
   );
 
   WorkerStatus get status => switch (_phase) {
@@ -194,7 +199,7 @@ final class TaskWorker extends Subagent {
         }
         _phase = _WorkerPhase.completed;
         return RunFinished(
-          tokens: SubagentReadView.answer(session.transcript.entries).tokens,
+          tokens: SubagentReadView.answer(session.answerEntries).tokens,
         );
       case _WorkerPhase.stopping:
       case _WorkerPhase.abandoning:
@@ -273,15 +278,29 @@ final class SubagentRoster {
       ) ||
       _tasks.any((worker) => worker.parent == parent && worker.acceptsMessages);
 
+  bool canWake(String id) {
+    if (_starting.containsKey(id)) return false;
+    return switch (_subagents[id]) {
+      null => true,
+      final TaskWorker task => task._released.isCompleted && !task.leaving,
+      _ => false,
+    };
+  }
+
+  Future<void> retirePrevious(String id) async {
+    if (_subagents[id] case final TaskWorker worker) await _retire(worker);
+  }
+
   bool reserves(AgentName name) =>
       _starting.values.any((start) => start.name == name);
 
   WorkerReservation reserve(
     AgentSessionId id,
     AgentSessionId parent,
-    AgentName name,
-  ) {
-    final start = WorkerReservation(id, parent, name);
+    AgentName name, {
+    required String assignmentId,
+  }) {
+    final start = WorkerReservation(id, parent, name, assignmentId);
     _starting[id] = start;
     _work.add(null);
     return start;
@@ -355,8 +374,15 @@ final class SubagentRoster {
 
   /// Cancels a running subagent's turn, and drops what it has waiting, so its
   /// run settles as stopped.
-  AgentStopResult stop(AgentSessionId id) =>
-      _starting[id]?._stop() ?? _stop(_subagents[id]);
+  AgentStopResult stop(String assignmentId) {
+    for (final start in _starting.values) {
+      if (start.assignmentId == assignmentId) return start._stop();
+    }
+    for (final task in _tasks) {
+      if (task.assignmentId == assignmentId) return _stop(task);
+    }
+    return const AgentNotRunning();
+  }
 
   /// Stops every subagent [parent] started that is still running.
   AgentStopResult stopStartedBy(AgentSessionId parent) {

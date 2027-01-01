@@ -9,19 +9,26 @@ JobRunningInBackgroundEntry _running(String callId) =>
       id: 'bg-$callId',
       timestamp: _time,
       job: JobRunningInBackground(
-        conversationId: 'conversation',
-        agentId: 'agent',
-        callId: callId,
+        identity: ToolCallIdentity(
+          conversationId: 'conversation',
+          agentId: 'agent',
+          responseId: 'r',
+          callId: callId,
+        ),
         toolName: 'bash',
       ),
     );
 
 DeliveredJobReport _report(String callId) => DeliveredJobReport(
-  callId: callId,
+  identity: ToolCallIdentity(
+    conversationId: 'conversation',
+    agentId: 'agent',
+    responseId: 'r',
+    callId: callId,
+  ),
   toolName: 'bash',
   succeeded: true,
   body: 'done',
-  outstanding: 0,
 );
 
 JobReportEntry _reporting(List<String> callIds) => JobReportEntry(
@@ -40,8 +47,12 @@ void main() {
         _reporting(['c']),
       ];
 
-      expect(entries.reportsByCall.keys, ['a', 'b', 'c']);
-      expect(entries.reportsByCall['b']?.callId, 'b');
+      expect(entries.reportsByCall.keys.map((identity) => identity.callId), [
+        'a',
+        'b',
+        'c',
+      ]);
+      expect(entries.reportsByCall[_report('b').identity]?.callId, 'b');
     });
 
     test('lists the jobs noted as running that have not reported, in '

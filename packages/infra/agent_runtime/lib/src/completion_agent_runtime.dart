@@ -474,12 +474,18 @@ final class CompletionAgentRuntime implements AgentRuntime, AgentRuntimeHost {
               : context.pending(
                   logic.value.data.transcript.activeWindow.map((e) => e.id),
                 );
+          final required = context?.requirements;
           final result = await planner.plan(
             work.request,
             contextWindow: contextWindow,
             cancellationToken: token,
             optionalEntries: entries,
-            permit: LaunchPermit(() => context?.launch(entries) ?? true),
+            requirements: required,
+            permit: LaunchPermit(
+              () =>
+                  (required?.current ?? true) &&
+                  (context?.launch(entries) ?? true),
+            ),
           );
           return SubmissionPlanned(result);
         }),
@@ -505,11 +511,18 @@ final class CompletionAgentRuntime implements AgentRuntime, AgentRuntimeHost {
     SubmissionContext? context,
   ) {
     final token = turn.beginWork();
+    final required = turn.logic.value.data.step == null
+        ? null
+        : context?.requirements;
     turn.subscription = client
         .complete(
-          work.request,
+          work.request.withRequirements(required),
           cancellationToken: token,
-          permit: LaunchPermit(() => context?.launch(work.entries) ?? true),
+          permit: LaunchPermit(
+            () =>
+                (required?.current ?? true) &&
+                (context?.launch(work.entries) ?? true),
+          ),
         )
         .listen(
           (event) => turn.logic.input(

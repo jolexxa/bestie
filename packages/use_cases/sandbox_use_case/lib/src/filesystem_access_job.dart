@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:intentions/intentions.dart';
+import 'package:sandbox_repository/sandbox_repository.dart';
 import 'package:sandbox_use_case/src/sandbox_use_case.dart';
 import 'package:tool_protocol/tool_protocol.dart';
 
@@ -8,10 +9,10 @@ import 'package:tool_protocol/tool_protocol.dart';
 /// settled by their answer, or canceled when the call is stopped first.
 @PartOf(SandboxUseCase)
 final class FilesystemAccessJob implements Job {
-  /// [onStop] takes the ask back when the call is stopped before an answer.
-  FilesystemAccessJob({required void Function() onStop}) : _onStop = onStop;
+  FilesystemAccessJob(this._approvals, this.id);
 
-  final void Function() _onStop;
+  final ApprovalRepository _approvals;
+  final String id;
   final Completer<JobOutcome> _settled = Completer<JobOutcome>();
   JobOutcome? _outcome;
 
@@ -35,7 +36,6 @@ final class FilesystemAccessJob implements Job {
   @override
   void stop() {
     if (_settled.isCompleted) return;
-    _onStop();
-    complete(const JobCanceled('The access request was withdrawn.'));
+    _approvals.withdraw(id);
   }
 }

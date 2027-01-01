@@ -75,7 +75,10 @@ final class SessionRestored extends ReadSessionResult {
 }
 
 sealed class CommitResult {
-  const CommitResult();
+  const CommitResult({this.recovery});
+
+  /// Completion of this exact write when its caller must retain ownership.
+  final Future<CommitResult>? recovery;
 }
 
 final class Committed extends CommitResult {
@@ -87,13 +90,20 @@ final class WriteConflict extends CommitResult {
 }
 
 final class RolledBack extends CommitResult {
-  const RolledBack(this.reason);
+  const RolledBack(this.reason, {super.recovery});
   final String reason;
 }
 
 final class CommitUnknown extends CommitResult {
-  const CommitUnknown(this.reason);
+  const CommitUnknown(this.reason, {super.recovery});
   final String reason;
+}
+
+extension WriteReceipt on Future<CommitResult> {
+  Future<CommitResult> get receipt async {
+    final result = await this;
+    return result.recovery ?? result;
+  }
 }
 
 /// Creation and reopening are separate operations. Loading a deleted session

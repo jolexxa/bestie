@@ -433,6 +433,7 @@ package "bestie" {
   IndexPublisher --> ModelIndexStore
   InstalledPane --> LocalModelsOperations
   InteractiveTerminalView --> ShellPaneCubit
+  JobReporter --> ToolRecordIndex
   LedgerWriter --> DownloadLedgerStore
   LocalModelsOperations --> AgentRepository
   LocalModelsOperations --> AssetDownloadRepository

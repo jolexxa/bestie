@@ -26,9 +26,7 @@ final class JobEntry {
   /// reads.
   JobRunningInBackground get runningInBackground =>
       JobRunningInBackground.stamped(
-        conversationId: conversationId,
-        agentId: agentId,
-        callId: call.id,
+        identity: identity,
         toolName: call.name,
         arguments: call.arguments,
         definition: definition,
@@ -38,23 +36,31 @@ final class JobEntry {
 /// Router-private ownership of every unsettled tool job.
 @PartOf(ToolsUseCase)
 final class JobManager {
-  final Map<String, JobEntry> _entries = {};
+  final Map<ToolCallIdentity, JobEntry> _entries = {};
+  final _unknown = <ToolCallIdentity>{};
+  Set<ToolCallIdentity> get unknown => Set.unmodifiable(_unknown);
   final _changes = StreamController<List<JobEntry>>.broadcast();
 
   Stream<List<JobEntry>> get jobs => _changes.stream;
 
-  void add(JobEntry entry) {
-    _entries[_key(entry)] = entry;
+  bool add(JobEntry entry) {
+    if (_entries.containsKey(entry.identity) ||
+        _unknown.contains(entry.identity)) {
+      return false;
+    }
+    _entries[entry.identity] = entry;
     _emit();
     unawaited(
       entry.job.settled.whenComplete(() {
-        final key = _key(entry);
+        final key = entry.identity;
+        if (entry.job.outcome is JobReleaseUnknown) _unknown.add(key);
         if (identical(_entries[key], entry)) {
           _entries.remove(key);
           _emit();
         }
       }),
     );
+    return true;
   }
 
   List<JobEntry> get entries => List.unmodifiable(_entries.values);
@@ -68,22 +74,11 @@ final class JobManager {
 
   /// Stops the jobs of the abandoned calls still held.
   void stop(ToolCallsAbandoned abandoned) {
-    for (final callId in abandoned.callIds) {
-      stopCall(
-        conversationId: abandoned.conversationId,
-        agentId: abandoned.agentId,
-        callId: callId,
-      );
-    }
+    abandoned.calls.forEach(stopCall);
   }
 
-  /// Stops the job of one call, if it is still held.
-  JobStopResult stopCall({
-    required String conversationId,
-    required String agentId,
-    required String callId,
-  }) {
-    final entry = _entries[_keyOf(conversationId, agentId, callId)];
+  JobStopResult stopCall(ToolCallIdentity identity) {
+    final entry = _entries[identity];
     if (entry == null) return const NoJobsRunning();
     entry.job.stop();
     return const JobsStopping();
@@ -94,10 +89,4 @@ final class JobManager {
   void _emit() {
     if (!_changes.isClosed) _changes.add(entries);
   }
-
-  String _key(JobEntry entry) =>
-      _keyOf(entry.conversationId, entry.agentId, entry.call.id);
-
-  static String _keyOf(String conversationId, String agentId, String callId) =>
-      '$conversationId/$agentId/$callId';
 }

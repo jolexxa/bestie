@@ -166,10 +166,10 @@ Future<void> main(List<String> args) async {
     await _write(host, a, extra, 'before', allowed: false);
     await _reads(host, first, b, extra);
     final ask = first.evaluate(extra) as NeedsConsent;
-    final result = await first.grant(
-      ask,
-      persist: (_) => throw StateError('unexpected save'),
-      cancelled: () => false,
+    final candidate = await first.prepareGrant(ask) as GrantCandidate;
+    final result = await first.finishGrant(
+      candidate,
+      first.validateGrant(candidate) ?? const PolicyApplied(),
     );
     if (result is PolicyRejected) throw StateError(result.reason);
     final wide = await next(first);
@@ -334,10 +334,10 @@ Future<void> _reads(
       ((await repo.confine()) as Confined).sandbox as WindowsSandbox;
   Future<void> allow(String path, AccessMode mode) async {
     final ask = repo.evaluate(path, mode: mode) as NeedsConsent;
-    final result = await repo.grant(
-      ask,
-      persist: (_) => throw StateError('unexpected save'),
-      cancelled: () => false,
+    final candidate = await repo.prepareGrant(ask) as GrantCandidate;
+    final result = await repo.finishGrant(
+      candidate,
+      repo.validateGrant(candidate) ?? const PolicyApplied(),
     );
     if (result is PolicyRejected) throw StateError(result.reason);
   }

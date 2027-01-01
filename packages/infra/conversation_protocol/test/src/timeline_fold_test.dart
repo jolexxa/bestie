@@ -244,11 +244,15 @@ void main() {
         responseId: 2,
         reports: const [
           DeliveredJobReport(
-            callId: 'a',
+            identity: ToolCallIdentity(
+              conversationId: 'conversation',
+              agentId: 'agent',
+              responseId: 'r',
+              callId: 'a',
+            ),
             toolName: 'shell',
             succeeded: true,
             body: 'done',
-            outstanding: 0,
           ),
         ],
       ),
@@ -296,9 +300,12 @@ void main() {
           id: 'bg-$callId',
           timestamp: _time,
           job: JobRunningInBackground(
-            conversationId: 'conversation',
-            agentId: 'agent',
-            callId: callId,
+            identity: ToolCallIdentity(
+              conversationId: 'conversation',
+              agentId: 'agent',
+              responseId: 'r',
+              callId: callId,
+            ),
             toolName: 'bash',
           ),
         );
@@ -309,11 +316,15 @@ void main() {
       responseId: 2,
       reports: [
         DeliveredJobReport(
-          callId: callId,
+          identity: ToolCallIdentity(
+            conversationId: 'conversation',
+            agentId: 'agent',
+            responseId: 'r',
+            callId: callId,
+          ),
           toolName: 'bash',
           succeeded: true,
           body: 'done',
-          outstanding: 0,
         ),
       ],
     );

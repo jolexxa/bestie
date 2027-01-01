@@ -611,6 +611,59 @@ mixin DeliveryMappable {
   Map<String, dynamic> toMap();
 }
 
+class WorkerAssignmentMapper extends ClassMapperBase<WorkerAssignment> {
+  WorkerAssignmentMapper._();
+
+  static WorkerAssignmentMapper? _instance;
+  static WorkerAssignmentMapper ensureInitialized() {
+    if (_instance == null) {
+      MapperContainer.globals.use(_instance = WorkerAssignmentMapper._());
+    }
+    return _instance!;
+  }
+
+  @override
+  final String id = 'WorkerAssignment';
+
+  static String _$id(WorkerAssignment v) => v.id;
+  static const Field<WorkerAssignment, String> _f$id = Field('id', _$id);
+  static String _$name(WorkerAssignment v) => v.name;
+  static const Field<WorkerAssignment, String> _f$name = Field('name', _$name);
+
+  @override
+  final MappableFields<WorkerAssignment> fields = const {
+    #id: _f$id,
+    #name: _f$name,
+  };
+
+  static WorkerAssignment _instantiate(DecodingData data) {
+    return WorkerAssignment(id: data.dec(_f$id), name: data.dec(_f$name));
+  }
+
+  @override
+  final Function instantiate = _instantiate;
+
+  static WorkerAssignment fromMap(Map<String, dynamic> map) {
+    return ensureInitialized().decodeMap<WorkerAssignment>(map);
+  }
+
+  static WorkerAssignment fromJson(String json) {
+    return ensureInitialized().decodeJson<WorkerAssignment>(json);
+  }
+}
+
+mixin WorkerAssignmentMappable {
+  String toJson() {
+    return WorkerAssignmentMapper.ensureInitialized()
+        .encodeJson<WorkerAssignment>(this as WorkerAssignment);
+  }
+
+  Map<String, dynamic> toMap() {
+    return WorkerAssignmentMapper.ensureInitialized()
+        .encodeMap<WorkerAssignment>(this as WorkerAssignment);
+  }
+}
+
 class MessageDeliveryMapper extends SubClassMapperBase<MessageDelivery> {
   MessageDeliveryMapper._();
 
@@ -620,6 +673,7 @@ class MessageDeliveryMapper extends SubClassMapperBase<MessageDelivery> {
       MapperContainer.globals.use(_instance = MessageDeliveryMapper._());
       DeliveryMapper.ensureInitialized().addSubMapper(_instance!);
       AgentMessageMapper.ensureInitialized();
+      WorkerAssignmentMapper.ensureInitialized();
     }
     return _instance!;
   }
@@ -649,6 +703,19 @@ class MessageDeliveryMapper extends SubClassMapperBase<MessageDelivery> {
     'message',
     _$message,
   );
+  static WorkerAssignment? _$opens(MessageDelivery v) => v.opens;
+  static const Field<MessageDelivery, WorkerAssignment> _f$opens = Field(
+    'opens',
+    _$opens,
+    opt: true,
+  );
+  static String? _$targetAssignmentId(MessageDelivery v) =>
+      v.targetAssignmentId;
+  static const Field<MessageDelivery, String> _f$targetAssignmentId = Field(
+    'targetAssignmentId',
+    _$targetAssignmentId,
+    opt: true,
+  );
   static Set<String> _$dependencies(MessageDelivery v) => v.dependencies;
   static const Field<MessageDelivery, Set<String>> _f$dependencies = Field(
     'dependencies',
@@ -664,6 +731,8 @@ class MessageDeliveryMapper extends SubClassMapperBase<MessageDelivery> {
     #producerId: _f$producerId,
     #recipientId: _f$recipientId,
     #message: _f$message,
+    #opens: _f$opens,
+    #targetAssignmentId: _f$targetAssignmentId,
     #dependencies: _f$dependencies,
   };
 
@@ -681,6 +750,8 @@ class MessageDeliveryMapper extends SubClassMapperBase<MessageDelivery> {
       producerId: data.dec(_f$producerId),
       recipientId: data.dec(_f$recipientId),
       message: data.dec(_f$message),
+      opens: data.dec(_f$opens),
+      targetAssignmentId: data.dec(_f$targetAssignmentId),
       dependencies: data.dec(_f$dependencies),
     );
   }

@@ -85,12 +85,7 @@ class _Bar {
       (_) async => const CreditsUnsupported(),
     );
     when(() => chat.conversationStream).thenAnswer((_) => conversations.stream);
-    when(() => chat.conversationState).thenReturn(_idle);
-    when(() => chat.viewedSessionId).thenReturn(primaryAgentSessionId);
-    when(
-      () => chat.viewedSessionStream,
-    ).thenAnswer((_) => BehaviorSubject.seeded(primaryAgentSessionId));
-    when(() => chat.statsFor(any())).thenReturn(null);
+    when(() => chat.viewedStats).thenAnswer((_) => stats.stream);
     when(() => chat.reasoningMode).thenAnswer((_) => reasoning);
     when(() => sandboxes.readiness).thenAnswer((_) => readiness);
     when(() => sandboxes.pendingApproval).thenAnswer((_) => asks);
@@ -114,6 +109,7 @@ class _Bar {
   final commands = _MockCommandsUseCase();
   final statuses = StreamController<ProviderStatus>.broadcast();
   final credits = StreamController<CreditsResult>.broadcast();
+  final stats = BehaviorSubject<ChatContextStats?>.seeded(null);
   final conversations = StreamController<ConversationState>.broadcast();
   final forgotten = StreamController<GrantsForgotten>.broadcast();
   final readiness = BehaviorSubject<SandboxReadiness>.seeded(
@@ -136,6 +132,7 @@ class _Bar {
     await statuses.close();
     await credits.close();
     await conversations.close();
+    await stats.close();
     await forgotten.close();
     await readiness.close();
     await reasoning.close();
@@ -187,7 +184,12 @@ const _ask = FilesystemApproval(
   path: '/home/cow/.pub-cache',
   shownPath: '~/.pub-cache',
   reason: 'dart pub get needs to fill the package cache',
-  agentId: 'primary',
+  identity: ToolCallIdentity(
+    conversationId: 'session',
+    agentId: 'primary',
+    responseId: 'response',
+    callId: 'write-access-1',
+  ),
 );
 
 void main() {
@@ -206,7 +208,7 @@ void main() {
   test('reads the model, its effort level and the context fill', () async {
     await testNocterm('model', size: _size, (tester) async {
       bar.status = _thinking;
-      when(() => bar.chat.statsFor(any())).thenReturn(_stats);
+      bar.stats.add(_stats);
       await pump(tester);
       bar.conversations.add(_idle);
       await _settle();

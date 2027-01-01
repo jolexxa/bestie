@@ -23,12 +23,20 @@ final class JobReporter {
 
   final ToolRequester _requester;
   final _held = BehaviorSubject<Map<String, List<JobEntry>>>.seeded(const {});
-  bool _disposed = false;
+  final _receipts = <ToolCallIdentity, _Receipt>{};
+
+  Set<ToolCallIdentity> get outstanding => _receipts.keys.toSet();
+
+  Future<void> drain() async {
+    await Future.wait([
+      for (final receipt in _receipts.values.toList()) _deliver(receipt),
+    ]);
+  }
 
   /// The background jobs still running, by the agent whose calls they were.
   ValueStream<Map<String, List<JobEntry>>> get held => _held.stream;
 
-  void watch(JobEntry entry) {
+  void watch(JobEntry entry, {ToolRegistration? registration}) {
     final held = _held.value[entry.agentId] ?? const [];
     _emit({
       ..._held.value,
@@ -36,21 +44,32 @@ final class JobReporter {
     });
 
     _requester.noteRunningInBackground(entry.runningInBackground);
-    unawaited(_reportWhenSettled(entry));
+    final receipt = _Receipt(entry, registration);
+    _receipts[entry.identity] = receipt;
+    unawaited(_deliver(receipt));
   }
 
-  Future<void> dispose() {
-    _disposed = true;
-    return _held.close();
+  Future<void> dispose() => _held.close();
+
+  Future<void> _deliver(_Receipt receipt) => receipt.saving ??= _save(
+    receipt,
+  ).whenComplete(() => receipt.saving = null);
+
+  Future<void> _save(_Receipt receipt) async {
+    try {
+      final report = receipt.report ??= await _report(receipt.entry);
+      final result = await _requester.deliverReport(report);
+      if (result is JobSaveFailed) return;
+      _receipts.remove(report.identity);
+      receipt.registration?.release();
+    } on Object {
+      // The same receipt remains owed after a failed handoff to storage.
+    }
   }
 
-  /// Delivers [entry]'s outcome once it settles.
-  Future<void> _reportWhenSettled(JobEntry entry) async {
+  Future<JobReport> _report(JobEntry entry) async {
     final outcome = await entry.job.settled;
-    final bytes =
-        entry.call.name == 'bash' || outcome.contribution is RecordContribution
-        ? await _records.extent(entry.identity)
-        : null;
+    _requester.jobEnded(entry.identity);
     final remaining = [
       for (final held in _held.value[entry.agentId] ?? const <JobEntry>[])
         if (!identical(held, entry)) held,
@@ -58,22 +77,28 @@ final class JobReporter {
     final next = {..._held.value}..remove(entry.agentId);
     if (remaining.isNotEmpty) next[entry.agentId] = remaining;
     _emit(next);
-    if (_disposed) return;
-    _requester.deliverReport(
-      JobReport(
-        conversationId: entry.conversationId,
-        agentId: entry.agentId,
-        callId: entry.call.id,
-        toolName: entry.call.name,
-        arguments: entry.call.arguments,
-        outcome: outcome,
-        outstanding: remaining.length,
-        readableBytes: bytes,
-      ),
+    final bytes =
+        entry.call.name == 'bash' || outcome.contribution is RecordContribution
+        ? await _records.extent(entry.identity)
+        : null;
+    return JobReport(
+      identity: entry.identity,
+      toolName: entry.call.name,
+      arguments: entry.call.arguments,
+      outcome: outcome,
+      readableBytes: bytes,
     );
   }
 
   void _emit(Map<String, List<JobEntry>> held) {
     if (!_held.isClosed) _held.add(held);
   }
+}
+
+final class _Receipt {
+  _Receipt(this.entry, this.registration);
+  final JobEntry entry;
+  final ToolRegistration? registration;
+  JobReport? report;
+  Future<void>? saving;
 }

@@ -23,6 +23,8 @@ import 'package:tools_use_case/tools_use_case.dart';
 import 'package:val_highlight/languages/all.dart';
 import 'package:val_highlight/val_highlight.dart';
 
+import '../../../helpers/agent_snapshot.dart';
+
 class _MockAgentsUseCase extends Mock implements AgentsUseCase {
   _MockAgentsUseCase() {
     when(() => capabilitiesOf(any())).thenReturn(SessionCapabilities.observer);
@@ -54,10 +56,6 @@ ChatInputFit _fit(ChatColumn column, {int rows = 6}) =>
 
 ChatLogic _logic({FollowUpQueueState followUps = FollowUpQueueState.empty}) {
   final useCase = _MockAgentsUseCase();
-  when(() => useCase.followUpsStateOf(any())).thenReturn(followUps);
-  when(
-    () => useCase.followUpsOf(any()),
-  ).thenAnswer((_) => const Stream.empty());
   final provider = _MockProviderUseCase();
   final tools = _MockToolsUseCase();
   final sandbox = _MockSandboxUseCase();
@@ -67,19 +65,10 @@ ChatLogic _logic({FollowUpQueueState followUps = FollowUpQueueState.empty}) {
   when(
     () => sandbox.pendingApproval,
   ).thenAnswer((_) => _seeded<ApprovalRequest?>(null));
-  const idle = ConversationIdle(
-    timeline: ConversationTimeline.empty,
-    conversationPhase: ConversationPhase.idle,
+  final snapshots = _seeded<AgentSnapshot>(
+    observed(queue: followUps),
   );
-  when(() => useCase.conversationState).thenReturn(idle);
-  when(() => useCase.conversationStateOf(any())).thenReturn(idle);
-  when(() => useCase.viewedSessionId).thenReturn(primaryAgentSessionId);
-  when(
-    () => useCase.viewedSessionStream,
-  ).thenAnswer((_) => _seeded(primaryAgentSessionId));
-  when(
-    () => useCase.conversationStreamOf(any()),
-  ).thenAnswer((_) => const Stream.empty());
+  when(() => useCase.viewedSnapshot).thenAnswer((_) => snapshots);
   when(() => provider.status).thenReturn(const ProviderStatusUnconfigured());
   when(() => provider.statusStream).thenAnswer((_) => const Stream.empty());
   when(
@@ -304,9 +293,9 @@ void main() {
   });
 
   group('recalling the draft', () {
-    const queued = FollowUpQueueState(
+    final queued = FollowUpQueueState(
       waiting: [],
-      drafts: [UserDraft('later')],
+      drafts: [const UserDraft('later')],
     );
 
     Future<void> up(NoctermTester tester) => tester.sendKeyEvent(
@@ -410,9 +399,9 @@ void main() {
         ..stop()
         ..dispose();
       logic = _logic(
-        followUps: const FollowUpQueueState(
+        followUps: FollowUpQueueState(
           waiting: [],
-          drafts: [UserDraft('later')],
+          drafts: [const UserDraft('later')],
         ),
       )..start();
       final zoneKeys = <KeyboardEvent>[];

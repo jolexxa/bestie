@@ -6,6 +6,7 @@ export 'package:agentic_session/agentic_session.dart'
         FollowUpQueue,
         FollowUpQueueState,
         JobReportFollowUp,
+        LiveContext,
         ModelContextUpdate,
         PendingToolCalls,
         PromptRejected,
@@ -22,6 +23,9 @@ export 'package:agentic_session/agentic_session.dart'
         TurnOptions,
         UserDraft,
         WatchFollowUp;
+
+export 'package:conversation_protocol/conversation_protocol.dart'
+    show ComposerDraft;
 
 export 'src/agent/agent_configuration.dart';
 export 'src/agent/agent_repository.dart';

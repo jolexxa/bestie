@@ -43,6 +43,7 @@ import 'package:tool_protocol/tool_protocol.dart';
 import 'package:tools_use_case/tools_use_case.dart';
 import 'package:vt_parser/vt_parser.dart';
 
+import '../../helpers/agent_snapshot.dart';
 import '../../helpers/rewind.dart';
 
 class _MockAgentsUseCase extends Mock implements AgentsUseCase {
@@ -112,7 +113,12 @@ const _writeAccess = FilesystemApproval(
   path: '/home/cow/.pub-cache',
   shownPath: '~/.pub-cache',
   reason: 'dart pub get needs to fill the package cache',
-  agentId: 'primary',
+  identity: ToolCallIdentity(
+    conversationId: 'session',
+    agentId: 'primary',
+    responseId: 'response',
+    callId: 'write-access-1',
+  ),
 );
 
 /// A terminal showing one line, quiet otherwise.
@@ -375,20 +381,19 @@ class _Page {
     when(
       () => sandbox.pendingApproval,
     ).thenAnswer((_) => _seeded<ApprovalRequest?>(writeAccess));
-    when(() => chat.conversationState).thenReturn(conversation);
-    when(() => chat.conversationStateOf(any())).thenReturn(conversation);
-    when(() => chat.viewedSessionId).thenAnswer((_) => focus?.value ?? viewed);
-    when(() => chat.nameOf(viewed)).thenReturn(viewedName);
-    when(
-      () => chat.viewedSessionStream,
-    ).thenAnswer((_) => focus ?? _seeded(viewed));
-    when(
-      () => chat.conversationStreamOf(any()),
-    ).thenAnswer(
-      (_) => participants == null
-          ? const Stream.empty()
-          : Stream.value(conversation),
+    AgentSnapshot selected(AgentSessionId id) => observed(
+      id: id,
+      conversation: conversations[id] ?? conversation,
+      queue: followUps,
     );
+    snapshots = _seeded(selected(focus?.value ?? viewed));
+    selection = focus?.listen(
+      (id) => snapshots.add(
+        id == snapshots.value.agentId ? snapshots.value : selected(id),
+      ),
+    );
+    when(() => chat.viewedSnapshot).thenAnswer((_) => snapshots);
+    when(() => chat.nameOf(viewed)).thenReturn(viewedName);
     when(() => chat.canSubmit).thenReturn(true);
     when(() => chat.canRewind).thenReturn(canRewind);
     when(() => chat.failure).thenReturn(null);
@@ -427,10 +432,6 @@ class _Page {
     when(
       () => chat.hasRunningSubagents(any()),
     ).thenReturn(subagentsRunning);
-    when(() => chat.followUpsStateOf(any())).thenReturn(followUps);
-    when(
-      () => chat.followUpsOf(any()),
-    ).thenAnswer((_) => const Stream.empty());
     when(() => provider.status).thenReturn(
       providerStatus ??
           (turnActive ? _ready : const ProviderStatusUnconfigured()),
@@ -494,6 +495,9 @@ class _Page {
     )..initialize();
   }
 
+  late final BehaviorSubject<AgentSnapshot> snapshots;
+  late final StreamSubscription<AgentSessionId>? selection;
+  final conversations = <AgentSessionId, ConversationState>{};
   final chat = _MockAgentsUseCase();
   final provider = _MockProviderUseCase();
   final tools = _MockToolsUseCase();
@@ -528,6 +532,8 @@ class _Page {
 
   Future<void> dispose() async {
     await cubit.close();
+    await selection?.cancel();
+    await snapshots.close();
     await setup.close();
     await roster.close();
     await drafts.close();
@@ -1584,31 +1590,39 @@ void main() {
   });
 
   group('the follow-up queue', () {
-    const queued = FollowUpQueueState(
+    final queued = FollowUpQueueState(
       waiting: [
-        JobReportFollowUp(
+        const JobReportFollowUp(
           DeliveredJobReport(
-            callId: 'c-1',
+            identity: ToolCallIdentity(
+              conversationId: 'conversation',
+              agentId: 'agent',
+              responseId: 'r',
+              callId: 'c-1',
+            ),
             toolName: 'shell',
             succeeded: true,
             body: 'ok',
-            outstanding: 0,
             labelTemplate: 'dart analyze finished',
           ),
         ),
-        JobReportFollowUp(
+        const JobReportFollowUp(
           DeliveredJobReport(
-            callId: 'c-2',
+            identity: ToolCallIdentity(
+              conversationId: 'conversation',
+              agentId: 'agent',
+              responseId: 'r',
+              callId: 'c-2',
+            ),
             toolName: 'fetch',
             succeeded: false,
             body: 'nope',
-            outstanding: 0,
             labelTemplate: r'fetch ${url:host}',
             labelArguments: {'url': 'https://example.com/x'},
           ),
         ),
       ],
-      drafts: [UserDraft('and then check the tests')],
+      drafts: [const UserDraft('and then check the tests')],
     );
 
     test('Enter sends while a turn runs', () async {
@@ -2670,13 +2684,11 @@ void main() {
         ).thenReturn(SessionCapabilities.participant);
       }
       when(() => page.chat.voiceState).thenReturn(const VoiceCallState());
-      when(() => page.chat.conversationStateOf(first)).thenReturn(
-        ConversationIdle(
-          conversationPhase: ConversationPhase.idle,
-          timeline: ConversationTimeline.of([
-            _message('first-answer', Role.assistant, 'The saved answer'),
-          ]),
-        ),
+      page.conversations[first] = ConversationIdle(
+        conversationPhase: ConversationPhase.idle,
+        timeline: ConversationTimeline.of([
+          _message('first-answer', Role.assistant, 'The saved answer'),
+        ]),
       );
       when(() => page.chat.dismissVoice(first)).thenAnswer((_) async {
         roster.add(const [fresh]);
@@ -2981,9 +2993,13 @@ void main() {
       await page.dispose();
       const request = CommandApproval(
         id: 'command',
-        agentId: primaryAgentSessionId,
+        identity: ToolCallIdentity(
+          conversationId: 'session',
+          agentId: primaryAgentSessionId,
+          responseId: 'response',
+          callId: 'call',
+        ),
         reason: 'run tests',
-        callId: 'call',
         command: 'dart test',
         directory: '/project',
         exclusiveGpu: false,
@@ -3039,9 +3055,12 @@ void main() {
         backgroundJobs: const {
           primaryAgentSessionId: [
             JobRunningInBackground(
-              conversationId: 'conversation',
-              agentId: primaryAgentSessionId,
-              callId: 'call-1',
+              identity: ToolCallIdentity(
+                conversationId: 'conversation',
+                agentId: primaryAgentSessionId,
+                responseId: 'r',
+                callId: 'call-1',
+              ),
               toolName: 'bash',
             ),
           ],

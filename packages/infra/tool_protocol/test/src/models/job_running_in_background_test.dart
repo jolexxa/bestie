@@ -17,9 +17,12 @@ void main() {
 
     JobRunningInBackground stamped({ToolDefinition? definition}) =>
         JobRunningInBackground.stamped(
-          conversationId: 'c',
-          agentId: 'a',
-          callId: 'call-1',
+          identity: const ToolCallIdentity(
+            conversationId: 'c',
+            agentId: 'a',
+            responseId: 'r',
+            callId: 'call-1',
+          ),
           toolName: 'bash',
           arguments: const {'command': 'sleep 30', 'unused': 'noise'},
           definition: definition,

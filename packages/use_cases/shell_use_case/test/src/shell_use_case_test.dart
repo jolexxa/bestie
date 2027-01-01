@@ -22,6 +22,8 @@ class _MockShellRepository extends Mock implements ShellRepository {}
 
 class _Outputs extends Mock implements ToolOutputAccess {}
 
+class _Dispatch extends Mock implements ToolDispatch {}
+
 final _layout = ConversationLayout(conversationsDir: '/out', path: p.posix);
 
 /// Where the call [callId] of [agentId] in [conversationId] writes.
@@ -247,7 +249,12 @@ void main() {
 
     when(() => outputs.newest).thenReturn([]);
     when(
-      () => outputs.lookup(any(), any(), reader: any(named: 'reader')),
+      () => outputs.lookup(
+        any(),
+        any(),
+        kind: ToolOutputKind.shell,
+        reader: any(named: 'reader'),
+      ),
     ).thenAnswer(selected);
     when(() => outputs.watch(any(), any())).thenAnswer(
       (invocation) => Stream.value(selected(invocation)),
@@ -278,7 +285,13 @@ void main() {
         conversationId: id,
       );
       onDisk.add(path);
-      newest.add(outputs.lookup(primaryAgentSessionId, callId)!);
+      newest.add(
+        outputs.lookup(
+          primaryAgentSessionId,
+          callId,
+          kind: ToolOutputKind.shell,
+        )!,
+      );
     }
     when(() => outputs.newest).thenReturn(newest);
   }
@@ -681,6 +694,20 @@ void main() {
       },
     );
 
+    test('a displaced approval cannot launch after confinement', () async {
+      final grant = _Dispatch();
+      when(() => grant.resumed).thenAnswer((_) async {});
+      when(() => grant.current).thenReturn(true);
+      final plan = useCaseWith().prepare(_invocation(dispatch: grant))!;
+      expect(await plan.authorize(), isNull);
+      when(sandboxes.confine).thenAnswer((_) async {
+        when(() => grant.current).thenReturn(false);
+        return const Unconfined();
+      });
+      expect(await (await plan.launch()).settled, isA<JobFailed>());
+      verify(() => grant.resumed).called(2);
+    });
+
     test('labels background launches only when requested', () {
       final label = bashDefinition.onRunningInBackground;
       expect(
@@ -697,6 +724,7 @@ void main() {
       final plan = prepare();
       final pending = plan.authorize();
       final ask = approvals.head.value! as CommandApproval;
+      expect(ask.identity, _invocation().identity);
       expect(ask.command, ' ls\necho hi ');
       expect(ask.exclusiveGpu, isTrue);
       verifyNever(() => repository.prepareRecording(any()));
@@ -1675,6 +1703,28 @@ void main() {
       );
     });
 
+    test('discards a replay when selection changes while parsing', () async {
+      final parsing = stubParsing();
+      final shell = liveShell();
+      final useCase = useCaseWith();
+      await useCase.respond(_invocation());
+      await shell.session.dispose();
+      final seen = <ShellCallAttachment>[];
+      final sub = useCase
+          .watchShell('call-1', agentId: 'agent-1')
+          .listen(seen.add);
+      await _settle();
+
+      revoked.add('call-1');
+      final replay = _surfaceOf('hidden');
+      parsing.complete(ReplayReady(replay));
+      await _settle();
+
+      expect(seen, [isA<ShellCallReading>(), isA<ShellCallNone>()]);
+      expect(await replay.changes.isEmpty, isTrue);
+      await sub.cancel();
+    });
+
     test('has nothing to show for a record that is gone', () async {
       final parsing = stubParsing();
       final shell = liveShell();
@@ -1813,6 +1863,67 @@ void main() {
         ShellHistoryPage(
           body: Excerpt.chars('one\ntwo\n', total: 8),
           totalLines: 2,
+        ),
+      );
+    });
+
+    const producer = ToolCallIdentity(
+      conversationId: 'conversation-1',
+      agentId: 'agent-1',
+      responseId: 'previous-response',
+      callId: 'call-1',
+    );
+
+    test('a displaced page cannot answer an outstanding read', () async {
+      final useCase = useCaseWith();
+      final reader = _reading(arguments: {'offset': 9});
+      ToolOutput? lookup() => outputs.lookup(
+        'agent-1',
+        'call-1',
+        reader: reader.identity,
+        kind: ToolOutputKind.shell,
+      );
+      when(lookup).thenReturn(
+        const ToolOutput(
+          identity: producer,
+          toolName: bashName,
+          evidenceId: 'receipt',
+          readableBytes: 29,
+        ),
+      );
+      final pending = Completer<ShellHistoryPage>();
+      when(
+        () => repository.readHistory(
+          _layout.toolOutput(producer),
+          readableBytes: 29,
+          length: reader.maxOutputChars,
+          at: 9,
+        ),
+      ).thenAnswer((_) => pending.future);
+      final result = useCase.respond(reader);
+      await _settle();
+      when(lookup).thenReturn(null);
+      pending.complete(
+        ShellHistoryPage(
+          body: Excerpt.chars('hidden', total: 6),
+          totalLines: 1,
+        ),
+      );
+      expect((await result).outcome, _failed(message: contains('No bash')));
+      verify(lookup).called(2);
+      expect(readAs().path, _layout.toolOutput(producer));
+    });
+
+    test('does not probe files after access is refused', () async {
+      final reader = _reading();
+      final job = await useCaseWith().respond(reader);
+      expect(job.outcome, _failed(message: contains('No bash')));
+      verifyNever(
+        () => repository.readHistory(
+          any(),
+          length: any(named: 'length'),
+          at: any(named: 'at'),
+          readableBytes: any(named: 'readableBytes'),
         ),
       );
     });
@@ -2038,6 +2149,7 @@ final _agentRequest = ShellSessionRequest.agentShell(
 );
 
 ToolCallInvocation _invocation({
+  ToolDispatch? dispatch,
   Map<String, Object?> options = const {},
   bool exclusive = false,
   String command = 'ls',
@@ -2053,6 +2165,7 @@ ToolCallInvocation _invocation({
     responseId: 'r',
     callId: callId,
   ),
+  dispatch: dispatch,
   toolName: bashName,
   outputPath:
       outputPath ??

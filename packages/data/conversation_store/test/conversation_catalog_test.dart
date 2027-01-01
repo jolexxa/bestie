@@ -328,11 +328,15 @@ void main() {
       producerId: 'job',
       recipientId: 'primary',
       report: const DeliveredJobReport(
-        callId: 'C',
+        identity: ToolCallIdentity(
+          conversationId: 'saved',
+          agentId: 'primary',
+          responseId: 'attempt',
+          callId: 'C',
+        ),
         toolName: 'shell',
         succeeded: true,
         body: 'completed',
-        outstanding: 0,
       ),
     );
     when(store.read).thenAnswer((_) async => _interrupted(extra: [known]));

@@ -42,7 +42,11 @@ final class _Exclusive extends _Responder implements GpuToolResponder {
   bool requiresGpu(ToolCallInvocation invocation) => true;
 }
 
+class _Registration extends Mock implements ToolRegistration {}
+
 void main() {
+  setUpAll(() => registerFallbackValue(_request()));
+
   group('exclusive GPU calls', () {
     late _Server server;
     late _Platform platform;
@@ -95,6 +99,10 @@ void main() {
           ..add(b);
         await pumpEventQueue();
         verifyNever(platform.readSystemInfo);
+        expect(router.entries.map((entry) => entry.identity), [
+          a.identity,
+          b.identity,
+        ]);
         generation.complete();
         await pumpEventQueue();
         expect(starts, ['a']);
@@ -278,13 +286,15 @@ void main() {
   setUpAll(
     () => registerFallbackValue(
       const JobReport(
-        conversationId: 'conversation-1',
-        agentId: 'agent-1',
-        callId: 'call-1',
+        identity: ToolCallIdentity(
+          conversationId: 'conversation-1',
+          agentId: 'agent-1',
+          responseId: 'r',
+          callId: 'call-1',
+        ),
         toolName: 'search',
         arguments: <String, Object?>{},
         outcome: JobSucceeded('finished'),
-        outstanding: 0,
       ),
     ),
   );
@@ -709,6 +719,45 @@ void main() {
     },
   );
 
+  test('holds a cancelled launch until its late job really exits', () async {
+    final requests = StreamController<ToolCallRequest>();
+    final pending = Completer<Job>();
+    final child = _DeferredJob();
+    var launches = 0;
+    final router = ToolRouter(
+      requester: _requesterFor(requests),
+      records: _MockToolRecordIndex(),
+      responders: {
+        'search': _Responder((_) {
+          launches++;
+          return pending.future;
+        }),
+      },
+    );
+    addTearDown(() async {
+      await requests.close();
+      await router.dispose();
+    });
+    final first = _request();
+    final duplicate = _request();
+    requests
+      ..add(first)
+      ..add(duplicate);
+    await pumpEventQueue();
+    expect(launches, 1);
+    expect(await duplicate.response, isA<ToolCallFailed>());
+    expect(router.entries.single.identity, first.identity);
+
+    router.stopAllJobs();
+    pending.complete(child);
+    await pumpEventQueue();
+    expect(child.stops, 1);
+    expect(router.entries.single.identity, first.identity);
+    child.complete(const JobCanceled('stopped'));
+    await first.response;
+    expect(router.entries, isEmpty);
+  });
+
   test('holds the same call id of two conversations apart', () async {
     final requests = StreamController<ToolCallRequest>();
     final jobs = [
@@ -847,10 +896,17 @@ void main() {
     await theirs.response;
 
     abandoned.add(
-      const ToolCallsAbandoned(
-        conversationId: 'conversation-1',
-        agentId: 'agent-1',
-        callIds: ['call-1', 'never-held'],
+      ToolCallsAbandoned(
+        calls: {
+          _request().identity,
+          _request(id: 'never-held').identity,
+          const ToolCallIdentity(
+            conversationId: 'conversation-1',
+            agentId: 'agent-1',
+            responseId: 'other',
+            callId: 'call-2',
+          ),
+        },
       ),
     );
     await _pump();
@@ -1152,6 +1208,13 @@ _MockToolRequester _requesterFor(
   Stream<ToolCallsAbandoned> abandoned = const Stream.empty(),
 }) {
   final requester = _MockToolRequester();
+  final registration = _Registration();
+  when(() => registration.resumed).thenAnswer((_) async {});
+  when(() => registration.current).thenReturn(true);
+  when(() => requester.claim(any())).thenReturn(registration);
+  when(
+    () => requester.deliverReport(any()),
+  ).thenAnswer((_) async => const JobRecorded());
   when(() => requester.toolRequests).thenAnswer((_) => requests.stream);
   when(() => requester.abandonedCalls).thenAnswer((_) => abandoned);
   return requester;

@@ -1,27 +1,25 @@
 import 'package:tool_protocol/src/models/job.dart';
+import 'package:tool_protocol/src/models/tool_call_identity.dart';
 
 /// A background job's settled outcome, addressed to the agent that started it.
 final class JobReport {
   const JobReport({
-    required this.conversationId,
-    required this.agentId,
-    required this.callId,
+    required this.identity,
     required this.toolName,
     required this.arguments,
     required this.outcome,
-    required this.outstanding,
     this.readableBytes,
   });
 
-  final String conversationId;
-  final String agentId;
-  final String callId;
+  final ToolCallIdentity identity;
+  String get conversationId => identity.conversationId;
+  String get agentId => identity.agentId;
+  String get callId => identity.callId;
   final String toolName;
 
   /// The originating call's arguments, so a consumer can label the report.
   final Map<String, Object?> arguments;
 
   final JobOutcome outcome;
-  final int outstanding;
   final int? readableBytes;
 }

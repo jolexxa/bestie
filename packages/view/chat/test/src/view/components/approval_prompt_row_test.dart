@@ -7,6 +7,7 @@ import 'package:bestie_ui/testing.dart';
 import 'package:nocterm/nocterm.dart';
 import 'package:sandbox_use_case/sandbox_use_case.dart';
 import 'package:test/test.dart';
+import 'package:tool_protocol/tool_protocol.dart';
 
 const _size = Size(80, 8);
 
@@ -15,7 +16,12 @@ const _ask = FilesystemApproval(
   path: '/home/cow/.pub-cache',
   shownPath: '~/.pub-cache',
   reason: 'dart pub get needs to fill the package cache',
-  agentId: 'primary',
+  identity: ToolCallIdentity(
+    conversationId: 'session',
+    agentId: 'primary',
+    responseId: 'response',
+    callId: 'write-access-1',
+  ),
 );
 
 Component _themed(Component child, {int? rows}) => AppTheme(
@@ -99,8 +105,12 @@ void main() {
         directory: '/work',
         exclusiveGpu: true,
         reason: 'runtime',
-        agentId: 'child',
-        callId: 'call',
+        identity: ToolCallIdentity(
+          conversationId: 'session',
+          agentId: 'child',
+          responseId: 'response',
+          callId: 'call',
+        ),
       );
       final prompt = approvalText(ApprovalPromptRow.questionFor(request));
       expect(prompt, contains(r'second\u001b[2J'));
@@ -126,7 +136,12 @@ void main() {
     test('distinguishes a persistent file from a directory tree', () {
       const file = FilesystemApproval(
         id: 'f',
-        agentId: 'child',
+        identity: ToolCallIdentity(
+          conversationId: 'session',
+          agentId: 'child',
+          responseId: 'response',
+          callId: 'f',
+        ),
         reason: 'test',
         mode: AccessMode.read,
         kind: TargetKind.file,
@@ -254,7 +269,12 @@ void main() {
             path: '/home/cow/.cargo',
             shownPath: '~/.cargo',
             reason: 'cargo build',
-            agentId: 'subagent-1',
+            identity: ToolCallIdentity(
+              conversationId: 'session',
+              agentId: 'subagent-1',
+              responseId: 'response',
+              callId: 'write-access-2',
+            ),
           ),
         ),
         'a subagent',

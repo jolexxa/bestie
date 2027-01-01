@@ -17,13 +17,15 @@ void main() {
   setUpAll(
     () => registerFallbackValue(
       const JobReport(
-        conversationId: 'conversation',
-        agentId: 'agent',
-        callId: 'call',
+        identity: ToolCallIdentity(
+          conversationId: 'conversation',
+          agentId: 'agent',
+          responseId: 'r',
+          callId: 'call',
+        ),
         toolName: 'search',
         arguments: <String, Object?>{},
         outcome: JobSucceeded('done'),
-        outstanding: 0,
       ),
     ),
   );
@@ -31,9 +33,12 @@ void main() {
   setUpAll(
     () => registerFallbackValue(
       const JobRunningInBackground(
-        conversationId: 'conversation',
-        agentId: 'agent',
-        callId: 'call',
+        identity: ToolCallIdentity(
+          conversationId: 'conversation',
+          agentId: 'agent',
+          responseId: 'r',
+          callId: 'call',
+        ),
         toolName: 'search',
       ),
     ),
@@ -41,7 +46,12 @@ void main() {
 
   late _MockToolRequester requester;
 
-  setUp(() => requester = _MockToolRequester());
+  setUp(() {
+    requester = _MockToolRequester();
+    when(
+      () => requester.deliverReport(any()),
+    ).thenAnswer((_) async => const JobRecorded());
+  });
 
   /// Every report delivered so far, in the order they arrived.
   List<JobReport> delivered() => verify(
@@ -140,7 +150,7 @@ void main() {
 
       final report = delivered().single;
       expect(report.callId, 'call-1');
-      expect(report.outstanding, 1);
+      expect(reporter.held.value[report.agentId]!.single.call.id, 'call-2');
       expect(report.outcome, isA<JobSucceeded>());
     },
   );
@@ -183,16 +193,52 @@ void main() {
     expect(seen.map((held) => held.length), [0, 1, 2, 1]);
   });
 
-  test('drops every report once the reporter is disposed', () async {
+  test('live inventory clears before an outstanding receipt drains', () async {
     final reporter = JobReporter(requester: requester, records: _Records());
     final job = _DeferredJob();
-    reporter.watch(_entry(_call, job));
-    await reporter.dispose();
-
+    final receipt = Completer<JobAcknowledgement>();
+    when(
+      () => requester.deliverReport(any()),
+    ).thenAnswer((_) => receipt.future);
+    final entry = _entry(_call, job);
+    reporter.watch(entry);
     job.complete(const JobSucceeded('done'));
-    await Future<void>.delayed(Duration.zero);
+    await pumpEventQueue();
 
-    verifyNever(() => requester.deliverReport(any()));
+    expect(reporter.held.value, isEmpty);
+    expect(reporter.outstanding, {entry.identity});
+    var done = false;
+    final draining = reporter.drain().then((_) => done = true);
+    await pumpEventQueue();
+    expect(done, isFalse);
+    receipt.complete(const JobRecorded());
+    await draining;
+    expect(reporter.outstanding, isEmpty);
+    expect(delivered(), hasLength(1));
+    await reporter.dispose();
+  });
+
+  test('retries the exact receipt after a write failure', () async {
+    final reporter = JobReporter(requester: requester, records: _Records());
+    addTearDown(reporter.dispose);
+    final job = _DeferredJob();
+    final entry = _entry(_call, job);
+    when(
+      () => requester.deliverReport(any()),
+    ).thenAnswer((_) async => const JobSaveFailed());
+    reporter.watch(entry);
+    job.complete(const JobSucceeded('done'));
+    await pumpEventQueue();
+    expect(reporter.outstanding, {entry.identity});
+
+    when(
+      () => requester.deliverReport(any()),
+    ).thenAnswer((_) async => const JobRecorded());
+    await reporter.drain();
+    final reports = delivered();
+    expect(reports, hasLength(2));
+    expect(reports.last, same(reports.first));
+    expect(reporter.outstanding, isEmpty);
   });
 }
 

@@ -82,8 +82,12 @@ void main() {
 
   const command = CommandApproval(
     id: 'q',
-    agentId: 'worker',
-    callId: 'tool',
+    identity: ToolCallIdentity(
+      conversationId: 'session',
+      agentId: 'worker',
+      responseId: 'response',
+      callId: 'tool',
+    ),
     reason: 'build',
     command: 'make',
     directory: '/work',
@@ -91,7 +95,12 @@ void main() {
   );
   const file = FilesystemApproval(
     id: 'f',
-    agentId: 'worker',
+    identity: ToolCallIdentity(
+      conversationId: 'session',
+      agentId: 'worker',
+      responseId: 'response',
+      callId: 'f',
+    ),
     reason: 'save',
     path: '/work/\u001bpath',
     shownPath: '/work/\u001bpath',

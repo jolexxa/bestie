@@ -64,6 +64,7 @@ void main() {
       when(() => transcript.entries).thenReturn(const []);
       when(() => session.transcript).thenReturn(transcript);
       when(() => session.isAtRest).thenReturn(true);
+      when(() => session.answerEntries).thenReturn(const []);
       expect(roster.advance(worker, ConversationPhase.turnInFlight), isNull);
       expect(
         roster.advance(worker, ConversationPhase.idle),

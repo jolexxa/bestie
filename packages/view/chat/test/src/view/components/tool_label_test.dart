@@ -112,19 +112,26 @@ void main() {
   group('StubLabel', () {
     final when = DateTime.utc(2026);
     const job = JobRunningInBackground(
-      conversationId: 'conversation',
-      agentId: 'agent',
-      callId: 'tc1',
+      identity: ToolCallIdentity(
+        conversationId: 'conversation',
+        agentId: 'agent',
+        responseId: 'r',
+        callId: 'tc1',
+      ),
       toolName: 'bash',
       labelTemplate: r'Running ${command}',
       labelArguments: {'command': 'sleep 30'},
     );
     const report = DeliveredJobReport(
-      callId: 'tc1',
+      identity: ToolCallIdentity(
+        conversationId: 'conversation',
+        agentId: 'agent',
+        responseId: 'r',
+        callId: 'tc1',
+      ),
       toolName: 'bash',
       succeeded: true,
       body: 'done',
-      outstanding: 0,
       labelTemplate: r'Ran ${command}',
       labelArguments: {'command': 'sleep 30'},
     );
@@ -187,11 +194,15 @@ void main() {
   group('JobReportLabel', () {
     test('interpolates the label stamped at delivery', () {
       const report = DeliveredJobReport(
-        callId: 'call-1',
+        identity: ToolCallIdentity(
+          conversationId: 'conversation',
+          agentId: 'agent',
+          responseId: 'r',
+          callId: 'call-1',
+        ),
         toolName: 'subagent',
         succeeded: true,
         body: 'done',
-        outstanding: 0,
         labelTemplate: r'Subagent finished: ${title}',
         labelArguments: {'title': 'Research'},
       );
@@ -204,11 +215,15 @@ void main() {
 
     test('falls back to the tool name without a stamped label', () {
       const report = DeliveredJobReport(
-        callId: 'call-1',
+        identity: ToolCallIdentity(
+          conversationId: 'conversation',
+          agentId: 'agent',
+          responseId: 'r',
+          callId: 'call-1',
+        ),
         toolName: 'shell',
         succeeded: true,
         body: 'done',
-        outstanding: 0,
       );
 
       expect(report.labelSpans, const [LabelSpan('shell', SpanRole.literal)]);

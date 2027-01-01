@@ -104,11 +104,16 @@ void main() {
   Future<PolicyChange> grant(
     NeedsConsent request, {
     PolicyChange Function(String)? persist,
-  }) => repository.grant(
-    request,
-    cancelled: () => false,
-    persist: persist ?? (path) => fail('unexpected save of $path'),
-  );
+  }) async {
+    final candidate = await repository.prepareGrant(request);
+    if (candidate is PolicyChange) return candidate;
+    candidate as GrantCandidate;
+    final result =
+        repository.validateGrant(candidate) ??
+        persist?.call(candidate.target.path) ??
+        const PolicyApplied();
+    return repository.finishGrant(candidate, result);
+  }
 
   test(
     'command contexts do not survive a policy round trip or directory swap',
@@ -469,15 +474,20 @@ void main() {
 
   test('cancellation after the host starts never persists approval', () async {
     await start();
-    var cancelled = false;
-    provision = (spec) async {
-      cancelled = true;
-      return success(spec);
-    };
-    final result = await repository.grant(
-      ask('/cache'),
-      cancelled: () => cancelled,
-      persist: (_) => fail('cancelled consent'),
+    final candidate =
+        await repository.prepareGrant(ask('/cache')) as GrantCandidate;
+    expect(repository.commandContext('/ws'), isNull);
+    expect(repository.evaluate('/cache'), isA<NeedsConsent>());
+    final launch = repository.confine();
+    final result = await repository.finishGrant(
+      candidate,
+      const PolicyRejected('withdrawn'),
+    );
+    expect(await launch, isA<Confined>());
+    expect(repository.validateGrant(candidate), isA<PolicyRejected>());
+    expect(
+      await repository.finishGrant(candidate, const PolicyApplied()),
+      isA<PolicyRejected>(),
     );
     expect(result, isA<PolicyRejected>());
     expect(specs.last, specs.first);
@@ -556,15 +566,86 @@ void main() {
     );
   });
 
-  test('a thrown save error restores the previous policy', () async {
+  test(
+    'an uncertain save blocks launches until policy reconciliation',
+    () async {
+      await start();
+      final result = await grant(
+        ask('/cache'),
+        persist: (_) => const PublicationUnknown('disk failure'),
+      );
+      expect(result, isA<PublicationUnknown>());
+      expect(specs.last, specs.first);
+      expect(await repository.confine(), isA<ConfinementRefused>());
+      expect(repository.evaluate('/cache'), isA<AccessDenied>());
+      await start(_settings(saved: ['/cache']));
+      expect(repository.evaluate('/cache'), isA<AlreadyAllowed>());
+    },
+  );
+
+  test(
+    'a missing policy notification blocks even a reported success',
+    () async {
+      await start();
+      final result = await grant(ask('/cache'));
+      expect(result, isA<PublicationUnknown>());
+      expect(await repository.confine(), isA<ConfinementRefused>());
+    },
+  );
+
+  test(
+    'a denial follows canonical path and mode until explicitly forgotten',
+    () async {
+      await start();
+      final write = ask('/cache');
+      repository.decline(write.mode, write.target.path);
+      paths['/alias'] = const AccessTarget(
+        '/alias',
+        '/cache',
+        '/cache',
+        'identity',
+      );
+      final denied = repository.evaluate('/alias') as AccessDenied;
+      expect(denied.reason, 'denied by sandbox policy');
+      expect(
+        repository.evaluate('/cache', mode: AccessMode.read),
+        isA<NeedsConsent>(),
+      );
+      expect(await grant(write), isA<PolicyRejected>());
+      await repository.forget(mode: AccessMode.read);
+      expect(repository.evaluate('/cache'), isA<AccessDenied>());
+      await repository.forget();
+      expect(repository.evaluate('/cache'), isA<NeedsConsent>());
+    },
+  );
+
+  test('a superseded target cannot be published after warmup', () async {
     await start();
-    final result = await grant(
-      ask('/cache'),
-      persist: (_) => throw StateError('disk full'),
+    final candidate =
+        await repository.prepareGrant(ask('/cache')) as GrantCandidate;
+    paths['/cache'] = const AccessTarget(
+      '/cache',
+      '/cache',
+      '/cache',
+      'replacement',
     );
-    expect(result, isA<PolicyRejected>());
+    final refusal = repository.validateGrant(candidate);
+    expect(refusal, isA<PolicyRejected>());
+    await repository.finishGrant(candidate, refusal!);
     expect(specs.last, specs.first);
-    expect(await repository.confine(), isA<Confined>());
+  });
+
+  test('a session publication failure blocks access until verified', () async {
+    await start(_settings(scope: GrantScope.session));
+    final candidate =
+        await repository.prepareGrant(ask('/cache')) as GrantCandidate;
+    expect(repository.validateGrant(candidate), isNull);
+    when(() => targets.resolve('/cache')).thenThrow(StateError('unavailable'));
+    expect(
+      await repository.finishGrant(candidate, const PolicyApplied()),
+      isA<PublicationUnknown>(),
+    );
+    expect(repository.commandContext('/ws'), isNull);
   });
 
   test('a host omitting the requested root cannot authorize it', () async {
@@ -601,7 +682,10 @@ void main() {
 
   test('a closed repository refuses further dispatch', () async {
     await start();
+    final status = repository.status;
+    expect(status.current, isA<SandboxReady>());
     expect(await repository.dispose(), isA<PolicyApplied>());
+    expect(status.current, isNull);
     expect(await repository.confine(), isA<ConfinementRefused>());
   });
 }

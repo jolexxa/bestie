@@ -58,7 +58,6 @@ class SandboxUseCase implements CommandContribution, ToolResponder {
   final ApprovalRepository _queue;
   final StreamController<GrantsForgotten> _forgotten =
       StreamController<GrantsForgotten>.broadcast();
-  final _declined = <AccessMode, Set<String>>{};
   StreamSubscription<ConfigChange>? _configSub;
   late OSPlatform _platform;
   late String _workspace;
@@ -140,8 +139,12 @@ class SandboxUseCase implements CommandContribution, ToolResponder {
   /// The user's answer to the ask [id]; ignored for an ask no longer waiting.
   void withdrawApproval(String id) => _queue.withdraw(id);
   void approvalUnavailable(String id) => _queue.unavailable(id);
-  void answerApproval(String id, {required bool allow}) =>
-      _queue.answer(id, allow: allow);
+  void answerApproval(String id, {required bool allow}) {
+    final request = _queue.answer(id, allow: allow);
+    if (!allow && request is FilesystemApproval) {
+      sandboxes.decline(request.mode, request.path);
+    }
+  }
 
   @override
   Future<Job> respond(ToolCallInvocation invocation) async {
@@ -160,29 +163,22 @@ class SandboxUseCase implements CommandContribution, ToolResponder {
     if (reason is! String || reason.trim().isEmpty) {
       return Job.failed('$tool requires a non-empty "reason".');
     }
-    final id = _queue.nextId();
-    final job = FilesystemAccessJob(onStop: () => _queue.withdraw(id));
-    final asked = FilesystemApproval(
-      id: id,
-      path: path,
-      shownPath: path,
-      mode: mode,
-      reason: reason,
-      agentId: invocation.agentId,
-      callId: invocation.callId,
-    );
+    final job = FilesystemAccessJob(_queue, _queue.nextId());
     unawaited(
       _requestAccess(
-        asked,
-        job,
+        job.id,
+        invocation,
+        path,
+        reason,
+        mode,
       ).then((outcome) => job.complete(_told(outcome, mode))),
     );
     return job;
   }
 
   Future<void> dispose() async {
-    await _configSub?.cancel();
     _queue.withdrawAll();
+    await _configSub?.cancel();
     await _forgotten.close();
   }
 
@@ -193,27 +189,23 @@ class SandboxUseCase implements CommandContribution, ToolResponder {
       config.resolve(configKeys.sandboxWriteGrants.global);
 
   Future<FilesystemAccessOutcome> _requestAccess(
-    FilesystemApproval asked,
-    FilesystemAccessJob job,
+    String id,
+    ToolCallInvocation invocation,
+    String raw,
+    String reason,
+    AccessMode mode,
   ) async {
-    final evaluation = asked.mode == AccessMode.write
-        ? sandboxes.evaluate(asked.path)
-        : sandboxes.evaluate(asked.path, mode: asked.mode);
+    final evaluation = sandboxes.evaluate(raw, mode: mode);
     switch (evaluation) {
       case AlreadyAllowed(:final path):
         return FilesystemAccessAlreadyAllowed(path);
       case AccessDenied(:final path, :final reason):
         return FilesystemAccessRefused(path, reason);
-      case NeedsConsent(:final target, :final shownPath, :final mode):
-        final declines = _declined.putIfAbsent(mode, () => <String>{});
-        if (declines.contains(target.path)) {
-          return FilesystemAccessDeclined(target.path);
-        }
+      case NeedsConsent(:final target, :final shownPath):
         final request = FilesystemApproval(
-          id: asked.id,
-          callId: asked.callId,
-          agentId: asked.agentId,
-          reason: asked.reason,
+          id: id,
+          identity: invocation.identity,
+          reason: reason,
           scope: grantScope,
           mode: mode,
           kind: target.kind,
@@ -221,35 +213,67 @@ class SandboxUseCase implements CommandContribution, ToolResponder {
           shownPath: shownPath,
           create: target.needsCreation,
         );
-        final generation = _queue.generation;
-        switch (await _queue.enqueue(request)) {
+        final dispatch = invocation.dispatch;
+        switch (await _queue.enqueue(request, dispatch: dispatch)) {
           case ApprovalAnswer.declined:
-            declines.add(target.path);
             return FilesystemAccessDeclined(target.path);
           case ApprovalAnswer.unavailable:
             return FilesystemAccessFailed(target.path, 'Approval unavailable.');
           case ApprovalAnswer.withdrawn:
-            return FilesystemAccessDeclined(target.path);
+            return FilesystemAccessWithdrawn(target.path);
           case ApprovalAnswer.allowed:
-            bool cancelled() =>
-                job.outcome != null || generation != _queue.generation;
-            if (cancelled() || sandboxes.plan is SandboxOff) {
-              return FilesystemAccessDeclined(target.path);
+            try {
+              return await _grant(id, evaluation, dispatch);
+            } finally {
+              _queue.withdraw(id);
             }
-            final outcome = await sandboxes.grant(
-              evaluation,
-              persist: (path) => _persist(path, mode, target.kind),
-              cancelled: cancelled,
-            );
-            return switch (outcome) {
-              PolicyApplied() => FilesystemAccessGranted(target.path),
-              PolicyRejected(:final reason) => FilesystemAccessFailed(
-                target.path,
-                reason,
-              ),
-            };
         }
     }
+  }
+
+  Future<FilesystemAccessOutcome> _grant(
+    String id,
+    NeedsConsent request,
+    ToolDispatch? dispatch,
+  ) async {
+    final path = request.target.path;
+    final withdrawal = _queue.withdrawal(id);
+    if (withdrawal == null) return FilesystemAccessWithdrawn(path);
+    if (dispatch != null) await Future.any([dispatch.resumed, withdrawal]);
+    if (_queue.withdrawal(id) == null || dispatch?.current == false) {
+      return FilesystemAccessWithdrawn(path);
+    }
+    final prepared = await sandboxes.prepareGrant(request);
+    final PolicyChange outcome;
+    if (prepared is GrantCandidate) {
+      PolicyChange result;
+      try {
+        if (dispatch != null) await Future.any([dispatch.resumed, withdrawal]);
+        if (_queue.withdrawal(id) == null || dispatch?.current == false) {
+          await sandboxes.finishGrant(
+            prepared,
+            const PolicyRejected('Approval withdrawn.'),
+          );
+          return FilesystemAccessWithdrawn(path);
+        }
+        result =
+            sandboxes.validateGrant(prepared) ??
+            (grantScope == GrantScope.session
+                ? const PolicyApplied()
+                : _persist(path, request.mode, prepared.target.kind));
+      } on Object catch (error) {
+        result = PublicationUnknown(
+          'Policy publication could not be confirmed: $error',
+        );
+      }
+      outcome = await sandboxes.finishGrant(prepared, result);
+    } else {
+      outcome = prepared as PolicyChange;
+    }
+    return switch (outcome) {
+      PolicyApplied() => FilesystemAccessGranted(path),
+      PolicyRejected(:final reason) => FilesystemAccessFailed(path, reason),
+    };
   }
 
   PolicyChange _persist(String path, AccessMode mode, TargetKind kind) {
@@ -285,6 +309,9 @@ class SandboxUseCase implements CommandContribution, ToolResponder {
         read
             ? 'Read access to $path is already allowed.'
             : 'Writes under $path are already allowed; nothing to ask.',
+      ),
+      FilesystemAccessWithdrawn() => const JobCanceled(
+        'The access request was withdrawn.',
       ),
       FilesystemAccessDeclined(:final path) => JobFailed(
         'The user declined ${mode.name} access to $path. Do not ask again '
@@ -440,7 +467,6 @@ class SandboxUseCase implements CommandContribution, ToolResponder {
     if (result case PolicyRejected(:final reason)) {
       return CommandRejected(reason);
     }
-    _declined.remove(mode);
     _forgotten.add(GrantsForgotten(paths: forgotten, mode: mode));
     return const CommandRan();
   }

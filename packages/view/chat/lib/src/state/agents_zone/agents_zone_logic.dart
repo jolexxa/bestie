@@ -168,8 +168,10 @@ final class BrowsingAgents extends ZoneFocused {
 
   @override
   ZoneEscape get escape => switch (highlightedAgent) {
-    SubagentAgent(:final summary) when summary.status == WorkerStatus.running =>
-      StopsSubagent(summary.id),
+    SubagentAgent(
+      summary: WorkerSummary(status: WorkerStatus.running, :final assignmentId),
+    ) =>
+      StopsSubagent(assignmentId),
     _ => const NothingToStop(),
   };
 

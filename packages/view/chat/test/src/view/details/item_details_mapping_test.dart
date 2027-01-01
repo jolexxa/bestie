@@ -70,9 +70,12 @@ void main() {
         id: 'j1',
         timestamp: _t0,
         job: const JobRunningInBackground(
-          conversationId: 'conversation',
-          agentId: 'agent',
-          callId: 'tc1',
+          identity: ToolCallIdentity(
+            conversationId: 'conversation',
+            agentId: 'agent',
+            responseId: 'r',
+            callId: 'tc1',
+          ),
           toolName: 'bash',
         ),
       ),
@@ -80,11 +83,15 @@ void main() {
         id: 's1',
         timestamp: _t0,
         report: const DeliveredJobReport(
-          callId: 'c1',
+          identity: ToolCallIdentity(
+            conversationId: 'conversation',
+            agentId: 'agent',
+            responseId: 'r',
+            callId: 'c1',
+          ),
           toolName: 'Research',
           succeeded: true,
           body: 'findings',
-          outstanding: 0,
         ),
       ),
       'agent message': AgentMessageTimelineItem(
@@ -322,17 +329,24 @@ void main() {
         id: 'j1',
         timestamp: _t0,
         job: const JobRunningInBackground(
-          conversationId: 'conversation',
-          agentId: 'agent',
-          callId: 'tc1',
+          identity: ToolCallIdentity(
+            conversationId: 'conversation',
+            agentId: 'agent',
+            responseId: 'r',
+            callId: 'tc1',
+          ),
           toolName: 'bash',
         ),
         settled: const DeliveredJobReport(
-          callId: 'tc1',
+          identity: ToolCallIdentity(
+            conversationId: 'conversation',
+            agentId: 'agent',
+            responseId: 'r',
+            callId: 'tc1',
+          ),
           toolName: 'bash',
           succeeded: true,
           body: 'output',
-          outstanding: 0,
         ),
       ).details;
 
@@ -351,9 +365,12 @@ void main() {
         id: 'j1',
         timestamp: _t0,
         job: const JobRunningInBackground(
-          conversationId: 'conversation',
-          agentId: 'agent',
-          callId: 'tc1',
+          identity: ToolCallIdentity(
+            conversationId: 'conversation',
+            agentId: 'agent',
+            responseId: 'r',
+            callId: 'tc1',
+          ),
           toolName: 'bash',
           labelTemplate: r'Continuing in background: ${command}',
           labelArguments: {'command': 'sleep 30'},
@@ -371,11 +388,15 @@ void main() {
         id: 's1',
         timestamp: _t0,
         report: const DeliveredJobReport(
-          callId: 'tc1',
+          identity: ToolCallIdentity(
+            conversationId: 'conversation',
+            agentId: 'agent',
+            responseId: 'r',
+            callId: 'tc1',
+          ),
           toolName: 'bash',
           succeeded: true,
           body: 'output',
-          outstanding: 0,
           labelTemplate: r'Finished: ${command}',
           labelArguments: {'command': 'sleep 30'},
         ),
@@ -765,18 +786,25 @@ void main() {
           id: 'j1',
           timestamp: _t0,
           job: const JobRunningInBackground(
-            conversationId: 'conversation',
-            agentId: 'agent',
-            callId: 'tc1',
+            identity: ToolCallIdentity(
+              conversationId: 'conversation',
+              agentId: 'agent',
+              responseId: 'r',
+              callId: 'tc1',
+            ),
             toolName: 'bash',
           ),
           settled: const DeliveredJobReport(
-            callId: 'tc1',
+            identity: ToolCallIdentity(
+              conversationId: 'conversation',
+              agentId: 'agent',
+              responseId: 'r',
+              callId: 'tc1',
+            ),
             toolName: 'bash',
             succeeded: false,
             body: 'Exited with code 4.',
             contribution: ExitContribution(status: ExitedWithCode(4)),
-            outstanding: 0,
           ),
         ).details.measurements)
           measurement.displayAt(_t0),
@@ -791,12 +819,16 @@ void main() {
           id: 's1',
           timestamp: _t0,
           report: const DeliveredJobReport(
-            callId: 'tc1',
+            identity: ToolCallIdentity(
+              conversationId: 'conversation',
+              agentId: 'agent',
+              responseId: 'r',
+              callId: 'tc1',
+            ),
             toolName: 'bash',
             succeeded: false,
             body: 'Killed by signal 9.',
             contribution: ExitContribution(status: KilledBySignal(9)),
-            outstanding: 0,
           ),
         ).details.measurements)
           measurement.displayAt(_t0),
@@ -810,9 +842,12 @@ void main() {
         id: 'j1',
         timestamp: _t0,
         job: const JobRunningInBackground(
-          conversationId: 'conversation',
-          agentId: 'agent',
-          callId: 'tc1',
+          identity: ToolCallIdentity(
+            conversationId: 'conversation',
+            agentId: 'agent',
+            responseId: 'r',
+            callId: 'tc1',
+          ),
           toolName: 'bash',
         ),
       ).details;
@@ -1090,11 +1125,15 @@ void main() {
         id: 's1',
         timestamp: _t0,
         report: const DeliveredJobReport(
-          callId: 'c1',
+          identity: ToolCallIdentity(
+            conversationId: 'conversation',
+            agentId: 'agent',
+            responseId: 'r',
+            callId: 'c1',
+          ),
           toolName: 'Research',
           succeeded: true,
           body: 'findings',
-          outstanding: 0,
         ),
       ).details;
       expect(details.pill, _toolPill('✓', 'Research'));
@@ -1144,12 +1183,16 @@ void main() {
 
   group('debug view', () {
     const report = DeliveredJobReport(
-      callId: 'tc1',
+      identity: ToolCallIdentity(
+        conversationId: 'conversation',
+        agentId: 'agent',
+        responseId: 'r',
+        callId: 'tc1',
+      ),
       toolName: 'bash',
       succeeded: false,
       body: 'Exited with code 4.',
       contribution: ExitContribution(status: ExitedWithCode(4)),
-      outstanding: 2,
     );
 
     List<TextSection> modelInputOf(TimelineItem item) => [
@@ -1230,9 +1273,12 @@ void main() {
           id: 'j1',
           timestamp: _t0,
           job: const JobRunningInBackground(
-            conversationId: 'conversation',
-            agentId: 'agent',
-            callId: 'tc1',
+            identity: ToolCallIdentity(
+              conversationId: 'conversation',
+              agentId: 'agent',
+              responseId: 'r',
+              callId: 'tc1',
+            ),
             toolName: 'bash',
           ),
           settled: report,
@@ -1247,9 +1293,12 @@ void main() {
         id: 'j1',
         timestamp: _t0,
         job: const JobRunningInBackground(
-          conversationId: 'conversation',
-          agentId: 'agent',
-          callId: 'tc1',
+          identity: ToolCallIdentity(
+            conversationId: 'conversation',
+            agentId: 'agent',
+            responseId: 'r',
+            callId: 'tc1',
+          ),
           toolName: 'bash',
         ),
       ).details.seenIn(DetailsView.debug).content;

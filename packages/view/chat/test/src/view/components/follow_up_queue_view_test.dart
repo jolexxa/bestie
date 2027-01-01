@@ -18,6 +18,8 @@ import 'package:test/test.dart';
 import 'package:tool_protocol/tool_protocol.dart';
 import 'package:tools_use_case/tools_use_case.dart';
 
+import '../../../helpers/agent_snapshot.dart';
+
 class _MockAgentsUseCase extends Mock implements AgentsUseCase {
   _MockAgentsUseCase() {
     when(() => capabilitiesOf(any())).thenReturn(SessionCapabilities.observer);
@@ -49,11 +51,15 @@ const _runIn = ChatColumn(contentLeft: 2, measure: 56, hanging: false);
 JobReportFollowUp _report(int number, {bool succeeded = true}) =>
     JobReportFollowUp(
       DeliveredJobReport(
-        callId: 'c-$number',
+        identity: ToolCallIdentity(
+          conversationId: 'conversation',
+          agentId: 'agent',
+          responseId: 'r',
+          callId: 'c-$number',
+        ),
         toolName: 'shell',
         succeeded: succeeded,
         body: 'done',
-        outstanding: 0,
         labelTemplate: 'job $number ${succeeded ? 'finished' : 'failed'}',
       ),
     );
@@ -79,23 +85,10 @@ ChatLogic _logic(FollowUpQueueState followUps) {
   when(
     () => sandbox.pendingApproval,
   ).thenAnswer((_) => _seeded<ApprovalRequest?>(null));
-  const idle = ConversationIdle(
-    timeline: ConversationTimeline.empty,
-    conversationPhase: ConversationPhase.idle,
+  final snapshots = _seeded<AgentSnapshot>(
+    observed(queue: followUps),
   );
-  when(() => useCase.conversationState).thenReturn(idle);
-  when(() => useCase.conversationStateOf(any())).thenReturn(idle);
-  when(() => useCase.viewedSessionId).thenReturn(primaryAgentSessionId);
-  when(
-    () => useCase.viewedSessionStream,
-  ).thenAnswer((_) => _seeded(primaryAgentSessionId));
-  when(
-    () => useCase.conversationStreamOf(any()),
-  ).thenAnswer((_) => const Stream.empty());
-  when(() => useCase.followUpsStateOf(any())).thenReturn(followUps);
-  when(
-    () => useCase.followUpsOf(any()),
-  ).thenAnswer((_) => const Stream.empty());
+  when(() => useCase.viewedSnapshot).thenAnswer((_) => snapshots);
   when(() => provider.status).thenReturn(const ProviderStatusUnconfigured());
   when(() => provider.statusStream).thenAnswer((_) => const Stream.empty());
   when(
@@ -168,15 +161,15 @@ Future<void> _golden(
 void main() {
   group('FollowUpQueueRows', () {
     test('counts a row per follow-up and per draft line, up to two', () {
-      const queue = FollowUpQueueState(
+      final queue = FollowUpQueueState(
         waiting: [],
-        drafts: [UserDraft('one\ntwo\nthree')],
+        drafts: [const UserDraft('one\ntwo\nthree')],
       );
       expect(queue.draftRows, draftRowsMax);
       expect(
-        const FollowUpQueueState(
+        FollowUpQueueState(
           waiting: [],
-          drafts: [UserDraft('one')],
+          drafts: [const UserDraft('one')],
         ).draftRows,
         1,
       );
@@ -303,10 +296,10 @@ void main() {
     test('a long draft is cut to two rows, each cut to its width', () async {
       await _golden(
         'follow_up_queue_long_draft',
-        queue: const FollowUpQueueState(
+        queue: FollowUpQueueState(
           waiting: [],
           drafts: [
-            UserDraft(
+            const UserDraft(
               'first line runs on and on, well past the edge of the room '
               'it has\nsecond line\nthird line never shows',
             ),

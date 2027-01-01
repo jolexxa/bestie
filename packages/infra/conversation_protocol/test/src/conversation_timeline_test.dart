@@ -87,11 +87,15 @@ JobReportTimelineItem _report(String id, {int? turn}) => JobReportTimelineItem(
   timestamp: _when,
   responseId: turn,
   report: const DeliveredJobReport(
-    callId: 'c',
+    identity: ToolCallIdentity(
+      conversationId: 'conversation',
+      agentId: 'agent',
+      responseId: 'r',
+      callId: 'c',
+    ),
     toolName: 'bash',
     succeeded: true,
     body: 'done',
-    outstanding: 0,
   ),
 );
 

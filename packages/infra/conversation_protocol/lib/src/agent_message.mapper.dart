@@ -29,12 +29,19 @@ class AgentMessageMapper extends ClassMapperBase<AgentMessage> {
   static const Field<AgentMessage, AgentName> _f$name = Field('name', _$name);
   static MessageBody _$body(AgentMessage v) => v.body;
   static const Field<AgentMessage, MessageBody> _f$body = Field('body', _$body);
+  static String? _$assignmentId(AgentMessage v) => v.assignmentId;
+  static const Field<AgentMessage, String> _f$assignmentId = Field(
+    'assignmentId',
+    _$assignmentId,
+    opt: true,
+  );
 
   @override
   final MappableFields<AgentMessage> fields = const {
     #from: _f$from,
     #name: _f$name,
     #body: _f$body,
+    #assignmentId: _f$assignmentId,
   };
 
   static AgentMessage _instantiate(DecodingData data) {
@@ -42,6 +49,7 @@ class AgentMessageMapper extends ClassMapperBase<AgentMessage> {
       from: data.dec(_f$from),
       name: data.dec(_f$name),
       body: data.dec(_f$body),
+      assignmentId: data.dec(_f$assignmentId),
     );
   }
 
@@ -108,7 +116,12 @@ extension AgentMessageValueCopy<$R, $Out>
 abstract class AgentMessageCopyWith<$R, $In extends AgentMessage, $Out>
     implements ClassCopyWith<$R, $In, $Out> {
   MessageBodyCopyWith<$R, MessageBody, MessageBody> get body;
-  $R call({String? from, AgentName? name, MessageBody? body});
+  $R call({
+    String? from,
+    AgentName? name,
+    MessageBody? body,
+    String? assignmentId,
+  });
   AgentMessageCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(Then<$Out2, $R2> t);
 }
 
@@ -124,11 +137,17 @@ class _AgentMessageCopyWithImpl<$R, $Out>
   MessageBodyCopyWith<$R, MessageBody, MessageBody> get body =>
       $value.body.copyWith.$chain((v) => call(body: v));
   @override
-  $R call({String? from, AgentName? name, MessageBody? body}) => $apply(
+  $R call({
+    String? from,
+    AgentName? name,
+    MessageBody? body,
+    Object? assignmentId = $none,
+  }) => $apply(
     FieldCopyWithData({
       if (from != null) #from: from,
       if (name != null) #name: name,
       if (body != null) #body: body,
+      if (assignmentId != $none) #assignmentId: assignmentId,
     }),
   );
   @override
@@ -136,6 +155,7 @@ class _AgentMessageCopyWithImpl<$R, $Out>
     from: data.get(#from, or: $value.from),
     name: data.get(#name, or: $value.name),
     body: data.get(#body, or: $value.body),
+    assignmentId: data.get(#assignmentId, or: $value.assignmentId),
   );
 
   @override

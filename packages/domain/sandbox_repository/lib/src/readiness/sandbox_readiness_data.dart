@@ -4,30 +4,6 @@ import 'package:sandbox_repository/src/host_preparation.dart';
 import 'package:sandbox_repository/src/readiness/sandbox_readiness_host.dart';
 import 'package:sandbox_repository/src/readiness/sandbox_readiness_input.dart';
 import 'package:sandbox_repository/src/sandbox_policy.dart';
-import 'package:sandbox_repository/src/sandbox_targets.dart';
-
-/// The directory identity a provisional policy was approved for.
-@model
-final class GrantCandidate {
-  GrantCandidate(SandboxSpec current, this.target, this.mode)
-    : spec = mode == AccessMode.write
-          ? current.withWriteGrants([target.path])
-          : current.withReads(
-              files: {
-                if (target.kind == TargetKind.file)
-                  target.path: target.identity,
-              },
-              directories: {
-                if (target.kind == TargetKind.directory)
-                  target.path: target.identity,
-              },
-            );
-
-  final AccessMode mode;
-
-  final AccessTarget target;
-  final SandboxSpec spec;
-}
 
 /// Mutable state shared across the readiness states.
 @model

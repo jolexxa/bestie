@@ -46,7 +46,11 @@ class _Server extends Mock implements BuiltInServerRepository {}
 
 class _Platform extends Mock implements OSPlatformRepository {}
 
+class _Registration extends Mock implements ToolRegistration {}
+
 void main() {
+  setUpAll(() => registerFallbackValue(_request(_read)));
+
   final configKeys = ToolsConfigKeys.defaults();
 
   late StreamController<ToolCallRequest> requests;
@@ -55,9 +59,26 @@ void main() {
   late _MockToolRecordRepository records;
   late _MockConfig config;
 
+  setUpAll(
+    () => registerFallbackValue(
+      JobReport(
+        identity: _request(_read).identity,
+        toolName: 'search',
+        arguments: const {},
+        outcome: const JobSucceeded('done'),
+      ),
+    ),
+  );
   setUp(() {
     requests = StreamController<ToolCallRequest>();
     agents = _MockAgentRepository();
+    final registration = _Registration();
+    when(() => registration.resumed).thenAnswer((_) async {});
+    when(() => registration.current).thenReturn(true);
+    when(() => agents.claim(any())).thenReturn(registration);
+    when(
+      () => agents.deliverReport(any()),
+    ).thenAnswer((_) async => const JobRecorded());
     outputs = _Outputs();
     records = _MockToolRecordRepository();
     config = _MockConfig();
@@ -153,6 +174,55 @@ void main() {
 
     expect(useCase.backgroundJobs.value, isEmpty);
     expect(seen.map((jobs) => jobs.length), [0, 1, 0]);
+  });
+
+  test('drain waits for a receipt after live inventory is empty', () async {
+    final job = _BackgroundJob();
+    final responder = _Responder(_search, (_) async => job);
+    final host = useCaseWith([responder]);
+    final receipt = Completer<JobAcknowledgement>();
+    when(() => agents.deliverReport(any())).thenAnswer((_) => receipt.future);
+    final call = _request(_search);
+    requests.add(call);
+    await call.response;
+    host.freeze();
+    final draining = host.drain();
+    expect(job.stops, 1);
+    job.complete(const JobCanceled('stopped'));
+    await pumpEventQueue();
+    expect(host.activeJobs.value, 0);
+    expect(host.unresolved, {call.identity});
+    final late = _request(_search, id: 'late');
+    requests.add(late);
+    expect(await late.response, isA<ToolCallCanceled>());
+    expect(responder.calls, 1);
+    receipt.complete(const JobRecorded());
+    expect(await draining, isA<JobsDrained>());
+    expect(host.unresolved, isEmpty);
+  });
+
+  test('unconfirmed cleanup keeps the exact invocation addressable', () async {
+    final job = _BackgroundJob();
+    final host = useCaseWith([_Responder(_search, (_) async => job)]);
+    final call = _request(_search);
+    requests.add(call);
+    await call.response;
+    job.complete(const JobReleaseUnknown('lost'));
+    final result = await host.drain() as JobsUnresolved;
+    expect(result.calls, {call.identity});
+    expect(await host.drain(), isA<JobsUnresolved>());
+    verify(() => agents.deliverReport(any())).called(1);
+  });
+
+  test('a request no longer owned by this session never runs', () async {
+    when(() => agents.claim(any())).thenReturn(null);
+    final responder = _Responder(_search, (_) async => Job.done('stale'));
+    final host = useCaseWith([responder]);
+    final expired = _request(_search);
+    requests.add(expired);
+    expect(await expired.response, isA<ToolCallCanceled>());
+    expect(responder.calls, 0);
+    expect(await host.drain(), isA<JobsDrained>());
   });
 
   test('a foreground call never shows as a background job', () async {

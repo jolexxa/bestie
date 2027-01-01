@@ -1,4 +1,3 @@
-import 'package:agent_repository/agent_repository.dart' show ComposerDraft;
 import 'package:bestie_chat_view/src/state/selection/selection_position.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:intentions/intentions.dart';

@@ -35,6 +35,7 @@ import 'package:test/test.dart';
 import 'package:tool_protocol/tool_protocol.dart';
 import 'package:tools_use_case/tools_use_case.dart';
 
+import '../../helpers/agent_snapshot.dart';
 import '../../helpers/rewind.dart';
 
 final RewindTarget _first = target('m1');
@@ -42,12 +43,35 @@ final RewindTarget _second = target('m2');
 
 class _MockAgentsUseCase extends Mock implements AgentsUseCase {
   _MockAgentsUseCase() {
+    when(() => viewedSnapshot).thenAnswer((_) => selection);
+
     when(() => capabilitiesOf(any())).thenReturn(SessionCapabilities.observer);
     when(
       () => capabilitiesOf(primaryAgentSessionId),
     ).thenReturn(SessionCapabilities.primary);
     when(() => rewindTargets).thenReturn([_first, _second]);
     when(() => voiceChanges).thenAnswer((_) => const Stream.empty());
+  }
+
+  final data = ChatData(viewed: observed());
+  late final BehaviorSubject<AgentSnapshot> selection = _seeded(
+    data.viewed,
+    sync: true,
+  );
+
+  void show({
+    String? id,
+    ConversationState? conversation,
+    FollowUpQueueState? queue,
+  }) {
+    final previous = data.viewed;
+    final next = observed(
+      id: id ?? previous.agentId,
+      conversation: conversation ?? previous.conversation!,
+      queue: queue ?? previous.followUps!,
+    );
+    data.viewed = next;
+    selection.add(next);
   }
 }
 
@@ -66,7 +90,12 @@ const _writeAsk = FilesystemApproval(
   path: '/home/cow/.pub-cache',
   shownPath: '~/.pub-cache',
   reason: 'dart pub get',
-  agentId: 'primary',
+  identity: ToolCallIdentity(
+    conversationId: 'session',
+    agentId: 'primary',
+    responseId: 'response',
+    callId: 'write-access-1',
+  ),
 );
 
 ProviderStatusReady _ready({
@@ -170,24 +199,22 @@ void main() {
       useCase = _MockAgentsUseCase();
       provider = _MockProviderUseCase();
       state.createFakeContext()
-        ..set<ChatData>(ChatData())
+        ..set<ChatData>(useCase.data)
         ..set<AgentsUseCase>(useCase)
         ..set<ProviderUseCase>(provider);
     });
 
     test('is idle while the agent at hand rests', () {
-      when(() => useCase.viewedSessionId).thenReturn(primaryAgentSessionId);
-      when(() => useCase.conversationStateOf(any())).thenReturn(_idleState());
+      useCase.show(conversation: _idleState());
       expect(state.phase, ChatPhase.idle);
       expect(state.generating, isFalse);
       expect(state.rewinding, isFalse);
     });
 
     test('rewind and setup belong exclusively to the primary', () {
-      when(() => useCase.viewedSessionId).thenReturn(primaryAgentSessionId);
       when(() => useCase.canRewind).thenReturn(true);
       expect(state.canRewind, isTrue);
-      when(() => useCase.viewedSessionId).thenReturn('call');
+      useCase.show(id: 'call');
       when(
         () => useCase.capabilitiesOf('call'),
       ).thenReturn(SessionCapabilities.participant);
@@ -205,9 +232,8 @@ void main() {
     });
 
     test('reflects an agent at hand that is still working', () {
-      when(() => useCase.viewedSessionId).thenReturn(primaryAgentSessionId);
-      when(() => useCase.conversationStateOf(any())).thenReturn(
-        _turnInProgress(activity: TurnActivity.executingTools),
+      useCase.show(
+        conversation: _turnInProgress(activity: TurnActivity.executingTools),
       );
       expect(state.phase, ChatPhase.executingTool);
       expect(state.generating, isTrue);
@@ -229,20 +255,18 @@ void main() {
         ..start()
         ..input(const TimelineShapeChanged([0, 0]));
       state.createFakeContext()
-        ..set<ChatData>(ChatData())
+        ..set<ChatData>(useCase.data)
         ..set<AgentsUseCase>(useCase)
         ..set<ProviderUseCase>(provider)
         ..set<SelectionLogic>(selectionLogic)
         ..set<InspectorLogic>(InspectorLogic()..start());
-      when(() => useCase.viewedSessionId).thenReturn(primaryAgentSessionId);
-      when(() => useCase.conversationStateOf(any())).thenReturn(_idleState());
+      useCase.show(conversation: _idleState());
     });
 
     tearDown(() => selectionLogic.dispose());
 
     test('an unsolicited in-flight turn rides into TurnActiveState', () {
       final turn = _turnInProgress();
-      when(() => useCase.conversationState).thenReturn(turn);
 
       final t = state.handleInput(ConversationStateChanged(turn));
 
@@ -251,7 +275,6 @@ void main() {
 
     test('an idle change stays in ReadyState', () {
       final idle = _idleState();
-      when(() => useCase.conversationState).thenReturn(idle);
 
       final t = state.handleInput(ConversationStateChanged(idle));
 
@@ -269,7 +292,7 @@ void main() {
       useCase = _MockAgentsUseCase();
       provider = _MockProviderUseCase();
       state.createFakeContext()
-        ..set<ChatData>(ChatData())
+        ..set<ChatData>(useCase.data)
         ..set<AgentsUseCase>(useCase)
         ..set<ProviderUseCase>(provider);
     });
@@ -285,23 +308,18 @@ void main() {
     });
 
     test('Cancel targets an active participant when the primary is idle', () {
-      when(() => useCase.viewedSessionId).thenReturn('call');
+      useCase.show(id: 'call');
       when(
         () => useCase.capabilitiesOf('call'),
       ).thenReturn(SessionCapabilities.participant);
-      when(
-        () => useCase.conversationStateOf('call'),
-      ).thenReturn(_turnInProgress());
-      when(() => useCase.hasQueuedFollowUpsFor('call')).thenReturn(false);
+      useCase.show(conversation: _turnInProgress());
       state.handleInput(const Cancel());
       verify(() => useCase.cancelTurn('call')).called(1);
       verifyNever(() => useCase.cancelTurn(primaryAgentSessionId));
     });
 
     test("Cancel stops the viewed agent's jobs instead of a turn", () {
-      when(() => useCase.conversationState).thenReturn(_idleState());
       final tools = _MockToolsUseCase();
-      when(() => useCase.viewedSessionId).thenReturn(primaryAgentSessionId);
       when(
         () => tools.stopJobsOf(primaryAgentSessionId),
       ).thenReturn(const JobsStopping());
@@ -314,7 +332,7 @@ void main() {
         );
       addTearDown(zoneLogic.dispose);
       state.createFakeContext()
-        ..set<ChatData>(ChatData())
+        ..set<ChatData>(useCase.data)
         ..set<AgentsUseCase>(useCase)
         ..set<ProviderUseCase>(provider)
         ..set<ToolsUseCase>(tools)
@@ -357,16 +375,12 @@ void main() {
       when(
         () => sandbox.pendingApproval,
       ).thenAnswer((_) => _seeded<ApprovalRequest?>(null));
-      data = ChatData();
+      data = useCase.data;
       selectionLogic = SelectionLogic()
         ..start()
         ..input(const TimelineShapeChanged([0, 0, 0, 0]));
       zoneLogic = AgentsZoneLogic()..start();
-      when(() => useCase.viewedSessionId).thenReturn(primaryAgentSessionId);
-      when(
-        () => useCase.conversationStateOf(any()),
-      ).thenReturn(_idleState(timelineItems: _twoExchanges()));
-      when(() => useCase.viewedSessionId).thenReturn(primaryAgentSessionId);
+      useCase.show(conversation: _idleState(timelineItems: _twoExchanges()));
       when(() => useCase.canRewind).thenReturn(true);
       when(() => useCase.hasRunningSubagents(any())).thenReturn(false);
       when(
@@ -540,7 +554,7 @@ void main() {
       });
 
       test('is refused while a subagent is viewed', () {
-        when(() => useCase.viewedSessionId).thenReturn('subagent:x');
+        useCase.show(id: 'subagent:x');
 
         final t = state.handleInput(const EnterRewind());
 
@@ -558,8 +572,8 @@ void main() {
       });
 
       test('is refused with no user message to rewind to', () {
-        when(() => useCase.conversationStateOf(any())).thenReturn(
-          _idleState(
+        useCase.show(
+          conversation: _idleState(
             timelineItems: [
               _assistant([_para('a')]),
             ],
@@ -654,12 +668,11 @@ void main() {
       });
 
       test('a participant selection exits rewind before the next key', () {
-        when(() => useCase.viewedSessionId).thenReturn('call');
         when(
           () => useCase.capabilitiesOf('call'),
         ).thenReturn(SessionCapabilities.participant);
         final transition = state.handleInput(
-          const ViewedSessionChanged('call'),
+          ViewedSessionChanged(observed(id: 'call')),
         );
 
         expect(transition.stateType, ReadyState);
@@ -668,9 +681,8 @@ void main() {
       });
 
       test('a stale selection cannot move focus or end rewind', () {
-        when(() => useCase.viewedSessionId).thenReturn(primaryAgentSessionId);
         final transition = state.handleInput(
-          const ViewedSessionChanged('call'),
+          ViewedSessionChanged(observed(id: 'call', openId: 'old')),
         );
 
         expect(transition.stateType, RewindingState);
@@ -678,7 +690,7 @@ void main() {
       });
 
       test('confirming during a session switch cannot cut primary history', () {
-        when(() => useCase.viewedSessionId).thenReturn('call');
+        useCase.show(id: 'call');
         final transition = state.handleInput(const ConfirmRewind());
 
         expect(transition.stateType, ReadyState);
@@ -695,9 +707,8 @@ void main() {
 
       test('a follow-up that joined a turn is neither hopped to nor cut '
           'back to', () {
-        when(() => useCase.viewedSessionId).thenReturn(primaryAgentSessionId);
-        when(() => useCase.conversationStateOf(any())).thenReturn(
-          _idleState(
+        useCase.show(
+          conversation: _idleState(
             timelineItems: [
               _msg('m1', turn: 1),
               _assistant([_para('a')], running: false, id: 'a1', turn: 1),
@@ -799,7 +810,7 @@ void main() {
         final warning = RewindConfirmation(_second, {'job'});
         when(() => useCase.rewindTo(_second)).thenAnswer((_) async => warning);
         state.handleInput(const ConfirmRewind());
-        when(() => useCase.conversationStateOf(any())).thenReturn(_idleState());
+        useCase.show(conversation: _idleState());
         await pumpEventQueue();
         final result = ctx.inputs.whereType<RewindResolved>().single;
         expect(state.handleInput(result).stateType, ReadyState);
@@ -831,7 +842,6 @@ void main() {
 
       test('an unsolicited in-flight turn rides into TurnActiveState', () {
         final turn = _turnInProgress();
-        when(() => useCase.conversationState).thenReturn(turn);
 
         final t = state.handleInput(ConversationStateChanged(turn));
 
@@ -840,7 +850,6 @@ void main() {
 
       test('an idle change keeps rewinding', () {
         final idle = _idleState();
-        when(() => useCase.conversationState).thenReturn(idle);
 
         final t = state.handleInput(ConversationStateChanged(idle));
 
@@ -871,7 +880,7 @@ void main() {
       useCase = _MockAgentsUseCase();
       provider = _MockProviderUseCase();
       state.createFakeContext()
-        ..set<ChatData>(ChatData())
+        ..set<ChatData>(useCase.data)
         ..set<AgentsUseCase>(useCase)
         ..set<ProviderUseCase>(provider);
       when(() => useCase.addSystemMessage(any())).thenReturn(null);
@@ -916,7 +925,7 @@ void main() {
       state = InitializingState();
       useCase = _MockAgentsUseCase();
       provider = _MockProviderUseCase();
-      data = ChatData();
+      data = useCase.data;
       ctx = state.createFakeContext()
         ..set<ChatData>(data)
         ..set<AgentsUseCase>(useCase)
@@ -975,7 +984,7 @@ void main() {
       useCase = _MockAgentsUseCase();
       provider = _MockProviderUseCase();
       state.createFakeContext()
-        ..set<ChatData>(ChatData())
+        ..set<ChatData>(useCase.data)
         ..set<AgentsUseCase>(useCase)
         ..set<ProviderUseCase>(provider);
     });
@@ -1006,14 +1015,13 @@ void main() {
       useCase = _MockAgentsUseCase();
       provider = _MockProviderUseCase();
       state.createFakeContext()
-        ..set<ChatData>(ChatData())
+        ..set<ChatData>(useCase.data)
         ..set<AgentsUseCase>(useCase)
         ..set<ProviderUseCase>(provider);
     });
 
     test('returns idle when no turn is in progress', () {
-      when(() => useCase.viewedSessionId).thenReturn(primaryAgentSessionId);
-      when(() => useCase.conversationStateOf(any())).thenReturn(_idleState());
+      useCase.show(conversation: _idleState());
       expect(state.phase, ChatPhase.idle);
     });
 
@@ -1027,10 +1035,7 @@ void main() {
       final activity = entry.key;
       final phase = entry.value;
       test('presents ${activity.name} as ${phase.name}', () {
-        when(() => useCase.viewedSessionId).thenReturn(primaryAgentSessionId);
-        when(
-          () => useCase.conversationStateOf(any()),
-        ).thenReturn(_turnInProgress(activity: activity));
+        useCase.show(conversation: _turnInProgress(activity: activity));
         expect(state.phase, phase);
       });
     }
@@ -1051,21 +1056,18 @@ void main() {
         ..start()
         ..input(const TimelineShapeChanged([0, 0]));
       ctx = state.createFakeContext()
-        ..set<ChatData>(ChatData())
+        ..set<ChatData>(useCase.data)
         ..set<AgentsUseCase>(useCase)
         ..set<ProviderUseCase>(provider)
         ..set<SelectionLogic>(selectionLogic)
         ..set<InspectorLogic>(InspectorLogic()..start());
-      when(() => useCase.viewedSessionId).thenReturn(primaryAgentSessionId);
-      when(() => useCase.conversationStateOf(any())).thenReturn(_idleState());
+      useCase.show(conversation: _idleState());
       when(() => useCase.cancel()).thenReturn(null);
     });
 
     tearDown(() => selectionLogic.dispose());
 
     test('rides an in-flight turn', () {
-      when(() => useCase.conversationState).thenReturn(_turnInProgress());
-
       final t = state.handleInput(ConversationStateChanged(_turnInProgress()));
 
       expect(t.stateType, TurnActiveState);
@@ -1076,10 +1078,7 @@ void main() {
     test('a queued message starting the next turn takes the inspector that '
         'showed the last', () {
       void observe(TurnInProgress conversation) {
-        when(() => useCase.conversationState).thenReturn(conversation);
-        when(
-          () => useCase.conversationStateOf(any()),
-        ).thenReturn(conversation);
+        useCase.show(conversation: conversation);
         state.handleInput(ConversationStateChanged(conversation));
       }
 
@@ -1108,17 +1107,13 @@ void main() {
     });
 
     test('ignores an idle that landed before the turn was seen', () {
-      when(() => useCase.conversationState).thenReturn(_idleState());
-
       final t = state.handleInput(ConversationStateChanged(_idleState()));
 
       expect(t.stateType, TurnActiveState);
     });
 
     test('settles into ReadyState once the seen turn finishes', () {
-      when(() => useCase.conversationState).thenReturn(_turnInProgress());
       state.handleInput(ConversationStateChanged(_turnInProgress()));
-      when(() => useCase.conversationState).thenReturn(_idleState());
 
       final t = state.handleInput(ConversationStateChanged(_idleState()));
 
@@ -1134,7 +1129,6 @@ void main() {
           message: 'nope',
         ),
       );
-      when(() => useCase.conversationState).thenReturn(failed);
 
       final t = state.handleInput(const ConversationStateChanged(failed));
 
@@ -1160,11 +1154,10 @@ void main() {
     setUp(() {
       state = TurnActiveState();
       useCase = _MockAgentsUseCase();
-      data = ChatData();
+      data = useCase.data;
       state.createFakeContext()
         ..set<ChatData>(data)
         ..set<AgentsUseCase>(useCase);
-      when(() => useCase.viewedSessionId).thenReturn(primaryAgentSessionId);
       when(
         () => useCase.interruptTurn(primaryAgentSessionId),
       ).thenAnswer((_) async => const InterruptionAccepted());
@@ -1176,10 +1169,6 @@ void main() {
     );
 
     test('with nothing queued, cancels the turn', () {
-      when(
-        () => useCase.hasQueuedFollowUpsFor(primaryAgentSessionId),
-      ).thenReturn(false);
-
       final t = press(Duration.zero);
 
       expect(t.stateType, TurnActiveState);
@@ -1189,9 +1178,12 @@ void main() {
     });
 
     test('with follow-ups queued, interrupts and arms the chord', () {
-      when(
-        () => useCase.hasQueuedFollowUpsFor(primaryAgentSessionId),
-      ).thenReturn(true);
+      useCase.show(
+        queue: FollowUpQueueState(
+          waiting: const [],
+          drafts: const [UserDraft('later')],
+        ),
+      );
 
       press(Duration.zero);
 
@@ -1201,9 +1193,12 @@ void main() {
     });
 
     test('a second Escape inside the window cancels', () {
-      when(
-        () => useCase.hasQueuedFollowUpsFor(primaryAgentSessionId),
-      ).thenReturn(true);
+      useCase.show(
+        queue: FollowUpQueueState(
+          waiting: const [],
+          drafts: const [UserDraft('later')],
+        ),
+      );
       press(Duration.zero);
 
       press(escapeChordWindow);
@@ -1214,9 +1209,12 @@ void main() {
     });
 
     test('a second Escape past the window interrupts again', () {
-      when(
-        () => useCase.hasQueuedFollowUpsFor(primaryAgentSessionId),
-      ).thenReturn(true);
+      useCase.show(
+        queue: FollowUpQueueState(
+          waiting: const [],
+          drafts: const [UserDraft('later')],
+        ),
+      );
       press(Duration.zero);
       final late = escapeChordWindow + const Duration(milliseconds: 1);
 
@@ -1228,9 +1226,12 @@ void main() {
     });
 
     test('a refused interrupt changes nothing', () {
-      when(
-        () => useCase.hasQueuedFollowUpsFor(primaryAgentSessionId),
-      ).thenReturn(true);
+      useCase.show(
+        queue: FollowUpQueueState(
+          waiting: const [],
+          drafts: const [UserDraft('later')],
+        ),
+      );
       when(() => useCase.interruptTurn(primaryAgentSessionId)).thenAnswer(
         (_) async => const InterruptionRejected(
           reason: AgentRuntimeRejectionReason.compacting,
@@ -1244,9 +1245,12 @@ void main() {
     });
 
     test('leaving the state disarms the chord', () {
-      when(
-        () => useCase.hasQueuedFollowUpsFor(primaryAgentSessionId),
-      ).thenReturn(true);
+      useCase.show(
+        queue: FollowUpQueueState(
+          waiting: const [],
+          drafts: const [UserDraft('later')],
+        ),
+      );
       press(Duration.zero);
 
       state.exit();
@@ -1264,12 +1268,11 @@ void main() {
       state = TurnActiveState();
       useCase = _MockAgentsUseCase();
       ctx = state.createFakeContext()
-        ..set<ChatData>(ChatData())
+        ..set<ChatData>(useCase.data)
         ..set<AgentsUseCase>(useCase)
         ..set<SelectionLogic>(SelectionLogic()..start())
         ..set<InspectorLogic>(InspectorLogic()..start());
-      when(() => useCase.viewedSessionId).thenReturn(primaryAgentSessionId);
-      when(() => useCase.conversationStateOf(any())).thenReturn(_idleState());
+      useCase.show(conversation: _idleState());
       when(() => useCase.canSubmit).thenReturn(true);
       when(
         () => useCase.submit(
@@ -1280,7 +1283,7 @@ void main() {
     });
 
     test('a primary turn does not prevent typing to a participant', () async {
-      when(() => useCase.viewedSessionId).thenReturn('call');
+      useCase.show(id: 'call');
       when(
         () => useCase.capabilitiesOf('call'),
       ).thenReturn(SessionCapabilities.participant);
@@ -1288,16 +1291,15 @@ void main() {
       verify(
         () => useCase.submit(message: 'new question', to: 'call'),
       ).called(1);
-      when(() => useCase.viewedSessionId).thenReturn(primaryAgentSessionId);
       await ctx.task;
       state.handleInput(ctx.inputs.whereType<SubmissionResolved>().single);
-      final accepted = ctx.outputs.single as MessageAccepted;
+      final accepted = ctx.outputs.whereType<MessageAccepted>().single;
       expect(accepted.id, 'call');
       expect(accepted.revision, 3);
     });
 
     test('a read-only worker declines text and cancel', () {
-      when(() => useCase.viewedSessionId).thenReturn('worker');
+      useCase.show(id: 'worker');
       state
         ..handleInput(const Submit('secret'))
         ..handleInput(const Cancel());
@@ -1353,9 +1355,8 @@ void main() {
       state = TurnActiveState();
       useCase = _MockAgentsUseCase();
       ctx = state.createFakeContext()
-        ..set<ChatData>(ChatData())
+        ..set<ChatData>(useCase.data)
         ..set<AgentsUseCase>(useCase);
-      when(() => useCase.viewedSessionId).thenReturn(primaryAgentSessionId);
     });
 
     test('hands the queued draft back', () {
@@ -1387,7 +1388,7 @@ void main() {
       provider = _MockProviderUseCase();
       when(() => useCase.cancel()).thenReturn(null);
       state.createFakeContext()
-        ..set<ChatData>(ChatData())
+        ..set<ChatData>(useCase.data)
         ..set<AgentsUseCase>(useCase)
         ..set<ProviderUseCase>(provider);
     });
@@ -1427,7 +1428,7 @@ void main() {
       useCase = _MockAgentsUseCase();
       provider = _MockProviderUseCase();
       ctx = state.createFakeContext()
-        ..set<ChatData>(ChatData())
+        ..set<ChatData>(useCase.data)
         ..set<AgentsUseCase>(useCase)
         ..set<ProviderUseCase>(provider);
     });
@@ -1440,9 +1441,8 @@ void main() {
       ctx
         ..set<SelectionLogic>(selectionLogic)
         ..set<InspectorLogic>(inspectorLogic);
-      when(() => useCase.viewedSessionId).thenReturn(primaryAgentSessionId);
-      when(() => useCase.conversationStateOf(any())).thenReturn(
-        ConversationIdle(
+      useCase.show(
+        conversation: ConversationIdle(
           timeline: ConversationTimeline.of(_twoMessages()),
           conversationPhase: ConversationPhase.idle,
         ),
@@ -1526,12 +1526,11 @@ void main() {
       state = ReadyState();
       useCase = _MockAgentsUseCase();
       sandbox = _MockSandboxUseCase();
-      data = ChatData();
+      data = useCase.data;
       ctx = state.createFakeContext()
         ..set<ChatData>(data)
         ..set<AgentsUseCase>(useCase)
         ..set<SandboxUseCase>(sandbox);
-      when(() => useCase.viewedSessionId).thenReturn(primaryAgentSessionId);
       when(
         () => sandbox.readiness,
       ).thenAnswer((_) => _seeded(const SandboxReady()));
@@ -1560,7 +1559,7 @@ void main() {
 
     test('names the viewed agent, or the primary when no agent has its '
         'id', () {
-      when(() => useCase.viewedSessionId).thenReturn('subagent:x');
+      useCase.show(id: 'subagent:x');
       when(
         () => useCase.nameOf('subagent:x'),
       ).thenReturn(const AgentName('SCOUT'));
@@ -1571,7 +1570,7 @@ void main() {
     });
 
     test('a read-only agent hides setup and the composer', () {
-      when(() => useCase.viewedSessionId).thenReturn('subagent:x');
+      useCase.show(id: 'subagent:x');
       when(
         () => sandbox.readiness,
       ).thenAnswer((_) => _seeded(const SandboxAwaitingInitialization()));
@@ -1617,7 +1616,7 @@ void main() {
     });
 
     test('an permission request is put even while viewing a subagent', () {
-      when(() => useCase.viewedSessionId).thenReturn('subagent:x');
+      useCase.show(id: 'subagent:x');
       data.pendingApproval = _writeAsk;
 
       expect(state.composer, isA<ApprovalPrompt>());
@@ -1736,7 +1735,7 @@ void main() {
       state = ReadyState();
       useCase = _MockAgentsUseCase();
       provider = _MockProviderUseCase();
-      data = ChatData();
+      data = useCase.data;
       selectionLogic = SelectionLogic()
         ..start()
         // Observed, position at the tail (1, 0).
@@ -1750,13 +1749,7 @@ void main() {
         ..set<ProviderUseCase>(provider)
         ..set<SelectionLogic>(selectionLogic)
         ..set<InspectorLogic>(inspectorLogic);
-      when(
-        () => useCase.conversationState,
-      ).thenReturn(_idleState(timelineItems: _twoMessages()));
-      when(() => useCase.viewedSessionId).thenReturn(primaryAgentSessionId);
-      when(
-        () => useCase.conversationStateOf(any()),
-      ).thenReturn(_idleState(timelineItems: _twoMessages()));
+      useCase.show(conversation: _idleState(timelineItems: _twoMessages()));
     });
 
     tearDown(() {
@@ -1788,9 +1781,7 @@ void main() {
           _assistant([_para('a')], running: false, id: 'a1', turn: 1),
           _assistant([_para('b')], running: false, id: 'a2', turn: 1),
         ];
-        when(
-          () => useCase.conversationStateOf(any()),
-        ).thenReturn(_idleState(timelineItems: thread));
+        useCase.show(conversation: _idleState(timelineItems: thread));
         inspectorLogic.input(TimelineReshaped(ConversationTimeline.of(thread)));
         state
           ..handleInput(const SelectTimelineItem(0))
@@ -1808,9 +1799,7 @@ void main() {
             _msg('m1', turn: 1),
             _assistant([_para('a')], running: false, id: 'a1', turn: 1),
           ];
-          when(
-            () => useCase.conversationStateOf(any()),
-          ).thenReturn(_idleState(timelineItems: exchange));
+          useCase.show(conversation: _idleState(timelineItems: exchange));
           inspectorLogic
             ..input(TimelineReshaped(ConversationTimeline.of(exchange)))
             ..input(const ShowSubmittedTurn());
@@ -1850,9 +1839,7 @@ void main() {
           _msg('m3', turn: 3),
           _assistant([_para('c')], id: 'a3', turn: 3),
         ];
-        when(
-          () => useCase.conversationStateOf(any()),
-        ).thenReturn(_idleState(timelineItems: thread));
+        useCase.show(conversation: _idleState(timelineItems: thread));
         inspectorLogic.input(TimelineReshaped(ConversationTimeline.of(thread)));
         state
           ..handleInput(const SelectTimelineItem(0))
@@ -1993,9 +1980,10 @@ void main() {
         () async {
           stubSubmit();
           state.handleInput(const SelectTimelineItem(0)); // read an old message
-          when(() => useCase.viewedSessionId).thenReturn(primaryAgentSessionId);
-          when(() => useCase.conversationStateOf(any())).thenReturn(
-            _idleState(timelineItems: [_msg('m1'), _msg('m2'), _msg('m3')]),
+          useCase.show(
+            conversation: _idleState(
+              timelineItems: [_msg('m1'), _msg('m2'), _msg('m3')],
+            ),
           );
 
           final t = state.handleInput(const Submit('hi'));
@@ -2013,9 +2001,10 @@ void main() {
       test('shows the turn the sent message opened', () async {
         stubSubmit();
         state.handleInput(const SelectTimelineItem(0));
-        when(() => useCase.viewedSessionId).thenReturn(primaryAgentSessionId);
-        when(() => useCase.conversationStateOf(any())).thenReturn(
-          _idleState(timelineItems: [_msg('m1'), _msg('m2'), _msg('m3')]),
+        useCase.show(
+          conversation: _idleState(
+            timelineItems: [_msg('m1'), _msg('m2'), _msg('m3')],
+          ),
         );
 
         state.handleInput(const Submit('hi'));
@@ -2030,9 +2019,10 @@ void main() {
       test('advances a tail-following cursor onto the sent message', () async {
         stubSubmit();
         // No click — the cursor starts on the tail (1, 0), following.
-        when(() => useCase.viewedSessionId).thenReturn(primaryAgentSessionId);
-        when(() => useCase.conversationStateOf(any())).thenReturn(
-          _idleState(timelineItems: [_msg('m1'), _msg('m2'), _msg('m3')]),
+        useCase.show(
+          conversation: _idleState(
+            timelineItems: [_msg('m1'), _msg('m2'), _msg('m3')],
+          ),
         );
 
         state.handleInput(const Submit('hi'));
@@ -2044,9 +2034,8 @@ void main() {
 
       test('reclaims the zone by clearing settled subagents on send', () async {
         stubSubmit();
-        when(() => useCase.viewedSessionId).thenReturn(primaryAgentSessionId);
-        when(() => useCase.conversationStateOf(any())).thenReturn(
-          _idleState(timelineItems: [_msg('m1')]),
+        useCase.show(
+          conversation: _idleState(timelineItems: [_msg('m1')]),
         );
 
         state.handleInput(const Submit('hi'));
@@ -2079,8 +2068,7 @@ void main() {
       });
 
       test('selectedTimelineItem is null for an empty timeline', () {
-        when(() => useCase.viewedSessionId).thenReturn(primaryAgentSessionId);
-        when(() => useCase.conversationStateOf(any())).thenReturn(_idleState());
+        useCase.show(conversation: _idleState());
         expect(state.selectedTimelineItem, isNull);
       });
     });
@@ -2120,19 +2108,6 @@ void main() {
       when(() => useCase.addSystemMessage(any())).thenReturn(null);
       when(() => useCase.debugView).thenAnswer((_) => _seeded(false));
       when(
-        () => useCase.viewedSessionStream,
-      ).thenAnswer((_) => _seeded(primaryAgentSessionId));
-      when(() => useCase.viewedSessionId).thenReturn(primaryAgentSessionId);
-      when(
-        () => useCase.conversationStreamOf(any()),
-      ).thenAnswer((_) => const Stream.empty());
-      when(
-        () => useCase.followUpsStateOf(any()),
-      ).thenReturn(FollowUpQueueState.empty);
-      when(
-        () => useCase.followUpsOf(any()),
-      ).thenAnswer((_) => const Stream.empty());
-      when(
         () => tools.backgroundJobs,
       ).thenAnswer(
         (_) => _seeded(const <AgentSessionId, List<JobRunningInBackground>>{}),
@@ -2143,17 +2118,23 @@ void main() {
       final jobs = _seeded(<AgentSessionId, List<JobRunningInBackground>>{
         primaryAgentSessionId: const [
           JobRunningInBackground(
-            conversationId: 'conversation',
-            agentId: 'agent',
-            callId: 'c-1',
+            identity: ToolCallIdentity(
+              conversationId: 'conversation',
+              agentId: 'agent',
+              responseId: 'r',
+              callId: 'c-1',
+            ),
             toolName: 'bash',
           ),
         ],
         'sub-1': const [
           JobRunningInBackground(
-            conversationId: 'conversation',
-            agentId: 'agent',
-            callId: 'c-3',
+            identity: ToolCallIdentity(
+              conversationId: 'conversation',
+              agentId: 'agent',
+              responseId: 'r',
+              callId: 'c-3',
+            ),
             toolName: 'fetch',
           ),
         ],
@@ -2200,9 +2181,12 @@ void main() {
         status: WorkerStatus.running,
       );
       const job = JobRunningInBackground(
-        conversationId: 'conversation',
-        agentId: 'scout',
-        callId: 'call-1',
+        identity: ToolCallIdentity(
+          conversationId: 'conversation',
+          agentId: 'scout',
+          responseId: 'r',
+          callId: 'call-1',
+        ),
         toolName: 'bash',
       );
       final scoutTimeline = [
@@ -2226,15 +2210,15 @@ void main() {
             'scout': [job],
           }),
         );
-        when(() => useCase.viewedSessionId).thenAnswer((_) => viewed);
         when(() => useCase.viewSession(any())).thenAnswer((invocation) {
           viewed = invocation.positionalArguments.first as AgentSessionId;
+          useCase.show(
+            id: viewed,
+            conversation: _idleState(
+              timelineItems: viewed == 'scout' ? scoutTimeline : const [],
+            ),
+          );
         });
-        when(() => useCase.conversationStateOf(any())).thenAnswer(
-          (_) => _idleState(
-            timelineItems: viewed == 'scout' ? scoutTimeline : const [],
-          ),
-        );
         when(
           () => useCase.endSubagent(any()),
         ).thenReturn(const AgentStopping());
@@ -2322,7 +2306,7 @@ void main() {
         expect(viewed, past.id);
         clearInteractions(useCase);
 
-        viewed = live.id;
+        useCase.show(id: live.id);
         roster.add(const [live]);
         await pumpEventQueue();
 
@@ -2385,12 +2369,7 @@ void main() {
     });
 
     test('reads the queue live and repaints as it changes', () async {
-      final followUps = _seeded(FollowUpQueueState.empty);
       when(() => provider.status).thenReturn(_unconfigured);
-      when(() => useCase.followUpsOf(any())).thenAnswer((_) => followUps);
-      when(
-        () => useCase.followUpsStateOf(any()),
-      ).thenAnswer((_) => followUps.value);
       final logic =
           ChatLogic(
               useCase: useCase,
@@ -2410,11 +2389,11 @@ void main() {
       addTearDown(binding.dispose);
       expect(logic.value.followUps, FollowUpQueueState.empty);
 
-      const queued = FollowUpQueueState(
+      final queued = FollowUpQueueState(
         waiting: [],
-        drafts: [UserDraft('later')],
+        drafts: [const UserDraft('later')],
       );
-      followUps.add(queued);
+      useCase.show(queue: queued);
       await pumpEventQueue();
 
       expect(logic.value.followUps, queued);
@@ -2422,22 +2401,7 @@ void main() {
     });
 
     test('follows the session the view points at, as it changes', () async {
-      final viewed = _seeded(primaryAgentSessionId);
-      final subagentStates = StreamController<ConversationState>.broadcast();
-      addTearDown(subagentStates.close);
-      final subagentQueue = _seeded(FollowUpQueueState.empty);
       when(() => provider.status).thenReturn(_unconfigured);
-      when(() => useCase.viewedSessionStream).thenAnswer((_) => viewed);
-      when(() => useCase.viewedSessionId).thenAnswer((_) => viewed.value);
-      when(
-        () => useCase.followUpsStateOf('subagent:a'),
-      ).thenAnswer((_) => subagentQueue.value);
-      when(
-        () => useCase.conversationStreamOf('subagent:a'),
-      ).thenAnswer((_) => subagentStates.stream);
-      when(
-        () => useCase.followUpsOf('subagent:a'),
-      ).thenAnswer((_) => subagentQueue);
       final logic =
           ChatLogic(
               useCase: useCase,
@@ -2458,27 +2422,31 @@ void main() {
       await pumpEventQueue();
       repaints.clear();
 
-      viewed.add('subagent:a');
-      await pumpEventQueue();
-      subagentStates.add(_idleState());
-      const queued = FollowUpQueueState(
-        waiting: [],
-        drafts: [UserDraft('for a')],
+      final queued = FollowUpQueueState(
+        waiting: const [],
+        drafts: const [UserDraft('for a')],
       );
-      subagentQueue.add(queued);
+      final answer = _turnInProgress(timelineItems: _twoMessages());
+      useCase.show(id: 'subagent:a', conversation: answer, queue: queued);
       await pumpEventQueue();
-
       expect(repaints, isNotEmpty);
-      expect(logic.value.followUps, queued);
+      expect(logic.value.viewed, same(answer));
+      expect(logic.value.followUps, same(queued));
 
-      // Back on the primary, the subagent's streams no longer reach us.
-      viewed.add(primaryAgentSessionId);
+      useCase.selection.add(
+        const AgentUnavailable(openId: 'open', agentId: 'subagent:a'),
+      );
+      await pumpEventQueue();
+      expect(logic.value.timelineItems, isEmpty);
+      expect(logic.value.readonly, isTrue);
+
+      useCase.selection.add(observed());
       await pumpEventQueue();
       repaints.clear();
-      subagentStates.add(_idleState());
-      subagentQueue.add(FollowUpQueueState.empty);
+      useCase.selection.add(
+        observed(openId: 'old', conversation: answer, queue: queued),
+      );
       await pumpEventQueue();
-
       expect(repaints, isEmpty);
       expect(logic.value.followUps, FollowUpQueueState.empty);
       expect(logic.value.viewedSessionId, primaryAgentSessionId);
@@ -2517,12 +2485,7 @@ void main() {
 
     test('an activated excerpt reveals its row in the chat', () {
       when(() => provider.status).thenReturn(_ready());
-      when(
-        () => useCase.conversationStateOf(any()),
-      ).thenReturn(_idleState(timelineItems: _twoExchanges()));
-      when(
-        () => useCase.conversationState,
-      ).thenReturn(_idleState(timelineItems: _twoExchanges()));
+      useCase.show(conversation: _idleState(timelineItems: _twoExchanges()));
       final logic =
           ChatLogic(
               useCase: useCase,
@@ -2707,9 +2670,7 @@ void main() {
       ProviderStatus current = _ready();
       when(() => provider.status).thenAnswer((_) => current);
       when(() => provider.statusStream).thenAnswer((_) => statuses.stream);
-      when(() => useCase.viewedSessionId).thenReturn(primaryAgentSessionId);
-      when(() => useCase.conversationStateOf(any())).thenReturn(_idleState());
-      when(() => useCase.conversationState).thenReturn(_idleState());
+      useCase.show(conversation: _idleState());
 
       final logic =
           ChatLogic(
@@ -2771,9 +2732,7 @@ void main() {
       when(
         () => useCase.conversationStream,
       ).thenAnswer((_) => conversation.stream);
-      when(() => useCase.viewedSessionId).thenReturn(primaryAgentSessionId);
-      when(() => useCase.conversationStateOf(any())).thenReturn(withCard);
-      when(() => useCase.conversationState).thenReturn(withCard);
+      useCase.show(conversation: withCard);
 
       final logic =
           ChatLogic(
@@ -2806,9 +2765,7 @@ void main() {
       final replacements = StreamController<ComposerDraft?>();
       addTearDown(replacements.close);
       when(() => provider.status).thenReturn(_ready());
-      when(() => useCase.viewedSessionId).thenReturn(primaryAgentSessionId);
-      when(() => useCase.conversationStateOf(any())).thenReturn(_idleState());
-      when(() => useCase.conversationState).thenReturn(_idleState());
+      useCase.show(conversation: _idleState());
       when(
         () => useCase.drafts,
       ).thenAnswer((_) => replacements.stream);
@@ -2845,12 +2802,7 @@ void main() {
       final requests = StreamController<void>();
       addTearDown(requests.close);
       when(() => provider.status).thenReturn(_ready());
-      when(() => useCase.viewedSessionId).thenReturn(primaryAgentSessionId);
-      when(
-        () => useCase.conversationStateOf(any()),
-      ).thenReturn(_idleState(timelineItems: _twoExchanges()));
-      when(() => useCase.conversationState).thenReturn(_idleState());
-      when(() => useCase.viewedSessionId).thenReturn(primaryAgentSessionId);
+      useCase.show(conversation: _idleState(timelineItems: _twoExchanges()));
       when(() => useCase.canRewind).thenReturn(true);
       when(() => useCase.rewindRequests).thenAnswer((_) => requests.stream);
       when(() => useCase.reasoningMode).thenAnswer((_) => _seeded('auto'));
@@ -2880,8 +2832,7 @@ void main() {
 
     test('re-routes when the provider settled before reconnecting began', () {
       when(() => provider.status).thenReturn(_ready());
-      when(() => useCase.viewedSessionId).thenReturn(primaryAgentSessionId);
-      when(() => useCase.conversationStateOf(any())).thenReturn(_idleState());
+      useCase.show(conversation: _idleState());
 
       final logic =
           ChatLogic(
@@ -2917,12 +2868,6 @@ void main() {
         when(
           () => useCase.conversationStream,
         ).thenAnswer((_) => conversation.stream);
-        when(
-          () => useCase.conversationState,
-        ).thenAnswer((_) => currentConversation);
-        when(
-          () => useCase.conversationStateOf(any()),
-        ).thenAnswer((_) => currentConversation);
         when(() => useCase.failure).thenAnswer(
           (_) => switch (currentConversation) {
             ConversationIdle(:final failure) => failure,
@@ -2954,6 +2899,7 @@ void main() {
 
       Future<void> converse(ConversationState state) {
         currentConversation = state;
+        useCase.show(conversation: state);
         conversation.add(state);
         return settle();
       }
@@ -3033,14 +2979,17 @@ void main() {
 }
 
 JobRunningInBackground _job(String callId) => JobRunningInBackground(
-  conversationId: 'conversation',
-  agentId: primaryAgentSessionId,
-  callId: callId,
+  identity: ToolCallIdentity(
+    conversationId: 'conversation',
+    agentId: primaryAgentSessionId,
+    responseId: 'r',
+    callId: callId,
+  ),
   toolName: 'bash',
 );
 
-BehaviorSubject<T> _seeded<T>(T value) {
-  final subject = BehaviorSubject<T>.seeded(value);
+BehaviorSubject<T> _seeded<T>(T value, {bool sync = false}) {
+  final subject = BehaviorSubject<T>.seeded(value, sync: sync);
   addTearDown(subject.close);
   return subject;
 }

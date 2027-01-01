@@ -8,7 +8,6 @@ import 'package:rxdart/rxdart.dart';
 import 'package:shell_repository/shell_repository.dart';
 import 'package:shell_use_case/src/shell_call_attachment.dart';
 import 'package:shell_use_case/src/shell_config_keys.dart';
-import 'package:shell_use_case/src/shell_tools.dart';
 import 'package:shell_use_case/src/shell_use_case.dart';
 import 'package:tool_protocol/tool_protocol.dart';
 
@@ -41,16 +40,53 @@ final class ShellCallIndex
   @override
   int get capacity => _config.resolve(_configKeys.inspectorHistory.global);
 
+  ToolOutput? _readable(
+    String agentId,
+    String callId, {
+    ToolCallIdentity? reader,
+  }) {
+    if (disposed) return null;
+    final key = _outputs.lookup(
+      agentId,
+      callId,
+      kind: ToolOutputKind.shell,
+      reader: reader,
+    );
+    if (key == null || key.readableBytes != null) return key;
+    return _live.value.containsKey(key.identity) ? key : null;
+  }
+
+  Future<ShellHistoryPage?> read(
+    ToolCallInvocation invocation,
+    String callId, {
+    required int at,
+  }) async {
+    final reader = invocation.identity;
+    final dispatch = invocation.dispatch;
+    if (dispatch != null) await dispatch.resumed;
+    final key = _readable(reader.agentId, callId, reader: reader);
+    if (key == null) return null;
+    final page = await _repository.readHistory(
+      _layout.toolOutput(key.identity),
+      readableBytes: key.readableBytes,
+      length: invocation.maxOutputChars,
+      at: at,
+    );
+    if (dispatch != null) await dispatch.resumed;
+    return _readable(reader.agentId, callId, reader: reader) == key
+        ? page
+        : null;
+  }
+
   @override
   Iterable<ToolOutput> newestKeys() => _outputs.newest.where(
-    (key) => key.toolName == bashName && key.readableBytes != null,
+    (key) => key.kind == ToolOutputKind.shell && key.readableBytes != null,
   );
 
   @override
   bool authorized(ToolOutput key) =>
-      key.toolName == bashName &&
       key.readableBytes != null &&
-      _outputs.lookup(key.identity.agentId, key.identity.callId) == key;
+      _readable(key.identity.agentId, key.identity.callId) == key;
 
   @override
   Future<RecordedShell?> load(ToolOutput key) async =>
@@ -74,10 +110,10 @@ final class ShellCallIndex
 
   Future<void> _settle(ToolCallIdentity identity, SingleUseShellEnd end) async {
     if (end.replay case final replay?) {
-      final key = _outputs.lookup(identity.agentId, identity.callId);
+      final key = _readable(identity.agentId, identity.callId);
       if (key == null ||
           key.identity != identity ||
-          !current(key) ||
+          key.readableBytes == null ||
           await _repository.historyExtent(_layout.toolOutput(identity)) !=
               key.readableBytes) {
         release(replay);
@@ -88,40 +124,23 @@ final class ShellCallIndex
     if (!disposed) _live.add({..._live.value}..remove(identity));
   }
 
-  bool active(ToolCallIdentity identity) =>
-      !disposed && _live.value.containsKey(identity);
-
   Stream<ShellCallAttachment> watch(
     String callId, {
     required String agentId,
   }) => Rx.combineLatest2(
     _outputs.watch(agentId, callId),
     _live,
-    (_, shells) {
-      final key = _outputs.lookup(agentId, callId);
-      if (key == null ||
-          key.toolName != bashName ||
-          key.readableBytes == null && !shells.containsKey(key.identity)) {
-        return null;
-      }
-      return key;
-    },
+    (_, _) => _readable(agentId, callId),
   ).distinct().switchMap(_attachments);
 
   Stream<ShellCallAttachment> _attachments(ToolOutput? key) async* {
-    if (key == null) {
+    if (key == null ||
+        _readable(key.identity.agentId, key.identity.callId) != key) {
       yield const ShellCallNone();
       return;
     }
-    final id = key.identity;
-    if (key.readableBytes == null &&
-        active(id) &&
-        _outputs.lookup(id.agentId, id.callId) == key) {
-      yield ShellCallLive(_live.value[id]!);
-      return;
-    }
-    if (!current(key)) {
-      yield const ShellCallNone();
+    if (key.readableBytes == null) {
+      yield ShellCallLive(_live.value[key.identity]!);
       return;
     }
     final warm = take(key);

@@ -15,9 +15,12 @@ SubagentSummary _subagent(
 
 JobRunningInBackground _job(String callId, {String toolName = 'bash'}) =>
     JobRunningInBackground(
-      conversationId: 'conversation',
-      agentId: 'agent',
-      callId: callId,
+      identity: ToolCallIdentity(
+        conversationId: 'conversation',
+        agentId: 'agent',
+        responseId: 'r',
+        callId: callId,
+      ),
       toolName: toolName,
     );
 

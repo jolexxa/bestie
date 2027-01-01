@@ -73,17 +73,24 @@ void main() {
 
     test('reads a settled job and its report', () {
       const report = DeliveredJobReport(
-        callId: 'tc1',
+        identity: ToolCallIdentity(
+          conversationId: 'conversation',
+          agentId: 'agent',
+          responseId: 'r',
+          callId: 'tc1',
+        ),
         toolName: 'bash',
         succeeded: false,
         body: '',
-        outstanding: 0,
         contribution: ExitContribution(status: ExitedWithCode(1)),
       );
       const job = JobRunningInBackground(
-        conversationId: 'conversation',
-        agentId: 'agent',
-        callId: 'tc1',
+        identity: ToolCallIdentity(
+          conversationId: 'conversation',
+          agentId: 'agent',
+          responseId: 'r',
+          callId: 'tc1',
+        ),
         toolName: 'bash',
       );
       expect(

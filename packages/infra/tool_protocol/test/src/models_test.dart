@@ -17,15 +17,17 @@ const _hunk = DiffHunk(
 void main() {
   group('ToolCallsAbandoned', () {
     test('names the calls an agent gave up', () {
-      const abandoned = ToolCallsAbandoned(
+      const identity = ToolCallIdentity(
         conversationId: 'conversation-1',
         agentId: 'agent-1',
-        callIds: ['call-1', 'call-2'],
+        responseId: 'r',
+        callId: 'call-1',
       );
-
-      expect(abandoned.conversationId, 'conversation-1');
-      expect(abandoned.agentId, 'agent-1');
-      expect(abandoned.callIds, ['call-1', 'call-2']);
+      final calls = {identity};
+      final abandoned = ToolCallsAbandoned(calls: calls);
+      calls.clear();
+      expect(abandoned.calls, {identity});
+      expect(abandoned.calls.clear, throwsUnsupportedError);
     });
   });
 
@@ -162,9 +164,12 @@ void main() {
   group('JobRunningInBackground', () {
     test('carries the call it came from and reads as its row does', () {
       const job = JobRunningInBackground(
-        conversationId: 'conversation',
-        agentId: 'agent',
-        callId: 'call-1',
+        identity: ToolCallIdentity(
+          conversationId: 'conversation',
+          agentId: 'agent',
+          responseId: 'r',
+          callId: 'call-1',
+        ),
         toolName: 'bash',
         labelTemplate: r'Running ${command}',
         labelArguments: {'command': 'sleep 30'},
@@ -272,25 +277,24 @@ void main() {
   });
 
   group('JobReport', () {
-    JobReport reportWith({required int outstanding}) => JobReport(
-      conversationId: 'conversation',
-      agentId: 'agent',
-      callId: 'call-1',
+    const report = JobReport(
+      identity: ToolCallIdentity(
+        conversationId: 'conversation',
+        agentId: 'agent',
+        responseId: 'r',
+        callId: 'call-1',
+      ),
       toolName: 'bash',
-      arguments: const {'command': 'ls'},
-      outcome: const JobSucceeded('done'),
-      outstanding: outstanding,
+      arguments: {'command': 'ls'},
+      outcome: JobSucceeded('done'),
     );
 
     test('addresses the agent that started its call', () {
-      final report = reportWith(outstanding: 2);
-
       expect(report.conversationId, 'conversation');
       expect(report.agentId, 'agent');
       expect(report.callId, 'call-1');
       expect(report.toolName, 'bash');
       expect(report.arguments, {'command': 'ls'});
-      expect(report.outstanding, 2);
     });
   });
 

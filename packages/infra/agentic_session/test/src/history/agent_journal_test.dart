@@ -131,9 +131,12 @@ void main() {
         id: 'job',
         timestamp: _time,
         job: const JobRunningInBackground(
-          conversationId: 'conversation',
-          agentId: 'agent',
-          callId: 'call-1',
+          identity: ToolCallIdentity(
+            conversationId: 'conversation',
+            agentId: 'agent',
+            responseId: 'r',
+            callId: 'call-1',
+          ),
           toolName: 'bash',
         ),
       ),
@@ -151,11 +154,15 @@ void main() {
         responseId: 2,
         reports: const [
           DeliveredJobReport(
-            callId: 'call',
+            identity: ToolCallIdentity(
+              conversationId: 'conversation',
+              agentId: 'agent',
+              responseId: 'r',
+              callId: 'call',
+            ),
             toolName: 'shell',
             succeeded: true,
             body: 'done',
-            outstanding: 1,
           ),
         ],
       ),
@@ -165,7 +172,7 @@ void main() {
     expect(entry.role, Role.user);
     final text = (entry.blocks.single as TranscriptParagraphBlock).text;
     expect(text, contains('<job id="call"'));
-    expect(text, contains('<pending>1 job still pending'));
+    expect(text, isNot(contains('<pending>')));
   });
 
   test('folds delivered agent messages into automated user context', () {
