@@ -143,6 +143,20 @@ void main() {
     expect(server.callsTo('/v1/chat/completions'), isEmpty);
   });
 
+  test('a server disconnect cannot free a prepared GPU launch', () async {
+    const reserve = ReserveGpu(id: 7, maxSnapshotBytes: 0);
+    expect(await connection.controlGpu(reserve), isA<GpuRefused>());
+    verify(server.launchLock.release).called(1);
+    await connection.attach();
+    expect(await connection.controlGpu(reserve), isA<GpuReserved>());
+    await connection.release();
+    await connection.controlGpu(const ReturnGpu(id: 8));
+    expect(await connection.controlGpu(reserve), isA<GpuRefused>());
+    verifyNever(server.launchLock.release);
+    await connection.controlGpu(const ReturnGpu(id: 7));
+    verify(server.launchLock.release).called(1);
+  });
+
   test('GPU commands only run while attached', () async {
     const command = ReturnGpu(id: 42);
     expect(await connection.controlGpu(command), isA<GpuRefused>());

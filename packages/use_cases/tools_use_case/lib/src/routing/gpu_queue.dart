@@ -62,18 +62,17 @@ final class GpuQueue implements GpuScheduler {
         break;
       }
       final batch = <_GpuJob>[];
-      while (_waiting.isNotEmpty) {
+      var confirmed = true;
+      while (confirmed && _waiting.isNotEmpty) {
         final job = _waiting.removeFirst();
         batch.add(job);
-        await job.run(_server, access as GpuAcquired);
-        if (!job.released) break;
+        confirmed = await job.run(_server, access as GpuAcquired);
       }
-      final confirmed = batch.every((job) => job.released);
       final release = await _server
           .returnGpu(access as GpuAcquired, confirmed: confirmed)
           .onError((error, _) => GpuReleaseFailed('$error'));
       for (final job in batch) {
-        job.finish(release, confirmed: confirmed);
+        job.finish();
       }
       if (release is GpuReleaseFailed) {
         _closed = true;
@@ -106,7 +105,6 @@ final class _GpuJob implements Job {
   Job? _active;
   bool stopped = false;
   late JobOutcome _result;
-  bool get released => _result is! JobReleaseUnknown;
 
   @override
   final Future<String> inBackground = Completer<String>().future;
@@ -122,18 +120,20 @@ final class _GpuJob implements Job {
     _active?.stop();
   }
 
-  Future<void> run(
+  /// The return value authorizes the next launch. Job settlement and
+  /// restoring the model are independent outcomes.
+  Future<bool> run(
     BuiltInServerRepository server,
     GpuAcquired reservation,
   ) async {
     if (stopped) {
       _result = const JobCanceled('GPU job cancelled.');
-      return;
+      return true;
     }
     final identity = _start.identity;
     if (!await server.bindGpuCall(reservation, identity)) {
-      _result = const JobReleaseUnknown('Could not confirm GPU reservation.');
-      return;
+      _result = const JobFailed('GPU reservation unavailable. Did not launch.');
+      return false;
     }
     try {
       if (stopped) {
@@ -148,24 +148,16 @@ final class _GpuJob implements Job {
     } finally {
       _active = null;
     }
-    if (released && !await server.releaseGpuCall(reservation, identity)) {
-      _result = const JobReleaseUnknown('Could not confirm GPU release.');
+    if (_result case JobReleaseUnknown(:final message)) {
+      _result = JobOutcomeUnknown(
+        '$message Verify the outcome before retrying. Run bestie gpu recover.',
+      );
+      return false;
     }
+    return server.releaseGpuCall(reservation, identity);
   }
 
-  // The server already holds the call on disk before launch. Loss of
-  // contact stops the batch, but recovery outlives this conversation.
-  void finish(GpuRelease release, {required bool confirmed}) {
-    if (release is GpuReleased || !confirmed && released) {
-      _complete(_result);
-      return;
-    }
-    final reason = (release as GpuReleaseFailed).message;
-    final message =
-        'GPU recovery required. $reason '
-        'Verify the outcome before retrying. Run bestie gpu recover.';
-    _complete(released ? JobFailed(message) : JobOutcomeUnknown(message));
-  }
+  void finish() => _complete(_result);
 
   void reject(String reason) => _complete(JobFailed(reason));
   void cancel() => _complete(const JobCanceled('GPU job cancelled.'));

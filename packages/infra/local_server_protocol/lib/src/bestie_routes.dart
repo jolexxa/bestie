@@ -1,5 +1,8 @@
 /// The protocol version both sides compare during the health handshake.
-const bestieProtocolVersion = 6;
+const bestieProtocolVersion = 7;
+
+/// The launching client holds this across server loss and reconnection.
+const bestieGpuLaunchLock = 'gpu-launch.lock';
 
 /// Names the agent a chat completion belongs to, so the server reuses that
 /// agent's cached prefix.

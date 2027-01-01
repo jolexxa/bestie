@@ -119,7 +119,7 @@ void main() {
 
   group('routes', () {
     test('name the bestie extensions', () {
-      expect(bestieProtocolVersion, 6);
+      expect(bestieProtocolVersion, 7);
       expect(bestieAgentHeader, 'X-Bestie-Agent');
       expect(bestieOwnerHeader, 'X-Bestie-Owner');
       expect(bestieOwnerPidHeader, 'X-Bestie-Pid');

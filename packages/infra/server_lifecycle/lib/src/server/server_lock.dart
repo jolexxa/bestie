@@ -2,6 +2,17 @@ import 'dart:io';
 
 import 'package:server_lifecycle/src/models/server_lock_file.dart';
 
+/// A process owns the locked file until it releases it or exits.
+abstract interface class ProcessLock {
+  static ProcessLock? tryAcquire(String path) =>
+      switch (ServerLock.acquire(path)) {
+        ServerLockAcquired(:final lock) => lock,
+        ServerLockOpenFailed() || ServerLockHeld() => null,
+      };
+
+  void release();
+}
+
 /// The exclusive lock that keeps one server running per lock path.
 /// The operating system drops it when the process dies, so a crashed server
 /// never blocks the next one.
@@ -11,7 +22,7 @@ import 'package:server_lifecycle/src/models/server_lock_file.dart';
 /// locking the record itself would hide it from the clients that need it;
 /// locking only the sentinel keeps the record readable everywhere while
 /// every server still contends for the same byte.
-final class ServerLock {
+final class ServerLock implements ProcessLock {
   ServerLock._(this._file);
 
   final RandomAccessFile _file;
@@ -61,6 +72,7 @@ final class ServerLock {
 
   /// Gives the lock up. The last holder's record is left behind; the lock,
   /// not the record, says whether a server is running.
+  @override
   void release() {
     _file
       ..unlockSync(sentinelStart, sentinelEnd)

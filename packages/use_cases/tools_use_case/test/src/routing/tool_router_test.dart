@@ -317,7 +317,7 @@ void main() {
       ).thenAnswer((_) async => const GpuReleaseFailed('unknown'));
       final first = submit(() async => Job.done('done'));
       final second = submit(() async => fail('unverified release'));
-      expect(await first.settled, isA<JobFailed>());
+      expect((await first.settled as JobSucceeded).content, 'done');
       expect(await second.settled, isA<JobFailed>());
       verify(() => server.bindGpuCall(held, any())).called(1);
     });
@@ -350,18 +350,19 @@ void main() {
         verify(() => server.returnGpu(held, confirmed: false)).called(1);
       },
     );
-    test(
-      'reports recovery failures',
-      () async {
-        when(
-          () => server.returnGpu(held),
-        ).thenAnswer((_) async => const GpuReleaseFailed('oom'));
-        expect(
-          await submit(() async => Job.done('done')).settled,
-          isA<JobFailed>().having((r) => r.message, 'reason', contains('oom')),
-        );
-      },
-    );
+    test('model recovery failure preserves every completed job', () async {
+      when(
+        () => server.returnGpu(held),
+      ).thenAnswer((_) async => const GpuReleaseFailed('oom'));
+      final first = submit(() async => Job.done('first'));
+      final second = submit(() async => Job.done('second'));
+      expect((await first.settled as JobSucceeded).content, 'first');
+      expect((await second.settled as JobSucceeded).content, 'second');
+      expect(
+        await submit(() async => fail('unavailable')).settled,
+        isA<JobFailed>(),
+      );
+    });
   });
   test(
     'forwards live progress and drops calls cancelled during dispatch',

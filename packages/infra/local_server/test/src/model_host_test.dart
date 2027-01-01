@@ -4,6 +4,7 @@ import 'package:file/memory.dart';
 import 'package:local_server/local_server.dart';
 import 'package:local_server_protocol/local_server_protocol.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:server_lifecycle/server_lifecycle.dart' show ProcessLock;
 import 'package:test/test.dart';
 import 'package:tool_protocol/tool_protocol.dart';
 
@@ -12,7 +13,10 @@ import '../helpers/mocks.dart';
 
 const _indexPath = '/bestie/models/index.json';
 
+class _Lock extends Mock implements ProcessLock {}
+
 void main() {
+  ProcessLock? lock;
   late MemoryFileSystem fileSystem;
   late MockModelEngine engine;
   late ModelHost host;
@@ -29,11 +33,16 @@ void main() {
   });
 
   setUp(() {
+    lock = _Lock();
     fileSystem = MemoryFileSystem.test();
     writeIndex(fileSystem, _indexPath, [qwenEntry, gemmaEntry]);
     engine = MockModelEngine();
     host = ModelHost(
-      gpu: GpuLedger(fileSystem.file('/gpu'), () => 'token'),
+      gpu: GpuLedger(
+        fileSystem.file('/gpu'),
+        () => 'token',
+        acquire: (_) => lock,
+      ),
       engine: engine,
       index: ModelIndexReader(fileSystem: fileSystem, path: _indexPath),
     );
@@ -63,7 +72,11 @@ void main() {
       callId: 'a',
     );
     ModelHost restart() => ModelHost(
-      gpu: GpuLedger(fileSystem.file('/gpu'), () => 'new-token'),
+      gpu: GpuLedger(
+        fileSystem.file('/gpu'),
+        () => 'new-token',
+        acquire: (_) => lock,
+      ),
       engine: engine,
       index: ModelIndexReader(fileSystem: fileSystem, path: _indexPath),
     );
@@ -104,6 +117,10 @@ void main() {
           await fresh.control(const RecoverGpu(id: 2, token: 'stale')),
           isA<GpuRefused>(),
         );
+        lock = null;
+        expect(fresh.gpuBlock, isA<GpuStateUnreadable>());
+        expect(await fresh.control(recover), isA<GpuRefused>());
+        lock = _Lock();
         expect(await fresh.control(recover), isA<GpuReturned>());
         expect(await fresh.control(reserve), isA<GpuReserved>());
         expect(await fresh.control(next), isA<GpuCallRecorded>());

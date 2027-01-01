@@ -21,6 +21,7 @@ export 'src/bestie_routes.dart'
         bestieCompactionRatioField,
         bestieEffectiveLimitField,
         bestieEnableThinkingKey,
+        bestieGpuLaunchLock,
         bestieGpuPath,
         bestieHealthPath,
         bestieImageIndexField,

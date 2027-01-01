@@ -4,6 +4,7 @@ import 'package:file/file.dart';
 import 'package:local_server/src/model_engine.dart';
 import 'package:local_server/src/model_index_reader.dart';
 import 'package:local_server_protocol/local_server_protocol.dart';
+import 'package:server_lifecycle/server_lifecycle.dart' show ProcessLock;
 import 'package:tool_protocol/tool_protocol.dart';
 
 part 'gpu_ledger.dart';
@@ -32,7 +33,7 @@ final class ModelHost {
        _gpu = gpu;
 
   final GpuLedger _gpu;
-  GpuBlock? get gpuBlock => _reservation == null ? _gpu._block : null;
+  GpuBlock? get gpuBlock => _reservation == null ? _gpu._abandoned : null;
 
   final ModelEngine _engine;
   final ModelIndexReader _index;
@@ -80,16 +81,13 @@ final class ModelHost {
       ReserveGpu() => _reserve(command),
       ReturnGpu() => _return(command),
       BindGpuCall() || ReleaseGpuCall() => _record(command),
-      RecoverGpu(:final id, :final token) => switch (gpuBlock) {
-        GpuHold(token: final key) when key == token && _gpu._release() =>
-          GpuReturned(
-            id: id,
-          ),
-        _ => GpuRefused(
-          id: id,
-          message: 'No matching abandoned reservation could be cleared.',
-        ),
-      },
+      RecoverGpu(:final id, :final token) =>
+        _reservation == null && _gpu._recover(token)
+            ? GpuReturned(id: id)
+            : GpuRefused(
+                id: id,
+                message: 'No matching abandoned reservation could be cleared.',
+              ),
     };
   });
 

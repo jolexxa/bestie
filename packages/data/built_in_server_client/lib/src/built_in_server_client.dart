@@ -42,6 +42,7 @@ class BuiltInServerClient implements ProviderClient, BuiltInServerLink {
     required BuiltInServerLaunch launch,
     required int pid,
     required ServerSpawner spawner,
+    ProcessLock? Function(String) acquire = ProcessLock.tryAcquire,
     http.Client? client,
     http.Client Function() sessionClientFactory = LoopbackClient.new,
     http.Client Function() inferenceClientFactory = LoopbackClient.new,
@@ -50,7 +51,9 @@ class BuiltInServerClient implements ProviderClient, BuiltInServerLink {
     Duration startTimeout = const Duration(seconds: 90),
     Duration healthTimeout = const Duration(seconds: 5),
     Duration lossGrace = const Duration(seconds: 1),
-  }) : _inferenceClientFactory = inferenceClientFactory,
+  }) : _acquire = acquire,
+       _gpuPath = fileSystem.path.join(launch.bestieDir, bestieGpuLaunchLock),
+       _inferenceClientFactory = inferenceClientFactory,
        _index = ModelIndexFile(
          fileSystem: fileSystem,
          path: indexFile,
@@ -152,7 +155,31 @@ class BuiltInServerClient implements ProviderClient, BuiltInServerLink {
   /// Holds the owner session, finding or starting the server first.
   Future<BuiltInServerConnection> attach() => _ask(AttachRequested.new);
 
-  Future<GpuReply> controlGpu(GpuCommand command) =>
+  final ProcessLock? Function(String) _acquire;
+  final String _gpuPath;
+  final _launches = <int, ProcessLock>{};
+
+  /// A server restart cannot revoke a prepared launch in this process.
+  /// Keep the claim until all local dispatches have returned.
+  Future<GpuReply> controlGpu(GpuCommand command) async {
+    if (command is ReserveGpu) {
+      final lock = _launches.isEmpty ? _acquire(_gpuPath) : null;
+      if (lock == null) {
+        return GpuRefused(id: command.id, message: 'GPU launch unavailable.');
+      }
+      _launches[command.id] = lock;
+      final reply = await _gpu(command);
+      if (reply is! GpuReserved) _launches.remove(command.id)?.release();
+      return reply;
+    }
+    if (command is BindGpuCall && !_launches.containsKey(command.id)) {
+      return GpuRefused(id: command.id, message: 'GPU reservation expired.');
+    }
+    if (command is ReturnGpu) _launches.remove(command.id)?.release();
+    return _gpu(command);
+  }
+
+  Future<GpuReply> _gpu(GpuCommand command) =>
       _ask<GpuReply, GpuControlRequested>(
         (reply) => GpuControlRequested(command, reply),
       );

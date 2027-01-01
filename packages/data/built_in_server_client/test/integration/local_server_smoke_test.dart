@@ -20,6 +20,7 @@ import 'package:path/path.dart' as p;
 import 'package:process_host_posix/process_host_posix.dart';
 import 'package:provider_protocol/provider_protocol.dart';
 import 'package:test/test.dart';
+import 'package:tool_protocol/tool_protocol.dart' show ToolCallIdentity;
 
 /// Starts the real server from source against a scratch bestie directory
 /// whose index names one GGUF, then drives it the way bestie does.
@@ -245,6 +246,48 @@ void main() {
           .readAsLinesSync()
           .where(lifecycle.hasMatch)
           .forEach((line) => print('  server: $line'));
+    },
+  );
+
+  test(
+    'GPU recovery waits for the launching client after a server crash',
+    skip: 'Starts and kills a disposable server.',
+    timeout: const Timeout(Duration(minutes: 2)),
+    () async {
+      final dir = Directory.systemTemp.createTempSync('bestie_gpu');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final client = connectionFor(dir, pid);
+      addTearDown(client.close);
+      final attached = await client.attach() as BuiltInServerAttached;
+      const reserve = ReserveGpu(id: 7, maxSnapshotBytes: 1);
+      const bind = BindGpuCall(
+        id: 7,
+        identity: ToolCallIdentity(
+          conversationId: 'chat',
+          agentId: 'primary',
+          responseId: 'response',
+          callId: 'job',
+        ),
+      );
+      expect(await client.controlGpu(reserve), isA<GpuReserved>());
+      expect(await client.controlGpu(bind), isA<GpuCallRecorded>());
+      final lost = client.untilDetached();
+      Process.killPid(attached.pid, ProcessSignal.sigkill);
+      await lost;
+      final recovery = connectionFor(dir, pid);
+      addTearDown(recovery.close);
+      final blocked = await recovery.attach() as BuiltInServerAttached;
+      expect(blocked.gpuBlock, isA<GpuStateUnreadable>());
+      await client.controlGpu(const ReturnGpu(id: 7, confirmed: false));
+      await recovery.release();
+      final retry = await recovery.attach() as BuiltInServerAttached;
+      final hold = retry.gpuBlock! as GpuHold;
+      expect(hold.identity, bind.identity);
+      expect(
+        await recovery.controlGpu(RecoverGpu(id: 8, token: hold.token)),
+        isA<GpuReturned>(),
+      );
+      await recovery.release();
     },
   );
 

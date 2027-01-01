@@ -11,6 +11,8 @@ import 'package:mocktail/mocktail.dart';
 import 'package:process_host/process_host.dart';
 import 'package:server_lifecycle/server_lifecycle.dart';
 
+class MockLaunchLock extends Mock implements ProcessLock {}
+
 class MockServerSpawner extends Mock implements ServerSpawner {}
 
 /// A local inference server played over mock HTTP clients.
@@ -58,6 +60,7 @@ final class FakeServer {
 
   final fileSystem = MemoryFileSystem.test();
   final spawner = MockServerSpawner();
+  final launchLock = MockLaunchLock();
   final requests = <http.Request>[];
   http.Response measurement = http.Response(
     '{"error":{"code":"not_found"}}',
@@ -111,6 +114,7 @@ final class FakeServer {
     bool ownsTransport = false,
   }) => BuiltInServerClient(
     publications: publications,
+    acquire: (_) => launchLock,
     client: ownsTransport ? null : MockClient(_answer),
     sessionClientFactory: _sessionClient,
     inferenceClientFactory: () => MockClient(_answer),
@@ -175,7 +179,10 @@ final class FakeServer {
     }
     if (path == bestieGpuPath) {
       final command = GpuCommandMapper.fromJson(request.body);
-      return http.Response(GpuReturned(id: command.id).toJson(), 200);
+      final reply = command is ReserveGpu
+          ? GpuReserved(id: command.id, snapshotBytes: 0)
+          : GpuReturned(id: command.id);
+      return http.Response(reply.toJson(), 200);
     }
     if (path == bestieModelPath) {
       return request.method == 'POST' ? _load(request) : http.Response('', 200);
