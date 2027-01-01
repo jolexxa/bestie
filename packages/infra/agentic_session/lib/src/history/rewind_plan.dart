@@ -78,7 +78,7 @@ extension RetryAdmission on PositionChanged {
     if (position.id != previousId && !closedPrefix) return null;
     if (input.consumed.isNotEmpty &&
         !revision
-            .waiting(agentId)
+            .waiting(agentId, replaying: input.consumed)
             .map((op) => op.id)
             .toSet()
             .containsAll(

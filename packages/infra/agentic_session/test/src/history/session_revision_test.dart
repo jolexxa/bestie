@@ -53,6 +53,30 @@ void main() {
     );
   }
 
+  test('retry reuses the observed receipt after later verification', () {
+    final original = PositionChanged(
+      id: 'admit',
+      agentId: 'primary',
+      previousId: null,
+      entries: const [HistoryEntry(id: 'prompt', parentId: null)],
+      admission: Admission(
+        preRevisionId: _root.id,
+        userEntryId: 'prompt',
+        consumed: {'unknown'},
+      ),
+      responseId: 'one',
+    );
+    final cut = _root.append(
+      id: 'cut',
+      operations: [_report('unknown', unknown: true), _report('verified')],
+    );
+    expect(cut.waiting('primary').single.id, 'verified');
+    final retry = original.retry(id: 'next', responseId: 'two', revision: cut)!;
+    expect(retry.admission!.consumed, {'unknown'});
+    final retried = cut.append(id: 'retry', operations: [retry]);
+    expect(retried.waiting('primary'), isEmpty);
+  });
+
   test('retry reuses input, never the response or the earlier target', () {
     final original = PositionChanged(
       id: 'admit',
@@ -297,7 +321,7 @@ ReportDelivery _report(
   id: id,
   agentId: sender,
   recipientId: 'primary',
-  producerId: 'origin-$id',
+  producerId: 'origin-$sender-$call',
   report: DeliveredJobReport(
     identity: ToolCallIdentity(
       conversationId: 'conversation',

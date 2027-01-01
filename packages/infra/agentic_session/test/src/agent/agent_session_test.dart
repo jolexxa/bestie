@@ -1484,11 +1484,15 @@ void main() {
       when(
         () => store.commit(any()),
       ).thenAnswer((_) async => const WriteConflict());
-      await session.acceptReport(deliveredReport('call'), wake: true);
+      final result = await session.acceptReport(
+        deliveredReport('call'),
+        wake: true,
+      );
+      expect(result, isA<WriteConflict>());
       await pump();
       expect(session.followUps.isEmpty, isTrue);
       expect(handedToRun, isNull);
-      expect((session.state as ConversationIdle).failure, isNotNull);
+      expect((session.state as ConversationIdle).failure, isNull);
     });
 
     test('a blocked terminal write publishes only after its retry', () async {
@@ -1569,6 +1573,37 @@ void main() {
         expect(state.needsSave.value, isFalse);
       },
     );
+
+    test('a refused delivery cannot fail the receiving turn', () async {
+      final session = live();
+      addTearDown(session.dispose);
+      await begin(session);
+      when(() => store.commit(any())).thenAnswer(
+        (_) async => const WriteConflict(),
+      );
+      final receipt = await session.acceptMessage(
+        const AgentMessage(
+          from: 'worker',
+          name: AgentName('WORKER'),
+          body: TextBody('late'),
+        ),
+      );
+      expect(receipt, isA<WriteConflict>());
+      expect(session.failure, isNull);
+      when(
+        () => store.commit(any()),
+      ).thenAnswer((_) async => const Committed());
+      final outcome = session.turnEvents.first;
+      events.add(
+        AgentCompleted(
+          agent: agentHandle,
+          timestamp: DateTime.utc(2026),
+          transcript: ts([...handedToRun!.entries, asstTE('done')]),
+        ),
+      );
+      expect(await outcome, isA<TurnFinished>());
+      expect(session.failure, isNull);
+    });
 
     test(
       'a conflicting answer produces a failure instead of a finished turn',

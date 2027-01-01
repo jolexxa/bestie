@@ -483,11 +483,6 @@ class AgentSession {
       _projectWaiting(waitingBefore: waitingBefore);
       if (_phase is! _InTurn) _refreshCommitted();
       _admitTurn();
-    } else {
-      _failure = const TurnFailure(
-        reason: AgentRunFailureReason.loopFailed,
-        message: 'Could not save conversation.',
-      );
     }
     emitState();
     _activity.add(null);

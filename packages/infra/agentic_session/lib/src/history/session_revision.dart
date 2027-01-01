@@ -1,5 +1,4 @@
 import 'package:agentic_session/src/history/history_operation.dart';
-import 'package:tool_protocol/tool_protocol.dart' show ToolCallIdentity;
 
 export 'package:agentic_session/src/history/history_operation.dart';
 
@@ -133,41 +132,37 @@ final class SessionRevision {
   });
 
   /// Delivery order is independent of any recipient's transcript.
-  Iterable<Delivery> waiting(String agentId, {String? assignmentId}) {
+  Iterable<Delivery> waiting(
+    String agentId, {
+    String? assignmentId,
+    Set<String> replaying = const {},
+  }) {
     final pending = <String, Delivery>{};
-    final receipts = <String, Map<ToolCallIdentity, String>>{};
+    final slots = <String, String>{};
     final consumed = <String>{};
     for (final operation in operations) {
       if (operation case PositionChanged(admission: final admission?)) {
-        consumed.addAll(admission.consumed);
+        for (final id in admission.consumed) {
+          if (slots[id] case final slot?) consumed.add(slot);
+        }
       }
       if (operation is! Delivery || operation.recipientId != agentId) continue;
       if (operation case MessageDelivery(targetAssignmentId: final target?)) {
         if (target != (assignmentId ?? workers[agentId]?.opens?.id)) continue;
       }
-      if (operation is ReportDelivery) {
-        final byCall = receipts[operation.agentId] ??= {};
-        final slot = byCall.putIfAbsent(
-          operation.report.identity,
-          () => operation.id,
-        );
-        final previous = pending[slot];
-        if (previous is ReportDelivery &&
+      final slot = operation.slotId;
+      slots[operation.id] = slot;
+      final previous = pending[slot];
+      if (previous is ReportDelivery && operation is ReportDelivery) {
+        if (replaying.contains(previous.id) ||
             !operation.report.resolves(previous.report)) {
           continue;
         }
-        pending[slot] = operation;
-      } else {
-        pending[operation.id] = operation;
       }
+      pending[slot] = operation;
     }
-    // Admission can record the original observation after its resolution
-    // has arrived. Either receipt consumes the same delivery slot.
-    return pending.entries
-        .where(
-          (e) => !consumed.contains(e.key) && !consumed.contains(e.value.id),
-        )
-        .map((e) => e.value);
+    pending.removeWhere((slot, _) => consumed.contains(slot));
+    return pending.values;
   }
 }
 
