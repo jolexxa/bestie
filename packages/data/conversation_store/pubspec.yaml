@@ -1,0 +1,28 @@
+name: conversation_store
+description: Bestie's SQLite session storage.
+version: 0.0.0
+publish_to: none
+
+resolution: workspace
+
+environment:
+  sdk: ^3.11.0
+
+dependencies:
+  agentic_session:
+    path: ../../infra/agentic_session
+  conversation_protocol:
+    path: ../../infra/conversation_protocol
+  crypto: ^3.0.6
+  file:
+  intentions:
+  path:
+  raindrop: ^0.1.1
+  raindrop_sqlite: ^0.1.1
+  sqlite3: ^3.5.2
+
+dev_dependencies:
+  clock:
+  mocktail:
+  test:
+  very_good_analysis:

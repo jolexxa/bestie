@@ -1,0 +1,8 @@
+name: bestie_migrations
+publish_to: none
+
+environment:
+  sdk: ^3.11.0
+
+dependencies:
+  raindrop_cli: ^0.1.1

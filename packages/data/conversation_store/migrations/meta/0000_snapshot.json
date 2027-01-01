@@ -1,0 +1,10 @@
+{
+  "version": "1",
+  "id": "7396fc61-f773-44f2-9620-36bdf2a3b281",
+  "prevId": "00000000-0000-0000-0000-000000000000",
+  "schema": {
+    "dialect": "sqlite",
+    "tables": {},
+    "indexes": {}
+  }
+}

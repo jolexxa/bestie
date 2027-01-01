@@ -1,0 +1,144 @@
+import 'package:agentic_session/src/history/history_operation.dart';
+
+export 'package:agentic_session/src/history/history_operation.dart';
+
+part 'rewind_plan.dart';
+
+/// The last selected transition, including attempts producing no entries.
+/// A null position ID identifies an empty root.
+final class AgentPosition {
+  const AgentPosition._({
+    this.id,
+    this.previousId,
+    this.headId,
+    this.admissionId,
+    this.responseId,
+    this.assignmentId,
+    this.outcome,
+  });
+
+  final String? id;
+  final String? previousId;
+  final String? headId;
+  final String? admissionId;
+  final String? responseId;
+  final String? assignmentId;
+  final HistoryOutcome? outcome;
+
+  AgentPosition _advance(PositionChanged change) {
+    final nextResponse = change.responseId ?? responseId;
+    return AgentPosition._(
+      id: change.id,
+      previousId: change.previousId,
+      headId: change.entries.lastOrNull?.id ?? headId,
+      admissionId: change.admission != null
+          ? change.id
+          : nextResponse == responseId
+          ? admissionId
+          : null,
+      responseId: nextResponse,
+      assignmentId: change.assignmentId ?? assignmentId,
+      outcome: change.outcome,
+    );
+  }
+}
+
+/// Immutable selection. The source of a rewind is audit information only.
+final class SessionRevision {
+  factory SessionRevision({
+    required String id,
+    required int version,
+    required String primaryId,
+    required Iterable<HistoryOperation> operations,
+    String? parentId,
+    String? sourceId,
+  }) => SessionRevision._(
+    id: id,
+    version: version,
+    primaryId: primaryId,
+    parentId: parentId,
+    sourceId: sourceId,
+    previous: null,
+    changes: List.unmodifiable(operations),
+    positions: {primaryId: const AgentPosition._()},
+  );
+
+  SessionRevision._({
+    required this.id,
+    required this.version,
+    required this.primaryId,
+    required this.parentId,
+    required this.sourceId,
+    required _Segment? previous,
+    required List<HistoryOperation> changes,
+    required Map<String, AgentPosition> positions,
+  }) : _last = _Segment(previous, changes),
+       positions = _advance(positions, changes);
+
+  final String id;
+  final int version;
+  final String primaryId;
+  final String? parentId;
+  final String? sourceId;
+  final Map<String, AgentPosition> positions;
+  final _Segment _last;
+
+  List<HistoryOperation> get changes => _last.changes;
+
+  Iterable<HistoryOperation> get operations sync* {
+    final segments = <_Segment>[];
+    for (_Segment? next = _last; next != null; next = next.previous) {
+      segments.add(next);
+    }
+    for (final segment in segments.reversed) {
+      yield* segment.changes;
+    }
+  }
+
+  SessionRevision append({
+    required String id,
+    required Iterable<HistoryOperation> operations,
+  }) => SessionRevision._(
+    id: id,
+    version: version + 1,
+    primaryId: primaryId,
+    parentId: this.id,
+    sourceId: null,
+    previous: _last,
+    changes: List.unmodifiable(operations),
+    positions: positions,
+  );
+
+  static Map<String, AgentPosition> _advance(
+    Map<String, AgentPosition> positions,
+    List<HistoryOperation> changes,
+  ) {
+    final next = Map.of(positions);
+    for (final change in changes.whereType<PositionChanged>()) {
+      final position = next[change.agentId] ?? const AgentPosition._();
+      next[change.agentId] = position._advance(change);
+    }
+    return Map.unmodifiable(next);
+  }
+
+  /// Delivery order is independent of any recipient's transcript.
+  Iterable<Delivery> waiting(String agentId) {
+    final pending = <String, Delivery>{};
+    for (final operation in operations) {
+      if (operation is Delivery && operation.recipientId == agentId) {
+        pending[operation.id] = operation;
+      }
+      if (operation case PositionChanged(admission: final admission?)) {
+        admission.consumed.forEach(pending.remove);
+      }
+    }
+    return pending.values;
+  }
+}
+
+final class _Segment {
+  const _Segment(this.previous, this.changes);
+
+  final _Segment? previous;
+  final List<HistoryOperation> changes;
+}

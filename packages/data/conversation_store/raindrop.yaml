@@ -1,0 +1,4 @@
+driver: raindrop_sqlite
+schemas: lib/src/schema
+out: migrations
+dart: lib/src/migrations.dart
