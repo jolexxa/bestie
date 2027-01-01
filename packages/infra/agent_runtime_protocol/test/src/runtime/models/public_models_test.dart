@@ -35,6 +35,17 @@ void main() {
   });
 
   group('runtime events', () {
+    test('an empty checkpoint identifies the step without a tool group', () {
+      final request = AgentCheckpointRequested(
+        timestamp: at,
+        agent: handle,
+        stepId: entryId,
+      );
+      expect(request.agent, handle);
+      expect(request.stepId, entryId);
+      expect(request.entry, isNull);
+    });
+
     test('every event carries its fields', () {
       const snapshot = ContextPoolSnapshot(
         contextSize: 10,
