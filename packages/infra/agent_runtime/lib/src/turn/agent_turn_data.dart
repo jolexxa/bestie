@@ -233,33 +233,42 @@ final class AgentTurnData {
   final int? maxOutputTokens;
   CompletionFailure? admissionFailure;
 
-  /// Keep queued messages and the complete, unanswered tool batch together.
-  int get retainedEntries {
-    if (!exactAdmission || goal == TurnGoal.compact) return 0;
-    final window = transcript.activeWindow;
-    var start = window.length;
-    while (start > 0 && window[start - 1].role == Role.user) {
-      start--;
-    }
+  /// Automatic compaction preserves the latest unanswered request and every
+  /// reply in that batch. Exact admission also protects queued user input.
+  int get retainedEntries => _retainedEntries(transcript.activeWindow);
+
+  int _retainedEntries(List<TranscriptEntry> window) {
+    if (goal == TurnGoal.compact) return 0;
+    var start = _beforeQueuedInput(window, window.length);
     if (start > 0 && window[start - 1].role == Role.tool) {
       while (start > 0 && window[start - 1].role == Role.tool) {
         start--;
       }
       if (start > 0 && window[start - 1].role == Role.assistant) start--;
-      while (start > 0 && window[start - 1].role == Role.user) {
-        start--;
-      }
+      start = _beforeQueuedInput(window, start);
     }
     return window.length - start;
   }
 
-  double? get admissionRatio {
-    if (!exactAdmission || admissionFailure != null) return null;
+  int _beforeQueuedInput(List<TranscriptEntry> window, int end) {
+    if (!exactAdmission) return end;
+    var start = end;
+    while (start > 0 && window[start - 1].role == Role.user) {
+      start--;
+    }
+    return start;
+  }
+
+  bool get _canFold {
     final window = transcript.activeWindow;
     final first = transcript.priorSummary == null ? 0 : 1;
-    if (window.length - retainedEntries <= first) return null;
-    return config.compactionRatio;
+    return window.length - _retainedEntries(window) > first;
   }
+
+  double? get admissionRatio =>
+      exactAdmission && admissionFailure == null && _canFold
+      ? config.compactionRatio
+      : null;
 
   final int summaryMaxOutputTokens;
   late final String _responseId =
@@ -283,7 +292,7 @@ final class AgentTurnData {
     return !exactAdmission &&
         current != null &&
         current.total >= compactAt &&
-        transcript.hasFoldableEntries;
+        _canFold;
   }
 
   AgentTelemetry telemetry() => AgentTelemetry(

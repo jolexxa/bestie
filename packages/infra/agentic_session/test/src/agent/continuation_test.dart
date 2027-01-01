@@ -103,70 +103,97 @@ void main() {
     await pump();
   }
 
-  test(
-    'only execution sees the original cursor',
-    () async {
-      final live = _Context();
-      when(() => live.text).thenReturn('next page cursor');
-      when(() => tools.answer(any())).thenAnswer((invocation) async {
-        final call = invocation.positionalArguments.single as String;
-        when(() => live.callId).thenReturn(call);
-        session.bindContext(live);
-        return ToolCallSucceeded(
-          callId: call,
-          toolName: 'read',
-          content: 'page',
-        );
-      });
-      when(() => tools.join(any())).thenAnswer((_) async => []);
-      final stream = streams.single
-        ..add(
-          const CompletionToolCallEmitted(
-            CompletionToolCall(
-              id: 'wire',
-              name: 'read',
-              rawArguments: '{"after":"original cursor"}',
+  for (final compact in [false, true]) {
+    test(
+      'only execution sees the original cursor, compact=$compact',
+      () async {
+        final live = _Context();
+        when(() => live.text).thenReturn('next page cursor');
+        when(() => tools.answer(any())).thenAnswer((invocation) async {
+          final call = invocation.positionalArguments.single as String;
+          when(() => live.callId).thenReturn(call);
+          session.bindContext(live);
+          return ToolCallSucceeded(
+            callId: call,
+            toolName: 'read',
+            content: 'page',
+          );
+        });
+        when(() => tools.join(any())).thenAnswer((_) async => []);
+        final stream = streams.single
+          ..add(
+            const CompletionToolCallEmitted(
+              CompletionToolCall(
+                id: 'wire',
+                name: 'read',
+                rawArguments: '{"after":"original cursor"}',
+              ),
             ),
-          ),
-        )
-        ..add(const CompletionFinished(CompletionStopReason.toolCalls));
-      await stream.close();
-      await pump();
-      final call =
-          verify(
-                () => tools.start(
-                  captureAny(),
-                  responseId: any(named: 'responseId'),
-                  definitions: any(named: 'definitions'),
-                  maxOutputChars: any(named: 'maxOutputChars'),
-                ),
-              ).captured.single
-              as ToolCall;
-      expect(call.arguments['after'], 'original cursor');
-      expect(requests, hasLength(2));
-      final messages = requests.last.messages;
-      final replay = messages.whereType<CompletionAssistantMessage>().single;
-      expect(replay.toolCalls.single.arguments, {'after': '[expired]'});
-      expect(
-        messages.whereType<CompletionUserMessage>().map((e) => e.text).join(),
-        contains('next page cursor'),
-      );
-      await complete('ok');
-      expect(
-        history.selected.value.entries.values
-            .whereType<MessageEntry>()
-            .expand((e) => e.entry.toolCallBlocks)
-            .single
-            .toolCall
-            .arguments,
-        replay.toolCalls.single.arguments,
-      );
-      final contexts = <LiveContext>{live};
-      final outside = RequiredInputs.inWindow(contexts, const []);
-      expect(outside.messages, isEmpty);
-      expect(contexts, isEmpty);
-    },
-  );
+          )
+          ..add(
+            CompletionUsageReported(
+              promptTokens: compact ? 60 : 3,
+              completionTokens: 1,
+            ),
+          )
+          ..add(const CompletionFinished(CompletionStopReason.toolCalls));
+        await stream.close();
+        await pump();
+        final call =
+            verify(
+                  () => tools.start(
+                    captureAny(),
+                    responseId: any(named: 'responseId'),
+                    definitions: any(named: 'definitions'),
+                    maxOutputChars: any(named: 'maxOutputChars'),
+                  ),
+                ).captured.single
+                as ToolCall;
+        expect(call.arguments['after'], 'original cursor');
+        expect(requests, hasLength(2));
+        if (compact) {
+          final prompt =
+              (requests.last.messages.last as CompletionUserMessage).text;
+          expect(prompt, contains('question'));
+          expect(prompt, isNot(contains('tool_response')));
+          expect(prompt, isNot(contains('cursor')));
+          await complete('remember the question');
+          expect(requests, hasLength(3));
+          expect(
+            history.selected.value.entries.values
+                .whereType<CompactionEntry>()
+                .single
+                .retainedEntries,
+            2,
+          );
+        }
+        final messages = requests.last.messages;
+        final replay = messages.whereType<CompletionAssistantMessage>().single;
+        expect(replay.toolCalls.single.arguments, {'after': '[expired]'});
+        final reply = messages.whereType<CompletionToolResultMessage>().single;
+        expect(reply.toolCallId, replay.toolCalls.single.id);
+        expect(reply.content, 'page');
+        expect(
+          messages.whereType<CompletionUserMessage>().map((e) => e.text).join(),
+          contains('next page cursor'),
+        );
+        await complete('ok');
+        expect(
+          history.selected.value.entries.values
+              .whereType<MessageEntry>()
+              .expand((e) => e.entry.toolCallBlocks)
+              .single
+              .toolCall
+              .arguments,
+          replay.toolCalls.single.arguments,
+        );
+        final contexts = <LiveContext>{live};
+        final outside = RequiredInputs.inWindow(contexts, const []);
+        expect(outside.messages, isEmpty);
+        expect(contexts, isEmpty);
+      },
+    );
+  }
 
   test(
     'steering waits for retained text and admits the new message once',

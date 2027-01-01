@@ -1216,6 +1216,89 @@ void main() {
     });
 
     group('compaction', () {
+      List<TranscriptEntry> exchange(List<String> ids) => [
+        assistantEntry(
+          toolCalls: [
+            for (final id in ids)
+              ToolCallDefault(id: id, name: 'read', arguments: const {}),
+          ],
+        ),
+        for (final id in ids)
+          toolEntry(
+            ToolCallSucceeded(
+              callId: id,
+              toolName: 'read',
+              content: 'page $id',
+            ),
+          ),
+      ];
+
+      for (final goal in TurnGoal.values) {
+        test('hosted $goal folds only eligible batches once', () {
+          final harness =
+              _Harness(
+                  goal: goal,
+                  usage: const AgentUsage(
+                    promptTokens: 90,
+                    completionTokens: 10,
+                  ),
+                  entries: [
+                    userEntry('read'),
+                    ...exchange(['old']),
+                    ...exchange(['left', 'right']),
+                  ],
+                )
+                ..logic.input(const StepRequested())
+                ..logic.input(
+                  const CompactionPromptSubmitted(content: compactionContent),
+                );
+          final summary = harness
+              .drain()
+              .whereType<CompletionRequested>()
+              .single;
+          final material =
+              (summary.request.messages.last as CompletionUserMessage).text;
+          expect(material, contains('page old'));
+          for (final page in ['left', 'right']) {
+            expect(material.contains('page $page'), goal == TurnGoal.compact);
+          }
+          harness
+            ..streamText(
+              'memory',
+              usage: const CompletionUsageReported(
+                promptTokens: 10,
+                completionTokens: 60,
+              ),
+            )
+            ..drain()
+            ..logic.input(const CheckpointAcknowledged());
+          if (goal == TurnGoal.compact) {
+            expect(harness.data.transcript.activeWindow, hasLength(1));
+            expect(harness.logic.value, isA<CompletedState>());
+            return;
+          }
+          expect(harness.logic.value, isA<AdmittingStepState>());
+          harness.admit();
+          final request = harness
+              .drain()
+              .whereType<PlanSubmission>()
+              .single
+              .request;
+          final messages = request.messages;
+          final calls = messages
+              .whereType<CompletionAssistantMessage>()
+              .single
+              .toolCalls;
+          expect(calls.map((call) => call.id), ['left', 'right']);
+          expect(
+            messages.whereType<CompletionToolResultMessage>().map(
+              (e) => e.toolCallId,
+            ),
+            ['left', 'right'],
+          );
+        });
+      }
+
       test('folds the window into a summary checkpoint before stepping', () {
         withClock(Clock.fixed(_fixedNow), () {
           final harness = _Harness(
