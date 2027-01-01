@@ -1318,7 +1318,7 @@ void main() {
         EngineCompletionToolCalled(
           id: 'call_1',
           name: 'read',
-          argumentsJson: '{}',
+          arguments: {},
           tokens: 0,
         ),
         EngineCompletionFinished(

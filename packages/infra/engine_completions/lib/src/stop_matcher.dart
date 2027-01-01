@@ -25,7 +25,10 @@ final class StopMatcher {
     final stopAt = _firstStopIn(buffered);
     if (stopAt != null) {
       _held = '';
-      return StopMatched(buffered.substring(0, stopAt));
+      final stop = _stops.firstWhere(
+        (candidate) => buffered.startsWith(candidate, stopAt),
+      );
+      return StopMatched(buffered.substring(0, stopAt), stop: stop);
     }
     final release = buffered.length - _heldLengthOf(buffered);
     _held = buffered.substring(release);
@@ -77,5 +80,7 @@ final class StopUnmatched extends StopScan {
 /// A stop appeared; [released] is the text before it, and nothing after it
 /// counts.
 final class StopMatched extends StopScan {
-  const StopMatched(super.released);
+  const StopMatched(super.released, {required this.stop});
+
+  final String stop;
 }

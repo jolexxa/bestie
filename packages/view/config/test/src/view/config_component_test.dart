@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:agents_use_case/agents_use_case.dart';
 import 'package:app_use_case/app_use_case.dart';
 import 'package:bestie_config_view/bestie_config_view.dart';
 import 'package:blocterm/blocterm.dart';
@@ -7,9 +8,10 @@ import 'package:command_protocol/command_protocol.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:nocterm/nocterm.dart';
 import 'package:test/test.dart';
-import 'package:tool_protocol/tool_protocol.dart';
 
 import '../config_stub.dart';
+
+class _Agents extends Mock implements AgentsUseCase {}
 
 final ConfigKey<double> _temperature = ConfigKey<double>(
   id: 'temperature',
@@ -29,6 +31,7 @@ void main() {
   setUpAll(registerConfigFallbacks);
 
   late MockConfigUseCase useCase;
+  late _Agents agents;
   late StreamController<ConfigChange> changes;
   late StreamController<AppOverlay> overlays;
   late ConfigCubit cubit;
@@ -36,6 +39,9 @@ void main() {
 
   setUp(() {
     useCase = MockConfigUseCase();
+    agents = _Agents();
+    final tools = toolUpdates();
+    when(() => agents.availableTools).thenAnswer((_) => tools.stream);
     changes = StreamController<ConfigChange>.broadcast();
     overlays = StreamController<AppOverlay>.broadcast();
     when(() => useCase.changes).thenAnswer((_) => changes.stream);
@@ -72,9 +78,7 @@ void main() {
       const RepositoryProvider<Map<String, ConfigCollectionEditor>>.value(
         value: {},
       ),
-      const RepositoryProvider<ToolDefinitions Function()>.value(
-        value: ToolDefinitions.new,
-      ),
+      RepositoryProvider<AgentsUseCase>.value(value: agents),
     ],
     child: ConfigComponent(
       overlayChanges: overlays.stream,

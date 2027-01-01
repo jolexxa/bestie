@@ -78,7 +78,7 @@ void main() {
       const EngineCompletionToolCalled(
         id: 'a',
         name: 'read',
-        argumentsJson: '{}',
+        arguments: {},
         tokens: 3,
       ),
     );
@@ -87,7 +87,7 @@ void main() {
         const EngineCompletionToolCalled(
           id: 'b',
           name: 'write',
-          argumentsJson: '{"x":1}',
+          arguments: {'x': 1},
           tokens: 4,
         ),
       ),
@@ -191,7 +191,7 @@ void main() {
         const EngineCompletionToolCalled(
           id: 'a',
           name: 'read',
-          argumentsJson: '{}',
+          arguments: {},
           tokens: 4,
         ),
       ),
@@ -238,6 +238,23 @@ void main() {
     );
   });
 
+  test('reports a malformed call without publishing raw arguments', () {
+    const failure = EngineCompletionFailed(
+      failure: EngineCompletionFailure.invalidToolCall,
+      rawToolCall: '[]',
+      message: 'Malformed call',
+    );
+    final error = response.whole(const [failure]);
+    expect(error, {
+      'error': {
+        'code': 'invalid_tool_call',
+        'type': 'server_error',
+        'message': 'Malformed call',
+      },
+    });
+    expect(response.chunksFor(failure), [error]);
+  });
+
   test('names every failure', () {
     expect(
       [
@@ -247,7 +264,12 @@ void main() {
               )['error']!
               as Map)['code'],
       ],
-      ['context_length_exceeded', 'engine_failed', 'cancelled'],
+      [
+        'invalid_tool_call',
+        'context_length_exceeded',
+        'engine_failed',
+        'cancelled',
+      ],
     );
   });
 
@@ -262,11 +284,11 @@ void main() {
         EngineCompletionToolCalled(
           id: 'a',
           name: 'read',
-          argumentsJson: '{}',
+          arguments: {},
           tokens: 3,
         ),
         EngineCompletionFinished(
-          reason: EngineCompletionStopReason.stop,
+          reason: EngineCompletionStopReason.toolCalls,
           usage: _usage,
         ),
       ]),
@@ -290,7 +312,7 @@ void main() {
                 },
               ],
             },
-            'finish_reason': 'stop',
+            'finish_reason': 'tool_calls',
           },
         ],
         'usage': _usageJson,

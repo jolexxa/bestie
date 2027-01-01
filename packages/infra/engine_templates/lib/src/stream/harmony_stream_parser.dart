@@ -99,7 +99,11 @@ final class _HarmonyStreamParserSession implements StreamParserSession {
       // Advance past the tag.
       _pending = _pending.substring(scan.index + scan.tag.length);
 
-      // Handle the tag based on current state.
+      if (_state == _HarmonyState.inToolCallBody &&
+          scan.tagType != _HarmonyTag.call) {
+        yield _unparsed();
+        _toolCallName = '';
+      }
       switch (scan.tagType) {
         case _HarmonyTag.channel:
           if (_state == _HarmonyState.inToolCallRouting) {
@@ -146,6 +150,8 @@ final class _HarmonyStreamParserSession implements StreamParserSession {
             final argsStr = _buffer.toString().trim();
             _buffer.clear();
             yield _toolCallFrom(argsStr);
+          } else {
+            yield _unparsed();
           }
           _state = _HarmonyState.awaitingDirective;
           _toolCallName = '';
@@ -180,7 +186,7 @@ final class _HarmonyStreamParserSession implements StreamParserSession {
   }
 
   @override
-  Iterable<ModelOutput> finish() sync* {
+  Iterable<ModelOutput> finish({String? endToken}) sync* {
     // Flush remaining pending text.
     if (_pending.isNotEmpty) {
       switch (_state) {
@@ -198,27 +204,37 @@ final class _HarmonyStreamParserSession implements StreamParserSession {
       _pending = '';
     }
 
-    // Handle stream end with buffered tool call.
-    if (_state == _HarmonyState.inToolCallBody && _buffer.isNotEmpty) {
+    if (_state == _HarmonyState.inToolCallBody && endToken == '<|call|>') {
       yield _toolCallFrom(_buffer.toString().trim());
+    } else if (_state == _HarmonyState.inToolCallBody ||
+        _state == _HarmonyState.inToolCallRouting ||
+        (_state == _HarmonyState.readingChannel &&
+            (_toolCallName.isNotEmpty ||
+                _buffer.toString().contains('to=functions.')))) {
+      yield _unparsed();
     }
 
     yield const ModelStepFinished(ModelStopReason.stop);
   }
+
+  ModelToolCallUnparsed _unparsed() => ModelToolCallUnparsed(
+    rawText: _buffer.toString(),
+    name: _toolCallName,
+  );
 
   /// Builds the routed tool call from its argument body, or reports the
   /// attempt as [ModelToolCallUnparsed] when the body isn't valid JSON.
   ModelOutput _toolCallFrom(String argsStr) {
     try {
       final decoded = jsonDecode(argsStr);
-      final args = decoded is Map<String, Object?>
-          ? decoded
-          : <String, Object?>{};
+      if (decoded is! Map<String, Object?>) {
+        return ModelToolCallUnparsed(rawText: argsStr, name: _toolCallName);
+      }
       return ModelToolCallOutput(
         ToolCallDefault(
           id: 'harmony_${_nextToolCallId()}',
           name: _toolCallName,
-          arguments: args,
+          arguments: decoded,
         ),
       );
     } on FormatException {

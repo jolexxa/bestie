@@ -93,7 +93,9 @@ void main() {
     callIdMinter = CallIdMinter(now: () => DateTime.utc(2026, 2));
     events = [];
     when(() => parser.add(any())).thenReturn(const []);
-    when(() => parser.finish()).thenReturn(const []);
+    when(
+      () => parser.finish(endToken: any(named: 'endToken')),
+    ).thenReturn(const []);
     when(
       () => detokenizer.detokenize(any()),
     ).thenReturn(DetokenizeSucceeded(Uint8List.fromList([0x61])));
@@ -193,8 +195,6 @@ void main() {
       ModelToolCallOutput(
         ToolCallDefault(id: 'x', name: 'read', arguments: {'path': 'a'}),
       ),
-      ModelToolCallUnparsed(rawText: '{broken', name: 'write'),
-      ModelToolCallUnparsed(rawText: '???'),
     ]);
     turn
       ..acceptMaterialize(_materialized)
@@ -214,14 +214,8 @@ void main() {
       isA<EngineCompletionToolCalled>()
           .having((call) => call.id, 'id', startsWith('call_'))
           .having((call) => call.name, 'name', 'read')
-          .having((call) => call.argumentsJson, 'args', '{"path":"a"}')
+          .having((call) => call.arguments, 'args', {'path': 'a'})
           .having((call) => call.tokens, 'tokens', 0),
-      isA<EngineCompletionToolCalled>()
-          .having((call) => call.name, 'name', 'write')
-          .having((call) => call.argumentsJson, 'args', '{broken'),
-      isA<EngineCompletionToolCalled>()
-          .having((call) => call.name, 'name', 'unparsed_tool_call')
-          .having((call) => call.argumentsJson, 'args', '???'),
       isA<EngineCompletionFinished>().having(
         (finished) => finished.reason,
         'reason',
@@ -230,8 +224,50 @@ void main() {
     ]);
   });
 
+  const validCall = ModelToolCallOutput(
+    ToolCallDefault(id: 'call', name: 'read', arguments: {}),
+  );
+
+  for (final badFrame in const <ModelOutput>[
+    ModelToolCallUnparsed(rawText: '[]'),
+    ModelToolCallUnparsed(name: 'read', rawText: '{broken'),
+    ModelStepFinished(ModelStopReason.length),
+    validCall,
+  ]) {
+    test('withholds a valid prefix on invalid frame $badFrame', () async {
+      parses([validCall, badFrame]);
+      turn
+        ..acceptMaterialize(_materialized)
+        ..acceptSample(_token(0x61))
+        ..acceptSample(_stopped);
+      await pumpEventQueue();
+      expect(events.whereType<EngineCompletionToolCalled>(), isEmpty);
+      final failure = events.last as EngineCompletionFailed;
+      expect(failure.failure, EngineCompletionFailure.invalidToolCall);
+      if (badFrame is ModelToolCallUnparsed) {
+        expect(failure.rawToolCall, badFrame.rawText);
+      }
+    });
+  }
+
+  test('rejects complete calls when generation hits its limit', () async {
+    turn = buildTurn(maxTokens: 1);
+    parses(const [validCall]);
+    turn
+      ..acceptMaterialize(_materialized)
+      ..acceptSample(_token(0x61));
+    await pumpEventQueue();
+    expect(events.whereType<EngineCompletionToolCalled>(), isEmpty);
+    expect(
+      (events.last as EngineCompletionFailed).failure,
+      EngineCompletionFailure.invalidToolCall,
+    );
+  });
+
   test('flushes the parser when the completion finishes', () async {
-    when(() => parser.finish()).thenReturn(const [ModelTextDelta('tail')]);
+    when(
+      () => parser.finish(endToken: any(named: 'endToken')),
+    ).thenReturn(const [ModelTextDelta('tail')]);
     turn
       ..acceptMaterialize(_materialized)
       ..acceptSample(_stopped);

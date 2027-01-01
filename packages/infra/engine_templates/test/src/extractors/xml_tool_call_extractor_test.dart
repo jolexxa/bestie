@@ -96,6 +96,17 @@ void main() {
       expect(calls[0].arguments, isEmpty);
     });
 
+    test('rejects malformed members and duplicate parameters', () {
+      for (final text in [
+        '<function=read><parameter=x>1</function>',
+        '<function=read>bad</function>',
+        '<function=read><parameter=x>1</parameter><parameter=x>2</parameter></function>',
+        '<function=read></function><function=write>',
+      ]) {
+        expect(extractor.extract(text), isEmpty);
+      }
+    });
+
     test('returns empty list for empty input', () {
       expect(extractor.extract(''), isEmpty);
     });

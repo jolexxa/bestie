@@ -184,7 +184,7 @@ void main() {
         ],
       ),
       editors: {section.id: editor, accounts.id: mockProviders()},
-      toolCount: 0,
+      availableTools: toolUpdates(),
     );
     try {
       expect(cubit.state.selectedAddress, title.global);

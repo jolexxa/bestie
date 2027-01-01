@@ -225,7 +225,7 @@ void main() {
       expect(extractor.extract(text), isEmpty);
     });
 
-    test('skips arg pairs with empty key', () {
+    test('rejects an empty key', () {
       const text =
           '<tool_call>fn'
           '<arg_key></arg_key>'
@@ -236,7 +236,7 @@ void main() {
 
       final calls = extractor.extract(text);
 
-      expect(calls[0].arguments, {'real': 'kept'});
+      expect(calls, isEmpty);
     });
 
     test('trims whitespace around arg_key content', () {

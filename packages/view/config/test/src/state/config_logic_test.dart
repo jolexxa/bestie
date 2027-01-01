@@ -51,6 +51,7 @@ void main() {
   ConfigLogic start({String initialPageId = 'model'}) {
     final logic = ConfigLogic(
       configUseCase: useCase,
+      availableTools: toolUpdates(),
       layout: _layout(initialPageId: initialPageId),
       editors: const {},
     );
@@ -125,6 +126,7 @@ void main() {
     test('a refresh ends editing when the selection has disappeared', () async {
       final logic = ConfigLogic(
         configUseCase: useCase,
+        availableTools: toolUpdates(),
         layout: _layout(initialPageId: 'info'),
         editors: const {},
       );

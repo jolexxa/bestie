@@ -160,14 +160,12 @@ final class EngineCompletionTextDelta extends EngineCompletionEvent {
   final int tokens;
 }
 
-/// A tool call the model made. A call the parser could not read keeps the
-/// model's raw text as its arguments, so the caller's tool reports the error
-/// back to the model.
+/// A complete call in a successfully parsed group.
 final class EngineCompletionToolCalled extends EngineCompletionEvent {
   const EngineCompletionToolCalled({
     required this.id,
     required this.name,
-    required this.argumentsJson,
+    required this.arguments,
     required this.tokens,
   });
 
@@ -175,7 +173,7 @@ final class EngineCompletionToolCalled extends EngineCompletionEvent {
 
   final String name;
 
-  final String argumentsJson;
+  final Map<String, Object?> arguments;
 
   /// Tokens generated since the previous event that this call completes.
   final int tokens;
@@ -192,7 +190,14 @@ final class EngineCompletionFinished extends EngineCompletionEvent {
 
 /// The completion ended early. Always the last event.
 final class EngineCompletionFailed extends EngineCompletionEvent {
-  const EngineCompletionFailed({required this.failure, required this.message});
+  const EngineCompletionFailed({
+    required this.failure,
+    required this.message,
+    this.rawToolCall,
+  });
+
+  /// Diagnostic evidence, excluded from model-facing history.
+  final String? rawToolCall;
 
   final EngineCompletionFailure failure;
 
@@ -202,6 +207,8 @@ final class EngineCompletionFailed extends EngineCompletionEvent {
 enum EngineCompletionStopReason { stop, length, toolCalls }
 
 enum EngineCompletionFailure {
+  invalidToolCall,
+
   /// Subagents claimed the context the prompt needed after it started.
   contextExceeded,
 

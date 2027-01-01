@@ -7,6 +7,8 @@ import 'package:config_repository/config_repository.dart';
 import 'package:config_use_case/config_use_case.dart';
 import 'package:intentions/intentions.dart';
 import 'package:logic_bloc_adapter/logic_bloc_adapter.dart';
+import 'package:rxdart/rxdart.dart';
+import 'package:tool_protocol/tool_protocol.dart';
 
 /// View-model for the config overlay.
 @viewModel
@@ -15,12 +17,13 @@ class ConfigCubit extends LogicBloc<ConfigState> {
     required this.configUseCase,
     required this.layout,
     required Map<String, ConfigCollectionEditor> editors,
-    required int toolCount,
+    required ValueStream<ToolDefinitions> availableTools,
     this.onCommandRequested,
   }) : super(
          ConfigLogic(
            configUseCase: configUseCase,
            layout: layout,
+           availableTools: availableTools,
            editors: editors,
          ),
        ) {
@@ -30,7 +33,6 @@ class ConfigCubit extends LogicBloc<ConfigState> {
       ..onOutput<CursorMoved>((output) => onCursorMoved?.call(output.index))
       ..onOutput<PageChanged>((_) => onPageChanged?.call())
       ..onOutput<ConfigCommandRequested>(_openCommand);
-    input(Initialize(toolCount: toolCount));
   }
 
   final ConfigUseCase configUseCase;
@@ -77,8 +79,7 @@ class ConfigCubit extends LogicBloc<ConfigState> {
   void requestClose() => input(const RequestClose());
 
   /// Called by the hosting view when the config sheet becomes visible.
-  void openSession({required int toolCount}) =>
-      input(OpenSession(toolCount: toolCount));
+  void openSession() => input(const OpenSession());
 
   /// Called by the hosting view when the config sheet becomes hidden.
   void closeSession() => input(const CloseSession());

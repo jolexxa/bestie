@@ -91,7 +91,7 @@ class PendingToolCalls {
   }) async {
     assert(
       order.every((call) => _answers.containsKey(call.id)),
-      'join before start: every tool call must be started by its stream delta',
+      'join before start: every tool call must have a pending answer',
     );
     for (final call in order) {
       _generation.remove(call.id)?.complete();

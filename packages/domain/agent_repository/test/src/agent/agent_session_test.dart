@@ -21,6 +21,7 @@ void main() {
   /// back when it announces the turn.
   Transcript? handedToRun;
   SubmissionContext? context;
+  late List<TranscriptEntry> followUpMessages;
   late MockAgent agent;
   late MockPendingToolCalls toolOrchestrator;
   late ToolDefinitions toolDefinitions;
@@ -44,8 +45,12 @@ void main() {
       return const RunAccepted();
     });
     when(
-      () => agent.submitToolResults(any(), any()),
-    ).thenAnswer((_) async => const SubmitToolResultsAccepted());
+      () => agent.submitToolResults(any()),
+    ).thenAnswer((_) async {
+      final decision = await context!.admit(TranscriptEntryId.v7());
+      followUpMessages = (decision as StepAdmitted).entries;
+      return const SubmitToolResultsAccepted();
+    });
     when(
       () => agent.submitCompactionPrompt(any()),
     ).thenAnswer((_) async => const SubmitCompactionPromptAccepted());
@@ -87,10 +92,8 @@ void main() {
 
   AgentSession detached({
     AgentJournal? history,
-    Map<String, String Function()> notificationSources = const {},
   }) => AgentSession(
     id: primaryAgentSessionId,
-    notificationSources: notificationSources,
     compactionRatio: testCompactionRatio,
     maxOutputChars: testMaxToolCallCharacters,
     journal: history ?? journal(),
@@ -215,13 +218,6 @@ void main() {
         toolCalls: toolCalls,
       );
 
-  /// What the session handed the agent at its last breakpoint.
-  List<TranscriptEntry> followUpMessages() =>
-      verify(
-            () => agent.submitToolResults(any(), captureAny()),
-          ).captured.single
-          as List<TranscriptEntry>;
-
   String textOf(TranscriptEntry entry) => entry.blocks
       .whereType<TranscriptParagraphBlock>()
       .map((block) => block.text)
@@ -244,6 +240,28 @@ void main() {
     },
   );
 
+  test('an authorized step consumes one batch and expires on cancel', () async {
+    final session = live();
+    addTearDown(session.dispose);
+    await begin(session);
+    final turn = context!;
+    final step = TranscriptEntryId.v7();
+    session.submit('first');
+    final admitted = await turn.admit(step) as StepAdmitted;
+    expect(admitted.entries.map(textOf), ['first']);
+    session.submit('second');
+    expect(await turn.admit(step), same(admitted));
+    expect(session.followUps.isEmpty, isFalse);
+    final stopping = Completer<CancelResult>();
+    when(() => agent.cancel()).thenAnswer((_) => stopping.future);
+    session.cancel();
+    expect(await turn.admit(step), isA<StepRefused>());
+    expect(await turn.admit(TranscriptEntryId.v7()), isA<StepRefused>());
+    expect(session.followUps.isEmpty, isFalse);
+    stopping.complete(const CancelAccepted());
+    await pump();
+  });
+
   test(
     'typed and spoken follow-ups stay distinct at a tool breakpoint',
     () async {
@@ -258,7 +276,7 @@ void main() {
         ..submit('thanks', origin: MessageOrigin.spoken);
       events.add(breakpoint());
       await pump();
-      final inputs = followUpMessages();
+      final inputs = followUpMessages;
       expect(inputs.map(textOf), [
         '[spoken] run it',
         'only on macOS',
@@ -292,9 +310,8 @@ void main() {
 
   group('passive model notifications', () {
     test('a journal swap starts a fresh live status history', () async {
-      final session = detached(
-        notificationSources: {'sandbox': () => 'ready'},
-      );
+      final session = detached()
+        ..updateContext(const ModelContextUpdate('sandbox', 1, 'ready'));
       addTearDown(session.dispose);
       attach(session);
       await begin(session);
@@ -390,7 +407,7 @@ void main() {
       session.notifyModel(key: 'status', text: 'ready now');
       events.add(breakpoint());
       await pump();
-      expect(followUpMessages(), isEmpty);
+      expect(followUpMessages, isEmpty);
       expect(textOf(context!.pending(const []).single), contains('ready now'));
       expect(session.followUps.isEmpty, isTrue);
     });
@@ -993,13 +1010,13 @@ void main() {
           ..holdUpdates(hold: true);
         joining.complete(const []);
         await pump();
-        expect(followUpMessages(), isEmpty);
+        expect(followUpMessages, isEmpty);
         expect(session.followUps.state.draft, 'next');
 
         session.holdUpdates(hold: false);
         events.add(breakpoint());
         await pump();
-        expect(followUpMessages().map(textOf), ['next']);
+        expect(followUpMessages.map(textOf), ['next']);
         expect(handedToRun!.entries.map(textOf), ['hello']);
         expect(session.followUps.isEmpty, isTrue);
       },
@@ -1184,7 +1201,7 @@ void main() {
       events.add(breakpoint());
       await pump();
 
-      final delivered = followUpMessages();
+      final delivered = followUpMessages;
       expect(delivered.map((entry) => entry.role), [Role.user, Role.user]);
       expect(textOf(delivered.first), contains('<job id="call"'));
       expect(textOf(delivered.last), 'one more thing\nand another');
@@ -1215,7 +1232,7 @@ void main() {
       events.add(breakpoint());
       await pump();
 
-      final delivered = followUpMessages().map(textOf).toList();
+      final delivered = followUpMessages.map(textOf).toList();
       expect(delivered, hasLength(3));
       expect(delivered[0], allOf(contains('id="a"'), contains('id="b"')));
       expect(delivered[1], allOf(contains('first'), contains('second')));
@@ -1277,7 +1294,7 @@ void main() {
         ..submit('go on');
       events.add(breakpoint());
       await pump();
-      final delivered = followUpMessages();
+      final delivered = followUpMessages;
 
       // Handed to the runtime, not yet mirrored back: shown trailing.
       expect(
@@ -1925,76 +1942,91 @@ void main() {
       ).called(1);
     });
 
-    test('starts a streamed tool eagerly, then joins and submits', () async {
-      const result = ToolCallSucceeded(
-        callId: 'tc1',
-        toolName: 'search',
-        content: 'found',
-      );
-      when(
-        () => toolOrchestrator.join(any(), aborted: any(named: 'aborted')),
-      ).thenAnswer((_) async => [result]);
+    test(
+      'starts a tool only once the group finishes, then joins and submits',
+      () async {
+        const result = ToolCallSucceeded(
+          callId: 'tc1',
+          toolName: 'search',
+          content: 'found',
+        );
+        when(
+          () => toolOrchestrator.join(any(), aborted: any(named: 'aborted')),
+        ).thenAnswer((_) async => [result]);
 
-      await begin(session);
-      events.add(started(transcript: handedToRun));
-      await pump();
-      const call = ToolCallDefault(id: 'tc1', name: 'search', arguments: {});
-      final entryId = TranscriptEntryId.v7();
+        await begin(session);
+        events.add(started(transcript: handedToRun));
+        await pump();
+        const call = ToolCallDefault(id: 'tc1', name: 'search', arguments: {});
+        final entryId = TranscriptEntryId.v7();
 
-      // Execution starts as soon as the call streams.
-      events.add(
-        AgentToolCallEmitted(
-          timestamp: DateTime.utc(2025),
-          agent: agentHandle,
-          entryId: entryId,
-          blockId: TranscriptBlockId.v7(),
-          toolCall: call,
-        ),
-      );
-      await pump();
-      verify(
-        () => toolOrchestrator.start(
-          call,
-          definitions: toolDefinitions,
-          onProgress: any(named: 'onProgress'),
-          maxOutputChars: any(named: 'maxOutputChars'),
-        ),
-      ).called(1);
-
-      // Generation ends: the barrier joins the started tools and submits.
-      events.add(
-        AgentAtBreakpoint(
-          timestamp: DateTime.utc(2025),
-          agent: agentHandle,
-          entry: TranscriptEntry(
-            id: entryId,
-            role: Role.assistant,
-            blocks: [
-              TranscriptToolCallBlock(
-                id: TranscriptBlockId.v7(),
-                stat: BlockStat(
-                  startedAt: DateTime.utc(2026),
-                  endedAt: DateTime.utc(2026),
-                ),
-                toolCall: call,
-              ),
-            ],
+        events.add(
+          AgentToolCallEmitted(
+            timestamp: DateTime.utc(2025),
+            agent: agentHandle,
+            entryId: entryId,
+            blockId: TranscriptBlockId.v7(),
+            toolCall: call,
           ),
-          toolCalls: const [call],
-        ),
-      );
-      await pump();
+        );
+        await pump();
+        verifyNever(
+          () => toolOrchestrator.start(
+            call,
+            definitions: toolDefinitions,
+            onProgress: any(named: 'onProgress'),
+            maxOutputChars: any(named: 'maxOutputChars'),
+          ),
+        );
 
-      verify(() => agent.submitToolResults([result], const [])).called(1);
+        events.add(
+          AgentAtBreakpoint(
+            timestamp: DateTime.utc(2025),
+            agent: agentHandle,
+            entry: TranscriptEntry(
+              id: entryId,
+              role: Role.assistant,
+              blocks: [
+                TranscriptToolCallBlock(
+                  id: TranscriptBlockId.v7(),
+                  stat: BlockStat(
+                    startedAt: DateTime.utc(2026),
+                    endedAt: DateTime.utc(2026),
+                  ),
+                  toolCall: call,
+                ),
+              ],
+            ),
+            toolCalls: const [call],
+          ),
+        );
+        await pump();
 
-      final inProgress = session.state as TurnInProgress;
-      final activity = inProgress.timeline.items
-          .whereType<ToolActivityTimelineItem>()
-          .single;
-      expect(activity.toolCall.name, 'search');
-      expect(activity.result, isNull);
-      expect(activity.running, isTrue);
-    });
+        verify(
+          () => toolOrchestrator.start(
+            call,
+            definitions: toolDefinitions,
+            onProgress: any(named: 'onProgress'),
+            maxOutputChars: any(named: 'maxOutputChars'),
+          ),
+        ).called(1);
+
+        final replies =
+            verify(
+                  () => agent.submitToolResults(captureAny()),
+                ).captured.single
+                as List<ToolReply>;
+        expect(replies.single.response, result);
+
+        final inProgress = session.state as TurnInProgress;
+        final activity = inProgress.timeline.items
+            .whereType<ToolActivityTimelineItem>()
+            .single;
+        expect(activity.toolCall.name, 'search');
+        expect(activity.result, isNull);
+        expect(activity.running, isTrue);
+      },
+    );
 
     test(
       'an applied error result is not surfaced as a separate alert',

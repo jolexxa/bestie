@@ -7,19 +7,16 @@ void main() {
       const call = CompletionToolCall(
         id: 'call_1',
         name: 'echo',
-        arguments: {'text': 'hi'},
         rawArguments: '{"text":"hi"}',
       );
       const same = CompletionToolCall(
         id: 'call_1',
         name: 'echo',
-        arguments: {},
         rawArguments: '{"text":"hi"}',
       );
       const other = CompletionToolCall(
         id: 'call_2',
         name: 'echo',
-        arguments: {},
         rawArguments: '{"text":"hi"}',
       );
 
@@ -44,7 +41,6 @@ void main() {
           CompletionToolCall(
             id: 'call_1',
             name: 'echo',
-            arguments: {},
             rawArguments: '{}',
           ),
         ],
@@ -218,7 +214,6 @@ void main() {
     const call = CompletionToolCall(
       id: 'call_1',
       name: 'echo',
-      arguments: {},
       rawArguments: '{}',
     );
     const failure = CompletionFailure(

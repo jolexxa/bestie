@@ -63,7 +63,6 @@ final class TranscriptMessageMapper {
             CompletionToolCall(
               id: block.toolCall.id,
               name: block.toolCall.name,
-              arguments: block.toolCall.arguments,
               rawArguments: jsonEncode(block.toolCall.arguments),
             ),
         ],

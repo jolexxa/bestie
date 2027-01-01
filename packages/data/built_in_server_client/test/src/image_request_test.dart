@@ -38,7 +38,6 @@ void main() {
           CompletionToolCall(
             id: 'call',
             name: 'view_image',
-            arguments: {},
             rawArguments: '{}',
           ),
         ],

@@ -9,6 +9,12 @@ sealed class AgentTurnWork {
   const AgentTurnWork();
 }
 
+final class AdmitStep extends AgentTurnWork {
+  const AdmitStep(this.stepId);
+
+  final TranscriptEntryId stepId;
+}
+
 /// Plan the ordinary request after images and follow-ups have been resolved.
 final class PlanSubmission extends AgentTurnWork {
   const PlanSubmission({required this.stepId, required this.request});

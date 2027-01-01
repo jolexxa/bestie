@@ -469,7 +469,7 @@ void main() {
   });
 
   test(
-    'coerces arguments before giving the invocation to its responder',
+    'passes the validated arguments unchanged to the responder',
     () async {
       final requests = StreamController<ToolCallRequest>();
       ToolCallInvocation? seen;
@@ -491,7 +491,7 @@ void main() {
         const ToolCallDefault(
           id: 'call-1',
           name: 'search',
-          arguments: {'limit': '3'},
+          arguments: {'limit': 3},
         ),
         definition: const ToolDefinition(
           name: 'search',
@@ -515,7 +515,7 @@ void main() {
       requests.add(request);
       await request.response;
 
-      expect(seen!.arguments, {'limit': 3});
+      expect(seen!.arguments, same(request.call.arguments));
       expect(seen!.callId, 'call-1');
     },
   );

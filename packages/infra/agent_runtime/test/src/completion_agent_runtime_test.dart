@@ -13,6 +13,27 @@ final class _MockCompletionClient extends Mock implements CompletionClient {}
 
 final class _MockContext extends Mock implements SubmissionContext {}
 
+ToolReply _reply() => ToolReply(
+  entryId: TranscriptEntryId.v7(),
+  blockId: TranscriptBlockId.v7(),
+  response: const ToolCallSucceeded(
+    callId: 'call_a',
+    toolName: 'echo',
+    content: 'ok',
+  ),
+);
+
+_MockContext _context([List<TranscriptEntry> entries = const []]) {
+  final context = _MockContext();
+  registerFallbackValue(TranscriptEntryId.v7());
+  registerFallbackValue(const <TranscriptEntryId>[]);
+  when(() => context.pending(any())).thenReturn(const []);
+  when(
+    () => context.admit(any()),
+  ).thenAnswer((_) async => StepAdmitted(entries));
+  return context;
+}
+
 final class _MockPlanner extends Mock implements SubmissionPlanner {}
 
 final class _MockMeasurer extends Mock implements PromptMeasurer {}
@@ -36,7 +57,6 @@ const _finished = CompletionFinished(CompletionStopReason.stop);
 const _toolCall = CompletionToolCall(
   id: 'call_a',
   name: 'echo',
-  arguments: {'text': 'hi'},
   rawArguments: '{"text":"hi"}',
 );
 
@@ -219,7 +239,7 @@ void main() {
     setUp(() {
       extra = userEntry('extra');
       base = transcriptOf([userEntry('required')]);
-      context = _MockContext();
+      context = _context();
       when(() => context.pending(any())).thenReturn([extra]);
     });
 
@@ -281,21 +301,17 @@ void main() {
           );
           return ExactTokenCount(measured.length == 1 ? 1000 : 30);
         });
-        final started = await harness.startPrimary();
+        final started = await harness.startPrimary(
+          agentConfig: config(tools: [tool('echo')]),
+        );
         await started.agent.run(base, context: context);
         await pumpEventQueue();
         expect(harness.requests.single.messages, hasLength(2));
         verifyNever(() => context.accept(any()));
-        await started.agent.submitToolResults(
-          const [
-            ToolCallSucceeded(
-              callId: 'call_a',
-              toolName: 'echo',
-              content: 'ok',
-            ),
-          ],
-          [userEntry('also')],
+        when(() => context.admit(any())).thenAnswer(
+          (_) async => StepAdmitted([userEntry('also')]),
         );
+        await started.agent.submitToolResults([_reply()]);
         await pumpEventQueue();
         expect(measured, hasLength(2));
         expect(harness.requests.last, same(measured.last));
@@ -479,22 +495,15 @@ void main() {
             _textReply('summary'),
             _textReply('done'),
           ]);
-        final started = await harness.startPrimary();
+        final started = await harness.startPrimary(
+          agentConfig: config(tools: [tool('echo')]),
+        );
         await started.agent.run(
           transcriptOf([old, assistantEntry(text: 'ok'), question]),
           context: context,
         );
         await pumpEventQueue();
-        await started.agent.submitToolResults(
-          const [
-            ToolCallSucceeded(
-              callId: 'call_a',
-              toolName: 'echo',
-              content: 'ok',
-            ),
-          ],
-          const [],
-        );
+        await started.agent.submitToolResults([_reply()]);
         await pumpEventQueue();
         expect(started.eventTypes.last, AgentNeedsCompactionPrompt);
         await started.agent.submitCompactionPrompt(compactionContent);
@@ -502,7 +511,7 @@ void main() {
         expect(windows, hasLength(2));
         expect(windows.last, containsAll([old.id, question.id, extra.id]));
         expect(started.eventTypes.last, AgentAtBreakpoint);
-        await started.agent.submitToolResults(const [], const []);
+        await started.agent.submitToolResults(const []);
         await pumpEventQueue();
         expect(windows, hasLength(3));
         expect(windows.last, isNot(contains(old.id)));
@@ -1256,11 +1265,7 @@ void main() {
           _rejected<RunRejected>(AgentRuntimeRejectionReason.disposed),
         );
         expect(
-          await harness.runtime.submitToolResults(
-            primaryHandle,
-            const [],
-            const [],
-          ),
+          await harness.runtime.submitToolResults(primaryHandle, const []),
           _rejected<SubmitToolResultsRejected>(
             AgentRuntimeRejectionReason.disposed,
           ),
@@ -1447,6 +1452,59 @@ void main() {
     });
 
     group('tool results', () {
+      test('a refused step dispatches no completion', () async {
+        final harness = _Harness()..serveReplies([_toolReply]);
+        final started = await harness.startPrimary(
+          agentConfig: config(tools: [tool('echo')]),
+        );
+        final context = _context();
+        final answer = Completer<StepAdmission>();
+        when(() => context.admit(any())).thenAnswer((_) => answer.future);
+        await started.agent.run(
+          transcriptOf([userEntry('go')]),
+          context: context,
+        );
+        await pumpEventQueue();
+        verifyNever(() => context.admit(any()));
+        await started.agent.submitToolResults([_reply()]);
+        await pumpEventQueue();
+        verify(() => context.admit(any())).called(1);
+        expect(started.eventTypes.last, AgentUpdated);
+        expect(harness.requests, hasLength(1));
+        answer.complete(const StepRefused('No longer authorized.'));
+        await pumpEventQueue();
+        expect(started.eventTypes.last, AgentFailed);
+        expect(harness.requests, hasLength(1));
+      });
+
+      test('a cancelled admission cannot reach a new run', () async {
+        final harness = _Harness()
+          ..serveReplies([_toolReply, _textReply('done')]);
+        final started = await harness.startPrimary(
+          agentConfig: config(tools: [tool('echo')]),
+        );
+        final context = _context();
+        final answer = Completer<StepAdmission>();
+        when(() => context.admit(any())).thenAnswer((_) => answer.future);
+        await started.agent.run(
+          transcriptOf([userEntry('go')]),
+          context: context,
+        );
+        await pumpEventQueue();
+        await started.agent.submitToolResults([_reply()]);
+        await pumpEventQueue();
+        await started.agent.cancel();
+        await pumpEventQueue();
+        expect(started.eventTypes.last, AgentCancelled);
+        await started.agent.run(transcriptOf([userEntry('other')]));
+        answer.complete(StepAdmitted([userEntry('late')]));
+        await pumpEventQueue();
+        expect(harness.requests, hasLength(2));
+        final last = harness.requests.last.messages.last;
+        expect((last as CompletionUserMessage).text, 'other');
+        expect(started.eventTypes.last, AgentCompleted);
+      });
+
       test('applies responses and continues the loop', () async {
         final harness = _Harness()
           ..serveReplies([_toolReply, _textReply('done')]);
@@ -1457,17 +1515,16 @@ void main() {
         await pumpEventQueue();
         expect(started.events.last, isA<AgentAtBreakpoint>());
 
-        final result = await started.agent.submitToolResults(const [
-          ToolCallSucceeded(callId: 'call_a', toolName: 'echo', content: 'ok'),
-        ], const []);
+        final reply = _reply();
+        final result = await started.agent.submitToolResults([reply]);
         await pumpEventQueue();
 
         expect(result, const SubmitToolResultsAccepted());
         expect(started.eventTypes, [
           AgentStarted,
           AgentStepStarted,
-          AgentToolCallEmitted,
           AgentTelemetryUpdated,
+          AgentToolCallEmitted,
           AgentAtBreakpoint,
           AgentToolResponseApplied,
           AgentUpdated,
@@ -1482,6 +1539,8 @@ void main() {
         final updated = started.events.whereType<AgentUpdated>().single;
         final toolEntry = updated.transcript.entries.last;
         expect(toolEntry.id, applied.entryId);
+        expect(applied.entryId, reply.entryId);
+        expect(applied.blockId, reply.blockId);
         expect(toolEntry.role, Role.tool);
         expect(toolEntry.name, 'echo');
         expect(toolEntry.blocks.single.id, applied.blockId);
@@ -1496,19 +1555,13 @@ void main() {
         final started = await harness.startPrimary(
           agentConfig: config(tools: [tool('echo')]),
         );
-        await started.agent.run(transcriptOf([userEntry('hi')]));
+        await started.agent.run(
+          transcriptOf([userEntry('hi')]),
+          context: _context([userEntry('also')]),
+        );
         await pumpEventQueue();
 
-        final result = await started.agent.submitToolResults(
-          const [
-            ToolCallSucceeded(
-              callId: 'call_a',
-              toolName: 'echo',
-              content: 'ok',
-            ),
-          ],
-          [userEntry('also')],
-        );
+        final result = await started.agent.submitToolResults([_reply()]);
         await pumpEventQueue();
 
         expect(result, const SubmitToolResultsAccepted());
@@ -1530,17 +1583,13 @@ void main() {
         final started = await harness.startPrimary();
 
         expect(
-          await started.agent.submitToolResults(const [], const []),
+          await started.agent.submitToolResults(const []),
           _rejected<SubmitToolResultsRejected>(
             AgentRuntimeRejectionReason.agentNotRunning,
           ),
         );
         expect(
-          await harness.runtime.submitToolResults(
-            subagentHandle,
-            const [],
-            const [],
-          ),
+          await harness.runtime.submitToolResults(subagentHandle, const []),
           _rejected<SubmitToolResultsRejected>(
             AgentRuntimeRejectionReason.unknownAgent,
           ),
@@ -1549,7 +1598,7 @@ void main() {
         await started.agent.run(transcriptOf([]));
 
         expect(
-          await started.agent.submitToolResults(const [], const []),
+          await started.agent.submitToolResults(const []),
           _rejected<SubmitToolResultsRejected>(
             AgentRuntimeRejectionReason.busy,
           ),
@@ -1605,10 +1654,7 @@ void main() {
           AgentAtBreakpoint,
         ]);
 
-        final resumed = await started.agent.submitToolResults(
-          const [],
-          const [],
-        );
+        final resumed = await started.agent.submitToolResults(const []);
         await pumpEventQueue();
 
         expect(resumed, const SubmitToolResultsAccepted());
@@ -1733,7 +1779,10 @@ void main() {
         final harness = _Harness()
           ..serve([controller.stream, Stream.fromIterable(_textReply('done'))]);
         final started = await harness.startPrimary();
-        await started.agent.run(transcriptOf([userEntry('hi')]));
+        await started.agent.run(
+          transcriptOf([userEntry('hi')]),
+          context: _context([userEntry('now')]),
+        );
         controller.add(const CompletionTextDelta('part'));
         await pumpEventQueue();
 
@@ -1757,10 +1806,7 @@ void main() {
         );
         expect(paused.toolCalls, isEmpty);
 
-        final resumed = await started.agent.submitToolResults(
-          const [],
-          [userEntry('now')],
-        );
+        final resumed = await started.agent.submitToolResults(const []);
         await pumpEventQueue();
 
         expect(resumed, const SubmitToolResultsAccepted());

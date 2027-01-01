@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:meta/meta.dart';
 
 /// A complete tool invocation requested by the model.
@@ -6,7 +8,6 @@ final class CompletionToolCall {
   const CompletionToolCall({
     required this.id,
     required this.name,
-    required this.arguments,
     required this.rawArguments,
   });
 
@@ -15,8 +16,16 @@ final class CompletionToolCall {
 
   final String name;
 
-  /// Parsed arguments; empty when [rawArguments] was not valid JSON.
-  final Map<String, Object?> arguments;
+  /// Only JSON objects are argument lists. A failed parse is distinct
+  /// from the empty object accepted by zero-argument tools.
+  Map<String, Object?>? get arguments {
+    try {
+      final value = jsonDecode(rawArguments);
+      return value is Map<String, Object?> ? value : null;
+    } on FormatException {
+      return null;
+    }
+  }
 
   /// The argument text exactly as the model produced it.
   final String rawArguments;

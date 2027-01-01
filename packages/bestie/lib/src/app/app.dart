@@ -31,7 +31,6 @@ Future<void> runBestieApp(
         RepositoryProvider.value(value: deps.app.configLayout),
         RepositoryProvider.value(value: deps.appInfo),
         RepositoryProvider.value(value: deps.credits),
-        RepositoryProvider.value(value: deps.session.toolDefinitions),
         RepositoryProvider.value(value: deps.providerUseCase),
         RepositoryProvider<Map<String, ConfigCollectionEditor>>.value(
           value: Map.unmodifiable({
@@ -39,7 +38,6 @@ Future<void> runBestieApp(
             deps.providerUseCase.collectionId: deps.providerUseCase,
           }),
         ),
-        RepositoryProvider.value(value: deps.session.agentRepository),
         RepositoryProvider.value(value: deps.session.agentsUseCase),
         RepositoryProvider.value(value: deps.session.sandboxUseCase),
         RepositoryProvider.value(value: deps.session.toolsUseCase),

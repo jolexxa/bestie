@@ -73,7 +73,7 @@ class _ConfigPageViewState extends State<ConfigPageView> {
     final state = _cubit.state;
     final page = state.selectedPage;
     if (page is ConfigInfoPage) {
-      return page.visualIndex(paramIdx, state.data.toolCount);
+      return page.visualIndex(paramIdx, state.data.tools.length);
     }
     if (state.collectionState != null) return paramIdx;
     if (page is ConfigParamPage && page.sections.length > 1) {
@@ -323,6 +323,7 @@ class _ConfigPageViewState extends State<ConfigPageView> {
           PageHeader(title: label),
           Expanded(
             child: InfoSection(
+              tools: state.data.tools,
               selectedIndex: state.selectedIndex,
               controller: _listController,
               onSelect: _selectRow,

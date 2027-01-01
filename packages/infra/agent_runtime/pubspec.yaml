@@ -16,6 +16,7 @@ dependencies:
   clock: ^1.1.1
   completion_protocol:
     path: ../completion_protocol
+  json_schema: ^5.2.2
   logic_blocks: ^1.0.0
   meta: ^1.15.0
   prompt_builder:

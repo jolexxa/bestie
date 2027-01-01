@@ -1,5 +1,6 @@
 import 'package:bestie_config_view/src/state/config_output.dart';
 import 'package:intentions/intentions.dart';
+import 'package:tool_protocol/tool_protocol.dart';
 
 @model
 sealed class ConfigInput {
@@ -7,9 +8,9 @@ sealed class ConfigInput {
 }
 
 @model
-final class Initialize extends ConfigInput {
-  const Initialize({required this.toolCount});
-  final int toolCount;
+final class ToolsChanged extends ConfigInput {
+  const ToolsChanged(this.tools);
+  final List<ToolDefinition> tools;
 }
 
 @model
@@ -63,8 +64,7 @@ final class ConfigChanged extends ConfigInput {
 
 @model
 final class OpenSession extends ConfigInput {
-  const OpenSession({required this.toolCount});
-  final int toolCount;
+  const OpenSession();
 }
 
 @model

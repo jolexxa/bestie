@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:engine_completions/engine_completions.dart';
 import 'package:server_lifecycle/server_lifecycle.dart';
 
@@ -122,6 +124,9 @@ final class ChatResponse {
 
   /// The whole response for a completion that ended with [events].
   Map<String, Object?> whole(List<EngineCompletionEvent> events) {
+    if (events.last case final EngineCompletionFailed failure) {
+      return errorFor(failure);
+    }
     final finished = events.last as EngineCompletionFinished;
     final toolCalls = events.whereType<EngineCompletionToolCalled>().toList();
     final reasoning = _joined<EngineCompletionReasoningDelta>(
@@ -157,6 +162,7 @@ final class ChatResponse {
         type: 'server_error',
         code: switch (failed.failure) {
           EngineCompletionFailure.contextExceeded => 'context_length_exceeded',
+          EngineCompletionFailure.invalidToolCall => 'invalid_tool_call',
           EngineCompletionFailure.engineFailed => 'engine_failed',
           EngineCompletionFailure.cancelled => 'cancelled',
         },
@@ -186,7 +192,7 @@ final class ChatResponse {
     'index': ?index,
     'id': call.id,
     'type': 'function',
-    'function': {'name': call.name, 'arguments': call.argumentsJson},
+    'function': {'name': call.name, 'arguments': jsonEncode(call.arguments)},
   };
 
   static String _finishReason(EngineCompletionStopReason reason) =>

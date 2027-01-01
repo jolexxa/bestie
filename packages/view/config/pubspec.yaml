@@ -59,6 +59,7 @@ dependencies:
     path: ../../domain/provider_repository
   provider_use_case:
     path: ../../use_cases/provider_use_case
+  rxdart: ^0.28.0
   sandbox_use_case:
     path: ../../use_cases/sandbox_use_case
   shell_use_case:

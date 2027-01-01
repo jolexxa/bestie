@@ -25,5 +25,6 @@ abstract interface class StreamParser {
 abstract interface class StreamParserSession {
   Iterable<ModelOutput> add(StreamChunk chunk);
 
-  Iterable<ModelOutput> finish();
+  /// [endToken] is the end-of-generation token, which may close a call.
+  Iterable<ModelOutput> finish({String? endToken});
 }

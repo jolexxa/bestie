@@ -387,7 +387,10 @@ void main() {
     final app = await withServer(server);
     final tui = await TuiContext.open(app, terminal);
     expect(tui!.session.workingDirectory, '/work');
-    expect(tui.session.toolDefinitions().definitionFor('bash'), isNotNull);
+    expect(
+      tui.session.agentsUseCase.availableTools.value.definitionFor('bash'),
+      isNotNull,
+    );
     await tui.dispose();
     verifyInOrder([server.dispose, terminal.dispose, terminal.restore]);
   });
@@ -533,8 +536,16 @@ void main() {
                   launch: McpLaunch(const [], const {}),
                 )
                 as AppSession;
-        expect(session.toolDefinitions().definitionFor('bash'), isNotNull);
-        expect(session.toolDefinitions().definitionFor('view_image'), isNull);
+        expect(
+          session.agentsUseCase.availableTools.value.definitionFor('bash'),
+          isNotNull,
+        );
+        expect(
+          session.agentsUseCase.availableTools.value.definitionFor(
+            'view_image',
+          ),
+          isNull,
+        );
         expect(session.mcpStatus, isEmpty);
         await session.dispose();
         await session.dispose();

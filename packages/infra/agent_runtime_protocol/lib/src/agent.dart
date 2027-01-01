@@ -14,10 +14,41 @@ import 'package:agent_runtime_protocol/src/transcript/models/transcript_id.dart'
 import 'package:prompt_builder/prompt_builder.dart';
 import 'package:tool_protocol/tool_protocol.dart';
 
-/// Optional text offered to ordinary submissions throughout a turn.
-/// Reading the current batch leaves it pending. Only the entries actually
-/// admitted by the model are acknowledged, by their stable entry ids.
+/// A reply with the transcript identities reserved by its owner.
+final class ToolReply {
+  const ToolReply({
+    required this.entryId,
+    required this.blockId,
+    required this.response,
+  });
+
+  final TranscriptEntryId entryId;
+  final TranscriptBlockId blockId;
+  final ToolCallResponse response;
+}
+
+sealed class StepAdmission {
+  const StepAdmission();
+}
+
+final class StepAdmitted extends StepAdmission {
+  StepAdmitted(List<TranscriptEntry> entries)
+    : entries = List.unmodifiable(entries);
+
+  final List<TranscriptEntry> entries;
+}
+
+final class StepRefused extends StepAdmission {
+  const StepRefused(this.reason);
+
+  final String reason;
+}
+
+/// Bound to one agent and one turn.
 abstract interface class SubmissionContext {
+  /// Admit the required inputs once per breakpoint step, after compaction.
+  Future<StepAdmission> admit(TranscriptEntryId stepId);
+
   /// [activeIds] identifies the history still visible to this submission.
   List<TranscriptEntry> pending(Iterable<TranscriptEntryId> activeIds);
 
@@ -51,13 +82,8 @@ abstract interface class Agent {
     SubmissionContext? context,
   });
 
-  /// Continues a turn paused at an [AgentAtBreakpoint]: [responses] answer
-  /// the breakpoint's tool calls, and [followUpMessages] are user-role entries
-  /// the model reads before its next step.
-  Future<SubmitToolResultsResult> submitToolResults(
-    List<ToolCallResponse> responses,
-    List<TranscriptEntry> followUpMessages,
-  );
+  /// Paired replies in the order of the sealed tool calls.
+  Future<SubmitToolResultsResult> submitToolResults(List<ToolReply> replies);
 
   /// Cuts the step being streamed short and pauses at a breakpoint.
   Future<InterruptionResult> interrupt();

@@ -45,10 +45,8 @@ class AgentSession {
     required this.maxOutputChars,
     required AgentJournal journal,
     required PendingToolCalls tools,
-    required Map<String, String Function()> notificationSources,
     this.observer,
-  }) : _notifications = ModelNotificationQueue(notificationSources),
-       _journal = journal,
+  }) : _journal = journal,
        _tools = tools {
     _refreshCommitted();
     _lastState = _buildIdleState();
@@ -60,7 +58,7 @@ class AgentSession {
 
   /// What is waiting for the model.
   final FollowUpQueue followUps = FollowUpQueue();
-  final ModelNotificationQueue _notifications;
+  final _notifications = ModelNotificationQueue();
 
   /// Holds this session's outstanding tool calls, filing spilled output under
   /// the conversation currently loaded.
@@ -234,6 +232,7 @@ class AgentSession {
     if (_phase case final _InTurn phase) {
       // The result is of no use to an agent that is going away, but the
       // runtime still has to hear that its stream should stop.
+      phase.revoke();
       stopping = driver.agent.cancel();
       _tools.abortTurn();
       _commit(phase, cancelled: true);
@@ -305,6 +304,9 @@ class AgentSession {
   void deliver(FollowUp followUp) {
     if (followUps.add(followUp)) _admitTurn();
   }
+
+  void updateContext(ModelContextUpdate update) =>
+      _notifications.update(update);
 
   /// Offers a Bestie update on the next ordinary submission without starting
   /// or interrupting a turn. Replaces any pending update for [key].
@@ -433,6 +435,7 @@ class AgentSession {
     final driver = ready.driver;
     final phase = _InTurn(
       ready,
+      this,
       _OpenTurn(
         sequence: ++_turnSequence,
         events: driver.agent.events.listen(_onEvent),
@@ -454,12 +457,7 @@ class AgentSession {
       config: config,
       goal: goal,
       snapshots: _journal,
-      context: goal == TurnGoal.respond
-          ? _notifications.openTurn(
-              isCurrent: () => identical(_phase, phase),
-              onAccepted: (entry) => phase.turn.deliveries[entry.id] = entry,
-            )
-          : null,
+      context: goal == TurnGoal.respond ? phase : null,
     );
     if (_disposed || !identical(_phase, phase)) return false;
     if (result is RunRejected) {
@@ -489,6 +487,7 @@ class AgentSession {
   /// Cancel the active turn. No-op without a live turn.
   void cancel() {
     if (_phase case final _InTurn phase) {
+      phase.revoke();
       final cancelling = phase.driver.agent.cancel();
       _tools.abortTurn();
       _commit(phase, cancelled: true);
@@ -651,6 +650,7 @@ class AgentSession {
       reason: AgentRunFailureReason.loopFailed,
       message: 'submission rejected: $reasonName',
     );
+    phase.revoke();
     _returnToRest(phase, TurnErrored(_failure!));
   }
 
@@ -665,17 +665,6 @@ class AgentSession {
         case TurnToolCallEmitted(:final toolCall):
           observer?.invoked(id, toolCall);
           _emitTurn(phase.turn, TurnCall(toolCall));
-          _tools.start(
-            toolCall,
-            definitions: phase.driver.toolDefinitions,
-            onProgress: (update) {
-              if (!identical(_phase, phase) || _disposed) return;
-              phase.turn.projector.toolProgress[toolCall.id] = update;
-              _emitTurn(phase.turn, TurnToolProgress(toolCall.id, update));
-              emitState();
-            },
-            maxOutputChars: maxOutputChars,
-          );
           emitState();
         case TurnAtBreakpoint(:final toolCalls):
           unawaited(_submitTools(phase, toolCalls));
@@ -713,32 +702,54 @@ class AgentSession {
   }
 
   Future<void> _submitTools(_InTurn phase, List<ToolCall> toolCalls) async {
+    for (final toolCall in toolCalls) {
+      _tools.start(
+        toolCall,
+        definitions: phase.driver.toolDefinitions,
+        onProgress: (update) {
+          if (!identical(_phase, phase) || _disposed) return;
+          phase.turn.projector.toolProgress[toolCall.id] = update;
+          _emitTurn(phase.turn, TurnToolProgress(toolCall.id, update));
+          emitState();
+        },
+        maxOutputChars: maxOutputChars,
+      );
+    }
     final results = await _tools.join(
       toolCalls,
       aborted: phase.turn.cancelled.future,
     );
     if (_disposed || !identical(_phase, phase)) return;
-    final followUpMessages = _deliverFollowUps(phase);
-    await phase.driver.agent.submitToolResults(results, followUpMessages);
+    await phase.driver.agent.submitToolResults([
+      for (final result in results)
+        ToolReply(
+          entryId: TranscriptEntryId.v7(),
+          blockId: TranscriptBlockId.v7(),
+          response: result,
+        ),
+    ]);
   }
 
   /// Admits queued messages at the active turn's breakpoint.
-  List<TranscriptEntry> _deliverFollowUps(_InTurn phase) {
+  Future<StepAdmission> _admitStep(_InTurn phase) async {
     final batch = phase.next.take(followUps);
-    if (batch == null) return const [];
+    if (batch == null) return StepAdmitted(const []);
     final turn = phase.turn;
     final delivered = _followUpsOf(batch, turn.projector.responseId);
     for (final followUp in delivered) {
       turn.deliveries[followUp.entry.id] = followUp.entry;
     }
     observer?.received(id, batch.senders);
-    return [for (final followUp in delivered) followUp.transcriptEntry];
+    return StepAdmitted([
+      for (final followUp in delivered) followUp.transcriptEntry,
+    ]);
   }
 
   /// Ends the turn. A cancelled one settles every still-pending tool call as
   /// canceled, which the router observes to stop each call's job. A call that
   /// already settled in the background is inert to this and its job runs on.
   void _finishTurn(_InTurn phase, {bool cancelled = false}) {
+    phase.revoke();
     if (cancelled) _tools.abortTurn();
     _commit(phase, cancelled: cancelled);
     _returnToRest(phase, switch (_failure) {
@@ -1184,10 +1195,38 @@ final class _Settling extends _Busy {
 }
 
 /// A turn is in flight.
-final class _InTurn extends _Busy {
-  _InTurn(super.next, this.turn);
+final class _InTurn extends _Busy implements SubmissionContext {
+  _InTurn(super.next, this._owner, this.turn);
 
+  AgentSession? _owner;
   final _OpenTurn turn;
+  final _admissions = <TranscriptEntryId, Future<StepAdmission>>{};
+
+  void revoke() {
+    _owner?._notifications.withdrawOffer();
+    _owner = null;
+    _admissions.clear();
+  }
+
+  @override
+  Future<StepAdmission> admit(TranscriptEntryId stepId) {
+    final owner = _owner;
+    if (owner == null) return Future.value(const StepRefused('Turn closed.'));
+    return _admissions.putIfAbsent(stepId, () => owner._admitStep(this));
+  }
+
+  @override
+  List<TranscriptEntry> pending(Iterable<TranscriptEntryId> activeIds) =>
+      _owner?._notifications.pending(activeIds) ?? const [];
+
+  @override
+  void accept(List<TranscriptEntry> entries) {
+    final owner = _owner;
+    if (owner == null) return;
+    for (final accepted in owner._notifications.accept(entries)) {
+      turn.deliveries[accepted.id] = accepted;
+    }
+  }
 }
 
 /// What a session holds for one turn, from its start until it is committed.

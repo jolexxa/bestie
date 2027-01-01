@@ -49,16 +49,17 @@ final class CompletionStreamErrored extends AgentTurnInput {
   final Object error;
 }
 
-/// The answer to a breakpoint: tool-response [entries] to append now and
-/// [followUpMessages] to append once the compaction gate has passed.
 final class ToolResultsSubmitted extends AgentTurnInput {
-  const ToolResultsSubmitted({
-    required this.entries,
-    required this.followUpMessages,
-  });
+  const ToolResultsSubmitted({required this.entries});
 
   final List<TranscriptEntry> entries;
-  final List<TranscriptEntry> followUpMessages;
+}
+
+final class StepAdmissionResolved extends AgentTurnInput {
+  const StepAdmissionResolved(this.stepId, this.result);
+
+  final TranscriptEntryId stepId;
+  final StepAdmission result;
 }
 
 /// Cut the step being streamed short and pause at a breakpoint.

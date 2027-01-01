@@ -28,7 +28,6 @@ final class AppSession extends AppSessionResult {
     required this.sandboxUseCase,
     required this.shellUseCase,
     required this.toolsUseCase,
-    required this.toolDefinitions,
     required this.workingDirectory,
     required this.mcpStatus,
   });
@@ -38,7 +37,6 @@ final class AppSession extends AppSessionResult {
   final SandboxUseCase sandboxUseCase;
   final ShellUseCase shellUseCase;
   final ToolsUseCase toolsUseCase;
-  final ToolDefinitions Function() toolDefinitions;
   final String workingDirectory;
   final Map<String, McpStatus> mcpStatus;
 
@@ -205,9 +203,6 @@ final class AppSession extends AppSessionResult {
       );
 
       final agentRepository = AgentRepository(
-        notificationSources: {
-          'sandbox': () => sandboxNotification(sandboxUseCase.readiness.value),
-        },
         configuration: AgentConfiguration(
           compactionRatio: configRepository.resolve(
             parameters.chat.memoryCompactionRatio.global,
@@ -229,6 +224,11 @@ final class AppSession extends AppSessionResult {
             const BestieCompactionPromptContentBuilder(),
       );
       release.add(agentRepository.dispose);
+
+      final sandboxUpdates = sandboxContext(
+        sandboxRepository.readiness,
+      ).listen(agentRepository.updateContext);
+      release.add(sandboxUpdates.cancel);
 
       final agentsUseCase = AgentsUseCase(
         approvals: approvals.head,
@@ -318,7 +318,6 @@ final class AppSession extends AppSessionResult {
         sandboxUseCase: sandboxUseCase,
         shellUseCase: shellUseCase,
         toolsUseCase: toolsUseCase,
-        toolDefinitions: () => agentRepository.availableTools,
         workingDirectory: workingDirectory,
       );
     } finally {

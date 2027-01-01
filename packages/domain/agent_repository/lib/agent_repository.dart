@@ -5,6 +5,7 @@ export 'src/agent/agent_stop_result.dart';
 export 'src/agent/agent_watch.dart'
     hide TurnObserver, WatchRegistry, toolOutcome;
 export 'src/agent/follow_up_queue.dart';
+export 'src/agent/model_notification_queue.dart' show ModelContextUpdate;
 export 'src/agent/runtime_binding.dart';
 export 'src/agent/send_result.dart';
 export 'src/agent/subagent_read.dart';

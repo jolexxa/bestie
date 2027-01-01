@@ -85,10 +85,7 @@ final class ToolRouter {
         toolName: request.call.name,
         outputPath: request.outputPath,
         maxOutputChars: request.maxOutputChars,
-        arguments: coerceArguments(
-          request.definition,
-          request.call.arguments,
-        ),
+        arguments: request.call.arguments,
       );
       final Job job;
       final prepared = responder is PreparingResponder

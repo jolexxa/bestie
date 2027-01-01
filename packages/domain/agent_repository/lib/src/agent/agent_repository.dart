@@ -5,6 +5,7 @@ import 'package:agent_repository/src/agent/agent_session.dart';
 import 'package:agent_repository/src/agent/agent_stop_result.dart';
 import 'package:agent_repository/src/agent/agent_watch.dart';
 import 'package:agent_repository/src/agent/follow_up_queue.dart';
+import 'package:agent_repository/src/agent/model_notification_queue.dart';
 import 'package:agent_repository/src/agent/runtime_binding.dart';
 import 'package:agent_repository/src/agent/send_result.dart';
 import 'package:agent_repository/src/agent/session_role.dart';
@@ -25,6 +26,7 @@ import 'package:diagnostics/diagnostics.dart';
 import 'package:intentions/intentions.dart';
 import 'package:prompt_builder/prompt_builder.dart';
 import 'package:prompt_content_protocol/prompt_content_protocol.dart';
+import 'package:rxdart/rxdart.dart';
 import 'package:tool_protocol/tool_protocol.dart';
 
 export 'package:agent_repository/src/agent/session_role.dart'
@@ -44,11 +46,9 @@ class AgentRepository implements ToolRequester {
     required SubagentSystemPromptBuilder subagentSystemPromptBuilder,
     required CompactionPromptContentBuilder compactionPromptContentBuilder,
     required AgentConfiguration configuration,
-    required Map<String, String Function()> notificationSources,
     required this.workingDirectory,
     AgentSessionData? history,
   }) : _configuration = configuration,
-       _notificationSources = Map.unmodifiable(notificationSources),
        _primaryCatalog = toolDefinitions,
        _helperCatalog = subagentToolDefinitions,
        _conversationStore = conversationStore,
@@ -62,23 +62,35 @@ class AgentRepository implements ToolRequester {
     _primary = PrimaryMember(_session(journal));
   }
 
-  final Map<String, String Function()> _notificationSources;
+  final _context = <String, ModelContextUpdate>{};
 
-  AgentSession _session(
-    AgentJournal journal, {
-    Map<String, String Function()>? notifications,
-  }) => AgentSession(
+  /// Latest host observations belong to the primary and its task workers.
+  void updateContext(ModelContextUpdate update) {
+    final previous = _context[update.source];
+    if (_disposed || previous != null && previous.version >= update.version) {
+      return;
+    }
+    _context[update.source] = update;
+    primary.updateContext(update);
+    for (final id in _roster.ids) {
+      if (_roster[id] case TaskWorker(:final session)) {
+        session.updateContext(update);
+      }
+    }
+  }
+
+  AgentSession _session(AgentJournal journal) => AgentSession(
     id: journal.agentId,
     compactionRatio: _configuration.compactionRatio,
     maxOutputChars: _configuration.maxToolCallCharacters,
     journal: journal,
     tools: _pendingToolCallsFor(journal),
-    notificationSources: notifications ?? _notificationSources,
     observer: _watches,
   );
 
   final ToolDefinitions _primaryCatalog;
-  late ToolDefinitions _toolDefinitions;
+  final _availableTools = BehaviorSubject<ToolDefinitions>();
+  ToolDefinitions get _toolDefinitions => _availableTools.value;
 
   /// Where the app is running; stamped onto every conversation started here.
   final String workingDirectory;
@@ -92,7 +104,7 @@ class AgentRepository implements ToolRequester {
   /// Where every session's files land.
   final ConversationLayout _layout;
 
-  ToolDefinitions get availableTools => _toolDefinitions;
+  ValueStream<ToolDefinitions> get availableTools => _availableTools.stream;
 
   /// Mints the pending-call holder for a session, filing
   /// its output where [journal] lives.
@@ -385,8 +397,10 @@ class AgentRepository implements ToolRequester {
   });
 
   void _setCapabilities(bool supportsImages) {
-    _toolDefinitions = _primaryCatalog.availableTo(
-      supportsImages: supportsImages,
+    _availableTools.add(
+      _primaryCatalog.availableTo(
+        supportsImages: supportsImages,
+      ),
     );
     _subagentToolDefinitions = _helperCatalog.availableTo(
       supportsImages: supportsImages,
@@ -669,7 +683,6 @@ class AgentRepository implements ToolRequester {
             agent,
             options: options,
             tools: tools,
-            notifications: const {},
           ),
         );
         _call = _Connected(participant, runtime, agent);
@@ -824,7 +837,6 @@ class AgentRepository implements ToolRequester {
     Agent agent, {
     required TurnOptions options,
     required ToolDefinitions tools,
-    Map<String, String Function()>? notifications,
   }) {
     final journal = AgentJournal.fresh(
       conversationId: primary.transcript.conversationId,
@@ -832,7 +844,7 @@ class AgentRepository implements ToolRequester {
       workingDirectory: primary.transcript.workingDirectory,
       store: _conversationStore,
     );
-    return _session(journal, notifications: notifications)..attach(
+    return _session(journal)..attach(
       agent,
       options: options,
       toolDefinitions: tools,
@@ -848,6 +860,7 @@ class AgentRepository implements ToolRequester {
     required AgentRuntime runtime,
     required String prompt,
   }) {
+    _context.values.forEach(sub.session.updateContext);
     primary.followUps.acceptSource(sub.id);
     _roster.add(sub);
     _watches.workerStarted(sub.id, sub.name);
@@ -1018,6 +1031,7 @@ class AgentRepository implements ToolRequester {
     await _roster.dispose();
     await _poolController.close();
     await _spendController.close();
+    await _availableTools.close();
 
     unawaited(_requests.close());
     unawaited(_abandoned.close());

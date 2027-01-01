@@ -23,13 +23,31 @@ void main() {
 
     expect(await agent.run(_transcript), isA<RunAccepted>());
     expect(await agent.interrupt(), isA<InterruptionAccepted>());
+    final reply = ToolReply(
+      entryId: TranscriptEntryId.v7(),
+      blockId: TranscriptBlockId.v7(),
+      response: const ToolCallSucceeded(
+        callId: 'call',
+        toolName: 'lookup',
+        content: 'answer',
+      ),
+    );
     expect(
-      await agent.submitToolResults(const [], const []),
+      await agent.submitToolResults([reply]),
       isA<SubmitToolResultsAccepted>(),
     );
     expect(await agent.cancel(), isA<CancelAccepted>());
     expect(await runtime.disposeAgent(agent), isA<DisposeAgentDisposed>());
     expect(await runtime.dispose(), isA<DisposeRuntimeSucceeded>());
+  });
+
+  test('step admission freezes the selected batch and preserves refusal', () {
+    final inputs = _transcript.entries.toList();
+    final admitted = StepAdmitted(inputs);
+    inputs.clear();
+    expect(admitted.entries.single.id, _transcript.entries.single.id);
+    expect(admitted.entries.clear, throwsUnsupportedError);
+    expect(const StepRefused('Turn closed.').reason, 'Turn closed.');
   });
 
   test('public API supports command inputs and lifecycle outputs', () {
@@ -184,8 +202,7 @@ final class _FakeAgent implements Agent {
 
   @override
   Future<SubmitToolResultsResult> submitToolResults(
-    List<ToolCallResponse> responses,
-    List<TranscriptEntry> followUpMessages,
+    List<ToolReply> replies,
   ) async {
     return const SubmitToolResultsAccepted();
   }

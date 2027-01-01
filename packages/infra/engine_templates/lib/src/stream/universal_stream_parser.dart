@@ -3,7 +3,6 @@ import 'package:engine_templates/src/stream/stream_chunk.dart';
 import 'package:engine_templates/src/stream/stream_parser.dart';
 import 'package:engine_templates/src/stream/stream_tokenizer.dart';
 import 'package:engine_templates/src/stream/tool_call_extractor.dart';
-import 'package:tool_protocol/tool_protocol.dart';
 
 /// Configuration for the [UniversalStreamParser].
 final class StreamParserConfig {
@@ -150,11 +149,10 @@ final class _UniversalStreamParserSession implements StreamParserSession {
               _toolBuffer += token.text!;
 
             case StreamTokenType.toolStart:
-              // Nested `<function=` inside an outer wrapper — keep
-              // the literal so the extractor's regex can see it.
-              // Tagless starts are defensively ignored (today's
-              // behaviour).
-              if (token.tagText != null) {
+              if (token.tagText == null) {
+                yield ModelToolCallUnparsed(rawText: _toolBuffer);
+                _state = _ParserState.normal;
+              } else {
                 _toolBuffer += token.tagText!;
               }
 
@@ -191,7 +189,7 @@ final class _UniversalStreamParserSession implements StreamParserSession {
   }
 
   @override
-  Iterable<ModelOutput> finish() sync* {
+  Iterable<ModelOutput> finish({String? endToken}) sync* {
     // Flush tokenizer remainder.
     final remaining = tokenizer.flush();
     for (final token in remaining) {
@@ -211,65 +209,33 @@ final class _UniversalStreamParserSession implements StreamParserSession {
       }
     }
 
-    // Handle stream end.
-    if (_state == _ParserState.toolCall && _toolBuffer.isNotEmpty) {
-      // Model ended mid-tool-call (e.g. Mistral with no end tag, or
-      // Qwen 3 Coder whose `</function>` got truncated). For fallback
-      // entry we synthesise the closing tag so the XML extractor has
-      // a complete function block to match.
-      final bufferForExtract =
-          _toolEntry == _ToolEntry.fallback &&
-              !_toolBuffer.contains('</function>')
-          ? '$_toolBuffer\n</function>'
-          : _toolBuffer;
-      yield* _resolveToolCall(bufferForExtract, flushText: _toolBuffer);
+    if (_state == _ParserState.toolCall) {
+      final closers = config.tags.where(
+        (tag) => tag.type == StreamTokenType.toolEnd,
+      );
+      if (closers.isEmpty || closers.any((tag) => tag.tag == endToken)) {
+        yield* _resolveToolCall(
+          _toolEntry == _ToolEntry.fallback
+              ? '$_toolBuffer$endToken'
+              : _toolBuffer,
+        );
+      } else {
+        yield ModelToolCallUnparsed(rawText: _toolBuffer);
+      }
     }
 
     yield const ModelStepFinished(ModelStopReason.stop);
   }
 
-  /// Resolves a completed tool-call buffer into outputs.
-  Iterable<ModelOutput> _resolveToolCall(
-    String buffer, {
-    String? flushText,
-  }) sync* {
+  Iterable<ModelOutput> _resolveToolCall(String buffer) sync* {
     final parsed = config.toolCallExtractor.extract(buffer);
-    if (_toolEntry == _ToolEntry.fallback) {
-      final filtered = _filterCalls(parsed, knownToolNames);
-      if (filtered.isNotEmpty) {
-        for (final call in filtered) {
-          yield ModelToolCallOutput(call);
-        }
-      } else {
-        yield ModelTextDelta(flushText ?? buffer);
-      }
+    if (parsed.isEmpty ||
+        parsed.any((call) => knownToolNames?.contains(call.name) == false)) {
+      yield ModelToolCallUnparsed(rawText: buffer);
       return;
     }
-    if (parsed.isNotEmpty) {
-      for (final call in parsed) {
-        yield ModelToolCallOutput(call);
-      }
-      return;
+    for (final call in parsed) {
+      yield ModelToolCallOutput(call);
     }
-    final raw = flushText ?? buffer;
-    if (raw.contains('{')) {
-      yield ModelToolCallUnparsed(rawText: raw);
-    } else if (raw.trim().isNotEmpty) {
-      yield ModelTextDelta(raw);
-    }
-  }
-
-  /// Keeps only tool calls whose name is registered.
-  ///
-  /// A null [knownToolNames] means the caller didn't express a
-  /// whitelist (e.g. a parser that doesn't support it) — pass through
-  /// unchanged. An explicit empty set means "no tools registered" and
-  /// filters everything out.
-  static List<ToolCall> _filterCalls(
-    List<ToolCall> calls,
-    Set<String>? knownToolNames,
-  ) {
-    if (knownToolNames == null) return calls;
-    return calls.where((call) => knownToolNames.contains(call.name)).toList();
   }
 }

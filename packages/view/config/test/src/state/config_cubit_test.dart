@@ -13,7 +13,9 @@ import 'package:config_use_case/config_use_case.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:provider_protocol/provider_protocol.dart';
 import 'package:provider_use_case/provider_use_case.dart';
+import 'package:rxdart/rxdart.dart';
 import 'package:test/test.dart';
+import 'package:tool_protocol/tool_protocol.dart';
 
 import '../config_stub.dart';
 
@@ -36,7 +38,7 @@ const _openRouterEntry = ProviderConfigEntry(
 ConfigCubit _buildCubit({
   required ConfigUseCase useCase,
   required ConfigLayout layout,
-  int toolCount = 0,
+  ValueStream<ToolDefinitions>? availableTools,
   ProviderUseCase? providers,
   CommandOpenResult Function(CommandOpenRequest request)? onCommandRequested,
 }) {
@@ -51,7 +53,7 @@ ConfigCubit _buildCubit({
       'mcp.servers': mcp,
       accounts.id: providers ?? mockProviders(),
     },
-    toolCount: toolCount,
+    availableTools: availableTools ?? toolUpdates(),
     onCommandRequested: onCommandRequested,
   );
 }
@@ -78,24 +80,24 @@ void main() {
 
   tearDown(() => config.dispose());
 
-  test('openSession refreshes the tool count', () async {
+  test('reflects tools while closed and releases the subscription', () async {
+    final updates = toolUpdates();
     final cubit = _buildCubit(
       useCase: useCase,
       layout: layout,
+      availableTools: updates.stream,
     );
-    addTearDown(cubit.close);
-
-    await Future<void>.delayed(Duration.zero);
-    expect(cubit.state.data.toolCount, 0);
-
-    cubit.openSession(toolCount: 7);
-    await Future<void>.delayed(Duration.zero);
-
-    expect(cubit.state.data.toolCount, 7);
+    expect(cubit.state.data.tools, isEmpty);
+    updates.add(ToolDefinitions(const [imageTool]));
+    await pumpEventQueue();
+    cubit.openSession();
+    expect(cubit.state.data.tools, [imageTool]);
     verify(useCase.beginSession).called(1);
 
     cubit.closeSession();
     verify(useCase.endSession).called(1);
+    await cubit.close();
+    expect(updates.hasListener, isFalse);
   });
 
   test('selectedPageId survives across openSession calls', () async {
@@ -116,20 +118,20 @@ void main() {
     final after = cubit.state.data.selectedPageId;
     expect(after, isNot(initial));
 
-    // openSession (called by the router on each open) must NOT reset
-    // selectedPageId — it only refreshes the tool count.
-    cubit.openSession(toolCount: 0);
+    cubit.openSession();
     await Future<void>.delayed(Duration.zero);
     expect(cubit.state.data.selectedPageId, after);
     cubit.closeSession();
   });
 
   test('document pages disable selection; info sizes to its rows', () async {
+    final updates = toolUpdates(const [imageTool]);
     final cubit = _buildCubit(
       useCase: useCase,
       layout: layout,
-      toolCount: 3,
+      availableTools: updates.stream,
     );
+    expect(cubit.state.data.tools, [imageTool]);
     addTearDown(cubit.close);
     await Future<void>.delayed(Duration.zero);
 
@@ -145,7 +147,17 @@ void main() {
 
     // Info (a selectable list) sizes selection to its runtime row count.
     await goTo('info');
-    expect(cubit.state.selectionMax, infoSelectableCount(toolCount: 3) - 1);
+    final last = infoSelectableCount(toolCount: 1) - 1;
+    expect(cubit.state.selectionMax, last);
+    cubit.moveSelection(last);
+    final moved = <int>[];
+    cubit.onCursorMoved = moved.add;
+    updates.add(ToolDefinitions());
+    await pumpEventQueue();
+    expect(cubit.state.data.tools, isEmpty);
+    expect(cubit.state.selectionMax, last - 1);
+    expect(cubit.state.selectedIndex, last - 1);
+    expect(moved, [last - 1]);
 
     // Credits (a document) has nothing to select; arrows stay inert.
     await goTo('credits');
@@ -164,7 +176,7 @@ void main() {
     );
     addTearDown(cubit.close);
 
-    cubit.openSession(toolCount: 0);
+    cubit.openSession();
     await Future<void>.delayed(Duration.zero);
 
     // Initial page is App; selected row is the theme.
@@ -191,7 +203,7 @@ void main() {
     final page = layout.pageById('app')! as ConfigParamPage;
 
     cubit
-      ..openSession(toolCount: 0)
+      ..openSession()
       ..moveSelection(page.sections.first.addresses.indexOf(sounds.global));
     expect(cubit.state.selectedAddress, sounds.global);
 
@@ -202,7 +214,7 @@ void main() {
     expect(session.store.user.read(['app', 'soundEffects']), isFalse);
 
     cubit
-      ..openSession(toolCount: 0)
+      ..openSession()
       ..resetParam();
     expect(cubit.resolver.resolveBase(sounds.global), isTrue);
     cubit.closeSession();
@@ -214,7 +226,7 @@ void main() {
     final cubit = _buildCubit(useCase: useCase, layout: layout);
     addTearDown(cubit.close);
 
-    cubit.openSession(toolCount: 0);
+    cubit.openSession();
     await Future<void>.delayed(Duration.zero);
 
     // App -> Agent -> Provider. Sampling follows the fixed provider settings.
@@ -239,7 +251,7 @@ void main() {
     final cubit = _buildCubit(useCase: useCase, layout: layout);
     addTearDown(cubit.close);
 
-    cubit.openSession(toolCount: 0);
+    cubit.openSession();
     await Future<void>.delayed(Duration.zero);
 
     // App -> Agent -> Provider. Max agents follows the fixed provider keys.
@@ -263,7 +275,7 @@ void main() {
     final cubit = _buildCubit(useCase: useCase, layout: layout);
     addTearDown(cubit.close);
 
-    cubit.openSession(toolCount: 0);
+    cubit.openSession();
     await Future<void>.delayed(Duration.zero);
 
     // App -> Agent -> Provider. The cap follows the Hub token.
@@ -287,7 +299,7 @@ void main() {
     final cubit = _buildCubit(useCase: useCase, layout: layout);
     addTearDown(cubit.close);
 
-    cubit.openSession(toolCount: 0);
+    cubit.openSession();
     await Future<void>.delayed(Duration.zero);
 
     // App -> Agent -> Provider. The KV cache type follows the cap.
@@ -346,7 +358,7 @@ void main() {
     );
     addTearDown(cubit.close);
 
-    cubit.openSession(toolCount: 0);
+    cubit.openSession();
     await Future<void>.delayed(Duration.zero);
 
     // App -> Agent. First agent row is the multi-line system prompt.
@@ -366,7 +378,7 @@ void main() {
     );
     addTearDown(cubit.close);
 
-    cubit.openSession(toolCount: 0);
+    cubit.openSession();
     await Future<void>.delayed(Duration.zero);
 
     // App -> Agent. Begin edit enters the prompt text field, but
@@ -388,7 +400,7 @@ void main() {
     final cubit = _buildCubit(useCase: useCase, layout: layout);
     addTearDown(cubit.close);
 
-    cubit.openSession(toolCount: 0);
+    cubit.openSession();
     await Future<void>.delayed(Duration.zero);
 
     // App -> Agent. First agent row is the system prompt.
@@ -414,7 +426,7 @@ void main() {
     final cubit = _buildCubit(useCase: useCase, layout: layout);
     addTearDown(cubit.close);
 
-    cubit.openSession(toolCount: 0);
+    cubit.openSession();
     await Future<void>.delayed(Duration.zero);
 
     // App -> Agent -> Provider. The cap follows the Hub token.
@@ -441,7 +453,7 @@ void main() {
     var closes = 0;
     cubit.onCloseRequested = () => closes++;
 
-    cubit.openSession(toolCount: 0);
+    cubit.openSession();
     await Future<void>.delayed(Duration.zero);
 
     cubit.changePage(1);
@@ -466,7 +478,7 @@ void main() {
     );
     addTearDown(cubit.close);
 
-    cubit.openSession(toolCount: 0);
+    cubit.openSession();
     await Future<void>.delayed(Duration.zero);
 
     // App -> Agent. First agent row is the multi-line system prompt.
@@ -483,7 +495,7 @@ void main() {
     verify(useCase.endEditing).called(1);
     verify(useCase.endSession).called(1);
 
-    cubit.openSession(toolCount: 0);
+    cubit.openSession();
     await Future<void>.delayed(Duration.zero);
 
     expect(cubit.state, isA<BrowsingState>());
@@ -625,7 +637,7 @@ void main() {
       );
       addTearDown(cubit.close);
 
-      cubit.openSession(toolCount: 0);
+      cubit.openSession();
       await Future<void>.delayed(Duration.zero);
 
       // App -> Agent, then begin editing the multi-line system prompt.
@@ -673,7 +685,7 @@ void main() {
     final cubit = _buildCubit(useCase: useCase, layout: navigationLayout());
     addTearDown(cubit.close);
     cubit
-      ..openSession(toolCount: 0)
+      ..openSession()
       ..activateCollection()
       ..activateCollection()
       ..activateCollection()

@@ -7,7 +7,26 @@ import 'package:fireworks_use_case/fireworks_use_case.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:openrouter_use_case/openrouter_use_case.dart';
 import 'package:provider_use_case/provider_use_case.dart';
+import 'package:rxdart/rxdart.dart';
 import 'package:test/test.dart';
+import 'package:tool_protocol/tool_protocol.dart';
+
+const imageTool = ToolDefinition(
+  name: 'view_image',
+  description: 'View an image',
+  parameters: {},
+  onProgress: '',
+  onSuccess: '',
+  onError: '',
+);
+
+BehaviorSubject<ToolDefinitions> toolUpdates([
+  List<ToolDefinition> tools = const [],
+]) {
+  final updates = BehaviorSubject.seeded(ToolDefinitions(tools));
+  addTearDown(updates.close);
+  return updates;
+}
 
 class MockConfigUseCase extends Mock implements ConfigUseCase {
   MockConfigUseCase() {

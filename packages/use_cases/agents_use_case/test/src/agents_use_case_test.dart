@@ -349,6 +349,21 @@ void main() {
 
     // ── Forwarded getters ───────────────────────────────────
 
+    test('publishes available tools as the runtime changes', () async {
+      final available = BehaviorSubject.seeded(ToolDefinitions());
+      addTearDown(available.close);
+      when(() => agents.availableTools).thenAnswer((_) => available.stream);
+      final initial = available.value;
+      final updated = useCase.definitions;
+      final changes = expectLater(
+        useCase.availableTools,
+        emitsInOrder([initial, updated]),
+      );
+      available.add(updated);
+      await changes;
+      expect(useCase.availableTools.value, updated);
+    });
+
     test('forwards conversation stream', () {
       expect(useCase.conversationStream, isA<Stream<ConversationState>>());
     });

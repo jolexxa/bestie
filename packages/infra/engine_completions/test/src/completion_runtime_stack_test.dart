@@ -841,6 +841,79 @@ void main() {
       expect(snapshots.every((snapshot) => snapshot.agents.isEmpty), isTrue);
     });
 
+    test(
+      'rejects the entire local group after a malformed or truncated sibling',
+      () async {
+        const tool = PromptTool(
+          name: 'read',
+          description: 'Reads a file.',
+          parameters: {'type': 'object'},
+        );
+        for (final tail in [
+          '<tool_call>{"name":"read","arguments":[]}</tool_call>',
+          '<tool_call>{"name":"read","arguments":{}}',
+          '<tool_call>{broken</tool_call>',
+          '<tool_call>',
+        ]) {
+          final stack = _Stack(
+            replies: {
+              1: ['$_toolCallReply$tail'],
+            },
+          );
+          addTearDown(stack.runtime.dispose);
+          await stack.runtime.openPrimary('primary:1');
+          final events = await stack
+              .start(
+                [const PromptUserMessage('read')],
+                agentId: 'primary:1',
+                tools: [tool],
+              )
+              .toList();
+          expect(events.whereType<EngineCompletionToolCalled>(), isEmpty);
+          expect(
+            (events.last as EngineCompletionFailed).failure,
+            EngineCompletionFailure.invalidToolCall,
+          );
+        }
+      },
+    );
+
+    test(
+      'Harmony preserves the tool terminator consumed by the stop matcher',
+      () async {
+        const tool = PromptTool(
+          name: 'read',
+          description: 'Reads a file.',
+          parameters: {'type': 'object', 'properties': <String, Object?>{}},
+        );
+        const reply =
+            '<|channel|>commentary to=functions.read '
+            '<|constrain|>json<|message|>{}<|call|>';
+        final stack = _Stack(
+          contextSize: 8192,
+          profile: ModelProfiles.gptOss,
+          replies: {
+            1: [reply],
+          },
+        );
+        addTearDown(stack.runtime.dispose);
+        await stack.runtime.openPrimary('primary:1');
+        final events = await stack
+            .start(
+              [const PromptUserMessage('read')],
+              agentId: 'primary:1',
+              tools: [tool],
+              reasoningMode: 'low',
+            )
+            .toList();
+        expect(
+          events.whereType<EngineCompletionToolCalled>().single.arguments,
+          isEmpty,
+        );
+        expect(_finished(events).reason, EngineCompletionStopReason.toolCalls);
+      },
+    );
+
     test('a tool call ends the completion with a tool-calls stop', () async {
       const tool = PromptTool(
         name: 'read',
@@ -868,7 +941,7 @@ void main() {
             .having((call) => call.name, 'name', 'read')
             .having((call) => call.id, 'id', startsWith('call_'))
             .having(
-              (call) => jsonDecode(call.argumentsJson),
+              (call) => call.arguments,
               'arguments',
               {'path': 'a.txt'},
             ),

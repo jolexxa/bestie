@@ -223,7 +223,7 @@ void main() {
         expect(tokenUpdates.single.count, 5);
       });
 
-      test('wrapped call with unregistered name passes through', () async {
+      test('rejects an unregistered call', () async {
         const toolJson = '{"name":"made_up_tool","arguments":{"x":1}}';
         const chunks = [
           StreamChunk(
@@ -236,9 +236,8 @@ void main() {
             .parseAll(chunks, knownToolNames: {'search'})
             .toList();
 
-        final call = outputs.whereType<ModelToolCallOutput>().single.call;
-        expect(call.name, 'made_up_tool');
-        expect(call.arguments, {'x': 1});
+        expect(outputs.whereType<ModelToolCallOutput>(), isEmpty);
+        expect(outputs.whereType<ModelToolCallUnparsed>(), isNotEmpty);
       });
 
       test('wrapped call with unparseable JSON surfaces the attempt', () async {
@@ -284,7 +283,7 @@ void main() {
         },
       );
 
-      test('brace-less wrapped body flushes as narration text', () async {
+      test('rejects a brace-less wrapped body', () async {
         const body = 'this is where the JSON goes';
         const chunks = [
           StreamChunk(
@@ -298,15 +297,10 @@ void main() {
             .toList();
 
         expect(outputs.whereType<ModelToolCallOutput>(), isEmpty);
-        expect(outputs.whereType<ModelToolCallUnparsed>(), isEmpty);
-        final text = outputs
-            .whereType<ModelTextDelta>()
-            .map((o) => o.text)
-            .join();
-        expect(text, body);
+        expect(outputs.whereType<ModelToolCallUnparsed>(), isNotEmpty);
       });
 
-      test('whitespace-only wrapped body yields nothing', () async {
+      test('rejects an empty frame', () async {
         const chunks = [
           StreamChunk(text: '<tool_call>  \n </tool_call>', tokenCountDelta: 0),
         ];
@@ -316,8 +310,7 @@ void main() {
             .toList();
 
         expect(outputs.whereType<ModelToolCallOutput>(), isEmpty);
-        expect(outputs.whereType<ModelToolCallUnparsed>(), isEmpty);
-        expect(outputs.whereType<ModelTextDelta>(), isEmpty);
+        expect(outputs.whereType<ModelToolCallUnparsed>(), isNotEmpty);
       });
 
       test('stream ending mid-wrapper with unparseable JSON surfaces the '
@@ -439,7 +432,7 @@ void main() {
         expect(text, 'Done');
       });
 
-      test('ignores unexpected tags inside tool call mode', () async {
+      test('rejects nested frames', () async {
         final parser = UniversalStreamParser(
           config: StreamParserConfig(
             toolCallExtractor: JsonToolCallExtractor(),
@@ -448,8 +441,6 @@ void main() {
           ),
         );
 
-        // Think tags + nested tool_call start inside tool call should be
-        // ignored; content still extracted on the real </tool_call>.
         const chunks = [
           StreamChunk(
             text:
@@ -460,7 +451,8 @@ void main() {
 
         final outputs = parser.parseAll(chunks).toList();
 
-        expect(outputs.whereType<ModelToolCallOutput>(), hasLength(1));
+        expect(outputs.whereType<ModelToolCallOutput>(), isEmpty);
+        expect(outputs.whereType<ModelToolCallUnparsed>(), isNotEmpty);
       });
     });
 
@@ -583,7 +575,7 @@ void main() {
       );
 
       test(
-        'bare <function=…> with unregistered name is re-emitted as text',
+        'bare <function=…> with unregistered name fails',
         () async {
           const body =
               '<function=unknown_fn>\n'
@@ -601,13 +593,7 @@ void main() {
               .toList();
 
           expect(outputs.whereType<ModelToolCallOutput>(), isEmpty);
-          final text = outputs
-              .whereType<ModelTextDelta>()
-              .map((o) => o.text)
-              .join();
-          expect(text, contains('<function=unknown_fn>'));
-          expect(text, contains('</function>'));
-          expect(text, contains('<parameter=x>'));
+          expect(outputs.whereType<ModelToolCallUnparsed>(), isNotEmpty);
         },
       );
 
@@ -653,7 +639,7 @@ void main() {
         },
       );
 
-      test('stream ending mid-function extracts buffered content', () async {
+      test('rejects a missing function terminator', () async {
         // Model truncates before emitting the closing </function>.
         const body =
             '<function=list_files>\n'
@@ -669,13 +655,12 @@ void main() {
             .parseAll(chunks, knownToolNames: {'list_files'})
             .toList();
 
-        final call = outputs.whereType<ModelToolCallOutput>().single.call;
-        expect(call.name, 'list_files');
-        expect(call.arguments, {'path': '/tmp'});
+        expect(outputs.whereType<ModelToolCallOutput>(), isEmpty);
+        expect(outputs.whereType<ModelToolCallUnparsed>(), isNotEmpty);
       });
 
       test(
-        'stream ending mid-function with unknown name re-emits as text',
+        'rejects an unfinished unregistered function',
         () async {
           const body =
               '<function=unknown_fn>\n'
@@ -692,11 +677,7 @@ void main() {
               .toList();
 
           expect(outputs.whereType<ModelToolCallOutput>(), isEmpty);
-          final text = outputs
-              .whereType<ModelTextDelta>()
-              .map((o) => o.text)
-              .join();
-          expect(text, contains('<function=unknown_fn>'));
+          expect(outputs.whereType<ModelToolCallUnparsed>(), isNotEmpty);
         },
       );
 
@@ -721,10 +702,7 @@ void main() {
         },
       );
 
-      test('wrapped call with unregistered name passes through', () async {
-        // Wrapper tags are unambiguous intent: the call flows downstream
-        // unfiltered so the registry can answer with a proper failure the
-        // model can react to, instead of a silent drop.
+      test('rejects an unregistered call', () async {
         const body =
             '<tool_call>\n'
             '<function=unknown_fn>\n'
@@ -742,9 +720,8 @@ void main() {
             .parseAll(chunks, knownToolNames: {'list_files'})
             .toList();
 
-        final call = outputs.whereType<ModelToolCallOutput>().single.call;
-        expect(call.name, 'unknown_fn');
-        expect(outputs.whereType<ModelTextDelta>(), isEmpty);
+        expect(outputs.whereType<ModelToolCallOutput>(), isEmpty);
+        expect(outputs.whereType<ModelToolCallUnparsed>(), isNotEmpty);
       });
 
       test(

@@ -94,16 +94,6 @@ void main() {
       expect(calls.single.name, 'search');
     });
 
-    test('hunts for JSON objects in mixed text', () {
-      const text =
-          'I will call the function now: {"name": "search", "arguments": '
-          '{"q": "cow"}} and that is it.';
-      final calls = extractor.extract(text);
-
-      expect(calls, hasLength(1));
-      expect(calls.single.name, 'search');
-    });
-
     test('returns empty for plain text', () {
       final calls = extractor.extract('Hello world, nothing to see here.');
       expect(calls, isEmpty);
@@ -136,20 +126,22 @@ void main() {
       expect(extractor.extract(text), isEmpty);
     });
 
-    test('treats an empty arguments string as no arguments', () {
-      const text = '{"name": "search", "arguments": ""}';
-      final calls = extractor.extract(text);
-
-      expect(calls, hasLength(1));
-      expect(calls.single.arguments, isEmpty);
-    });
-
-    test('coerces non-string non-map arguments to empty map', () {
-      const text = '{"name": "search", "arguments": 42}';
-      final calls = extractor.extract(text);
-
-      expect(calls, hasLength(1));
-      expect(calls.single.arguments, isEmpty);
+    test('rejects ambiguous, incomplete and non-object arguments', () {
+      for (final text in [
+        '{"name":"search"}',
+        '{"name":"search","arguments":""}',
+        '{"name":"search","arguments":42}',
+        '{"name":"search","arguments":null}',
+        '{"name":"search","arguments":[]}',
+        '{"name":"search","arguments":"[]"}',
+        '{"name":"search","arguments":{},"parameters":{}}',
+        '{"name":"search","arguments":{}} {"name":"broken"',
+        '[{"name":"search","arguments":{}},false]',
+        '[{"name":"search","arguments":{}}',
+        'prose {"name":"search","arguments":{}}',
+      ]) {
+        expect(extractor.extract(text), isEmpty, reason: text);
+      }
     });
 
     test('normalizes nested maps and lists', () {

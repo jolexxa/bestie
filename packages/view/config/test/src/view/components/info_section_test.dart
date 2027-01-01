@@ -13,7 +13,6 @@ import 'package:provider_protocol/provider_protocol.dart';
 import 'package:provider_repository/provider_repository.dart';
 import 'package:provider_use_case/provider_use_case.dart';
 import 'package:test/test.dart';
-import 'package:tool_protocol/tool_protocol.dart';
 
 import '../view_harness.dart';
 
@@ -103,9 +102,6 @@ void main() {
     providers: [
       RepositoryProvider<OSPlatform>.value(value: platform),
       RepositoryProvider<OSPlatformRepository>.value(value: platformRepository),
-      RepositoryProvider<ToolDefinitions Function()>.value(
-        value: () => ToolDefinitions(tools),
-      ),
       const RepositoryProvider<AppInfo>.value(
         value: AppInfo(version: '1.2.3', description: 'A terminal bestie.'),
       ),
@@ -113,6 +109,7 @@ void main() {
     ],
     child: themed(
       InfoSection(
+        tools: tools,
         selectedIndex: selectedIndex,
         controller: controller,
         onSelect: selected.add,

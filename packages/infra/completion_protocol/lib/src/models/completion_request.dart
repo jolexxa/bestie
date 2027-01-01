@@ -3,7 +3,6 @@ import 'package:completion_protocol/src/models/completion_message.dart';
 import 'package:completion_protocol/src/models/completion_reasoning.dart';
 import 'package:completion_protocol/src/models/completion_sampling.dart';
 import 'package:completion_protocol/src/models/completion_tool.dart';
-import 'package:completion_protocol/src/models/completion_tool_call.dart';
 import 'package:meta/meta.dart';
 
 /// Everything needed to ask a model for one streamed chat completion.
@@ -88,15 +87,7 @@ CompletionMessage _snapshotMessage(CompletionMessage message) =>
         CompletionAssistantMessage(
           text: text,
           reasoning: reasoning,
-          toolCalls: List.unmodifiable([
-            for (final call in toolCalls)
-              CompletionToolCall(
-                id: call.id,
-                name: call.name,
-                arguments: _freezeMap(call.arguments),
-                rawArguments: call.rawArguments,
-              ),
-          ]),
+          toolCalls: List.unmodifiable(toolCalls),
         ),
       CompletionSystemMessage() || CompletionContentMessage() => message,
     };

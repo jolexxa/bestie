@@ -81,7 +81,6 @@ void main() {
       CompletionToolCall(
         id: 'call_1',
         name: 'echo',
-        arguments: {'text': 'hi'},
         rawArguments: '{"text":"hi"}',
       ),
     ]);

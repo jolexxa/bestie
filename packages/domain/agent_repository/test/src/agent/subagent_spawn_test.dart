@@ -18,7 +18,6 @@ void main() {
   late MockAgent primary;
   late StreamController<AgentRuntimeEvent> events;
   late AgentRepository repository;
-  late String status;
   late MockCompactionPromptContentBuilder compactionPromptContentBuilder;
 
   setUp(() {
@@ -57,9 +56,7 @@ void main() {
     when(
       () => runtime.startPrimary(config: any(named: 'config')),
     ).thenAnswer((_) async => StartPrimaryStarted(primary));
-    status = 'preparing';
     repository = AgentRepository(
-      notificationSources: {'sandbox': () => status},
       workingDirectory: '/work',
       configuration: testAgentConfiguration,
       toolDefinitions: offering(),
@@ -79,13 +76,31 @@ void main() {
         'subagent prompt',
       ),
       compactionPromptContentBuilder: compactionPromptContentBuilder,
-    );
+    )..updateContext(const ModelContextUpdate('sandbox', 1, 'preparing'));
   });
 
   tearDown(() async {
     await repository.dispose();
     await events.close();
   });
+
+  SubmissionContext contextOf(MockAgent agent) =>
+      verify(
+            () => agent.run(
+              any(),
+              config: any(named: 'config'),
+              snapshots: any(named: 'snapshots'),
+              context: captureAny(named: 'context'),
+              goal: any(named: 'goal'),
+            ),
+          ).captured.single
+          as SubmissionContext;
+
+  Future<List<TranscriptEntry>> admit(MockAgent agent) async {
+    final context = contextOf(agent);
+    final decision = await context.admit(TranscriptEntryId.v7());
+    return (decision as StepAdmitted).entries;
+  }
 
   group('pending worker ownership', () {
     late Completer<StartSubagentResult> opening;
@@ -1011,7 +1026,7 @@ void main() {
         final id = await connect();
         final voice = repository.sessionFor(id)!;
         when(
-          () => primary.submitToolResults(any(), any()),
+          () => primary.submitToolResults(any()),
         ).thenAnswer((_) async => const SubmitToolResultsAccepted());
         repository.primary.submit('already coding');
         final target = ref((await page(id)).activity!, 'BESTIE turn');
@@ -1027,7 +1042,8 @@ void main() {
           ),
         );
         await pump();
-        verify(() => primary.submitToolResults(any(), any())).called(1);
+        verify(() => primary.submitToolResults(any())).called(1);
+        await admit(primary);
         expect(repository.primary.followUps.isEmpty, isTrue);
         final manual =
             repository.watch(from: id, target: target, event: WatchEvent.turn)
@@ -1049,7 +1065,7 @@ void main() {
       final id = await connect();
       final voice = repository.sessionFor(id)!;
       when(
-        () => primary.submitToolResults(any(), any()),
+        () => primary.submitToolResults(any()),
       ).thenAnswer((_) async => const SubmitToolResultsAccepted());
       repository.primary.submit('already working');
       final target = ref((await page(id)).activity!, 'BESTIE turn');
@@ -1064,6 +1080,7 @@ void main() {
         ),
       );
       await pump();
+      await admit(primary);
       events.add(_completed());
       await pump();
       final notice = voice.followUps.state.waiting.single as WatchFollowUp;
@@ -1766,18 +1783,6 @@ void main() {
       final subagent = _subagentMock(runtime, subagentEvents);
       await repository.bindRuntime(runtime, contextSize: 1024);
 
-      SubmissionContext contextOf(MockAgent agent) =>
-          verify(
-                () => agent.run(
-                  any(),
-                  config: any(named: 'config'),
-                  snapshots: any(named: 'snapshots'),
-                  context: captureAny(named: 'context'),
-                  goal: any(named: 'goal'),
-                ),
-              ).captured.single
-              as SubmissionContext;
-
       repository.primary.submit('go');
       await pump();
       final parent = contextOf(primary);
@@ -1790,7 +1795,9 @@ void main() {
       child.accept(initialChild);
       expect(initialChild.single.id, isNot(first.single.id));
       expect(parent.pending([first.single.id]), isEmpty);
-      status = 'ready';
+      repository
+        ..updateContext(const ModelContextUpdate('sandbox', 2, 'ready'))
+        ..updateContext(const ModelContextUpdate('sandbox', 1, 'stale'));
       final histories = {
         parent: first.single.id,
         child: initialChild.single.id,
@@ -2288,7 +2295,7 @@ void main() {
       subagentEvents = StreamController<AgentRuntimeEvent>.broadcast();
       subagent = _subagentMock(runtime, subagentEvents);
       when(
-        () => subagent.submitToolResults(any(), any()),
+        () => subagent.submitToolResults(any()),
       ).thenAnswer((_) async => const SubmitToolResultsAccepted());
       await repository.bindRuntime(runtime, contextSize: 1024);
     });
@@ -2312,11 +2319,8 @@ void main() {
       );
       await pump();
 
-      final delivered =
-          verify(
-                () => subagent.submitToolResults(any(), captureAny()),
-              ).captured.single
-              as List<TranscriptEntry>;
+      verify(() => subagent.submitToolResults(any())).called(1);
+      final delivered = await admit(subagent);
       expect(delivered, hasLength(1));
       expect(
         delivered.single.blocks
@@ -2357,7 +2361,7 @@ void main() {
       subagentEvents = StreamController<AgentRuntimeEvent>.broadcast();
       subagent = _subagentMock(runtime, subagentEvents);
       when(
-        () => subagent.submitToolResults(any(), any()),
+        () => subagent.submitToolResults(any()),
       ).thenAnswer((_) async => const SubmitToolResultsAccepted());
       await repository.bindRuntime(runtime, contextSize: 1024);
     });
@@ -2428,11 +2432,8 @@ void main() {
       );
       await pump();
 
-      final delivered =
-          verify(
-                () => subagent.submitToolResults(any(), captureAny()),
-              ).captured.single
-              as List<TranscriptEntry>;
+      verify(() => subagent.submitToolResults(any())).called(1);
+      final delivered = await admit(subagent);
       expect(
         delivered.single.blocks
             .whereType<TranscriptParagraphBlock>()

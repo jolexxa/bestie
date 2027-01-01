@@ -115,17 +115,15 @@ void main() {
       );
     });
 
-    test('parses tool call at stream end with spec-correct format', () async {
+    test('rejects a missing terminator in channel routing', () async {
       final stream = chunksFromString(
         '<|channel|>commentary to=functions.search'
         ' <|constrain|>json<|message|>{"query":"dart"}',
       );
       final outputs = parser.parseAll(stream).toList();
 
-      final toolCalls = outputs.whereType<ModelToolCallOutput>().toList();
-      expect(toolCalls, hasLength(1));
-      expect(toolCalls.first.call.name, 'search');
-      expect(toolCalls.first.call.arguments, {'query': 'dart'});
+      expect(outputs.whereType<ModelToolCallOutput>(), isEmpty);
+      expect(outputs.whereType<ModelToolCallUnparsed>().single.name, 'search');
     });
 
     test('handles analysis followed by final channel', () async {
@@ -191,7 +189,7 @@ void main() {
       expect(tokenCounts, isNotEmpty);
     });
 
-    test('handles tool call at stream end without call tag', () async {
+    test('rejects a missing terminator in legacy routing', () async {
       // Model ends mid-tool-call (no <|call|> tag).
       final stream = chunksFromString(
         'to=functions.search<|channel|>commentary'
@@ -199,10 +197,8 @@ void main() {
       );
       final outputs = parser.parseAll(stream).toList();
 
-      final toolCalls = outputs.whereType<ModelToolCallOutput>().toList();
-      expect(toolCalls, hasLength(1));
-      expect(toolCalls.first.call.name, 'search');
-      expect(toolCalls.first.call.arguments, {'query': 'dart'});
+      expect(outputs.whereType<ModelToolCallOutput>(), isEmpty);
+      expect(outputs.whereType<ModelToolCallUnparsed>().single.name, 'search');
     });
 
     test('malformed JSON in tool call surfaces the attempt', () async {
@@ -285,17 +281,32 @@ void main() {
       expect(text.map((t) => t.text).join(), 'Some note');
     });
 
-    test('tool call with non-map JSON decoded as empty args', () async {
-      // JSON decodes to a non-map value → args = {} (covers line 137).
+    test('recognizes a call terminator consumed as the stop token', () {
+      final session = parser.start();
+      final outputs = [
+        ...session.add(
+          const StreamChunk(
+            text: 'to=functions.noop<|channel|>commentary json<|message|>{}',
+            tokenCountDelta: 1,
+          ),
+        ),
+        ...session.finish(endToken: '<|call|>'),
+      ];
+      expect(
+        outputs.whereType<ModelToolCallOutput>().single.call.arguments,
+        isEmpty,
+      );
+    });
+
+    test('rejects a non-object argument body', () async {
       final stream = chunksFromString(
         'to=functions.noop<|channel|>commentary'
         ' json<|message|>"just a string"<|call|>',
       );
       final outputs = parser.parseAll(stream).toList();
 
-      final toolCalls = outputs.whereType<ModelToolCallOutput>().toList();
-      expect(toolCalls, hasLength(1));
-      expect(toolCalls.first.call.arguments, isEmpty);
+      expect(outputs.whereType<ModelToolCallOutput>(), isEmpty);
+      expect(outputs.whereType<ModelToolCallUnparsed>(), hasLength(1));
     });
 
     test('flushes remaining analysis text at stream end', () async {
@@ -338,9 +349,8 @@ void main() {
       );
       final outputs = parser.parseAll(stream).toList();
 
-      final toolCalls = outputs.whereType<ModelToolCallOutput>().toList();
-      expect(toolCalls, hasLength(1));
-      expect(toolCalls.first.call.arguments, isEmpty);
+      expect(outputs.whereType<ModelToolCallOutput>(), isEmpty);
+      expect(outputs.whereType<ModelToolCallUnparsed>(), hasLength(1));
     });
 
     test('increments tool call ids across parse calls', () async {

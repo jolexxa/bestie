@@ -79,7 +79,7 @@ final class _Session implements StreamParserSession {
   }
 
   @override
-  Iterable<ModelOutput> finish() sync* {
+  Iterable<ModelOutput> finish({String? endToken}) sync* {
     yield* _content(_pending);
     yield* _endMessage();
     yield const ModelStepFinished(ModelStopReason.stop);

@@ -26,7 +26,6 @@ void main() {
   AgentRepository buildRepository({AgentSessionData? history}) =>
       AgentRepository(
         history: history,
-        notificationSources: const {},
         workingDirectory: '/work',
         configuration: testAgentConfiguration,
         toolDefinitions: toolDefinitions,
@@ -119,25 +118,40 @@ void main() {
       ),
     ]);
     repo = buildRepository();
-    expect(repo.availableTools.definitions, isEmpty);
+    expect(repo.availableTools.value.definitions, isEmpty);
+    final changes = expectLater(
+      repo.availableTools.map((tools) => tools.definitions),
+      emitsInOrder([isEmpty, toolDefinitions.definitions]),
+    );
     when(() => runtime.supportsImages).thenReturn(true);
     await repo.bindRuntime(runtime, contextSize: 2048);
-    expect(repo.availableTools.definitions.single.name, 'view_image');
+    await changes;
+    expect(repo.availableTools.value.definitions.single.name, 'view_image');
     final call = repo.toolRequests.first;
     repo.primary.submit('read image');
-    events.add(
-      AgentToolCallEmitted(
-        timestamp: DateTime.utc(2026),
-        agent: agentHandle,
-        entryId: TranscriptEntryId.v7(),
-        blockId: TranscriptBlockId.v7(),
-        toolCall: const ToolCallDefault(
-          id: 'call',
-          name: 'view_image',
-          arguments: {},
-        ),
-      ),
+    const imageCall = ToolCallDefault(
+      id: 'call',
+      name: 'view_image',
+      arguments: {},
     );
+    events
+      ..add(
+        AgentToolCallEmitted(
+          timestamp: DateTime.utc(2026),
+          agent: agentHandle,
+          entryId: TranscriptEntryId.v7(),
+          blockId: TranscriptBlockId.v7(),
+          toolCall: imageCall,
+        ),
+      )
+      ..add(
+        AgentAtBreakpoint(
+          timestamp: DateTime.utc(2026),
+          agent: agentHandle,
+          entry: null,
+          toolCalls: const [imageCall],
+        ),
+      );
     final request = await call;
     request.report(const JobProgress('reading', completed: 1, total: 2));
     await pump();
@@ -165,6 +179,45 @@ void main() {
     expect(await accepting, isA<ImageRequestExpired>());
     expect(await repo.acceptImage(request, image), isA<ImageRequestExpired>());
     verifyNever(() => store.saveImage(id, image));
+  });
+
+  test('load offers current context again and ignores old replies', () async {
+    when(
+      () => store.load('101', agentId: primaryAgentSessionId),
+    ).thenAnswer((_) async => data([msgUser('old')]));
+    await repo.bindRuntime(runtime);
+    repo.updateContext(const ModelContextUpdate('sandbox', 1, 'preparing'));
+
+    SubmissionContext submit() {
+      repo.primary.submit('go');
+      return verify(
+            () => agent.run(
+              any(),
+              config: any(named: 'config'),
+              snapshots: any(named: 'snapshots'),
+              context: captureAny(named: 'context'),
+              goal: any(named: 'goal'),
+            ),
+          ).captured.single
+          as SubmissionContext;
+    }
+
+    final old = submit();
+    final prior = old.pending(const []);
+    old.accept(prior);
+    repo.updateContext(const ModelContextUpdate('sandbox', 2, 'ready'));
+    final replacement = old.pending([prior.single.id]);
+    expect(await repo.load('101'), isA<ConversationLoaded>());
+    await pump();
+    final active = submit();
+    old.accept(replacement);
+    expect(old.pending(const []), isEmpty);
+    final current = active.pending(const []).single;
+    expect(current.id, isNot(replacement.single.id));
+    expect(
+      (current.blocks.single as TranscriptParagraphBlock).text,
+      contains('ready'),
+    );
   });
 
   group('construction', () {

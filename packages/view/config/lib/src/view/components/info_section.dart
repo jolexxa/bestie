@@ -12,8 +12,7 @@ import 'package:platform_repository/platform_repository.dart';
 import 'package:provider_protocol/provider_protocol.dart';
 import 'package:provider_repository/provider_repository.dart';
 import 'package:provider_use_case/provider_use_case.dart';
-import 'package:tool_protocol/tool_protocol.dart'
-    show ToolDefinition, ToolDefinitions;
+import 'package:tool_protocol/tool_protocol.dart' show ToolDefinition;
 
 /// Read-only Info page: app metadata, system stats, paths, registered
 /// tools. Structure is defined in [infoLayout]; this component just
@@ -22,12 +21,14 @@ import 'package:tool_protocol/tool_protocol.dart'
 class InfoSection extends StatelessComponent {
   const InfoSection({
     required this.selectedIndex,
+    required this.tools,
     required this.controller,
     required this.onSelect,
     super.key,
   });
 
   final int selectedIndex;
+  final List<ToolDefinition> tools;
   final ScrollController controller;
 
   /// Moves the selection indicator to the clicked selectable row.
@@ -37,9 +38,6 @@ class InfoSection extends StatelessComponent {
   Component build(BuildContext context) {
     final appTheme = AppTheme.of(context);
     final platform = RepositoryProvider.of<OSPlatform>(context);
-    final tools = RepositoryProvider.of<ToolDefinitions Function()>(
-      context,
-    )().definitions;
     final app = RepositoryProvider.of<AppInfo>(context);
     final provider = RepositoryProvider.of<ProviderUseCase>(context);
     final layout = infoLayout(toolCount: tools.length);

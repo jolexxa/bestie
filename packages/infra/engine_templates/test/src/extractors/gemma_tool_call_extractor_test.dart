@@ -128,6 +128,20 @@ void main() {
       expect(extractor.extract('   \n  '), isEmpty);
     });
 
+    test('rejects broken values instead of skipping them', () {
+      for (final raw in [
+        'call:read{bad}',
+        'call:read{a:}',
+        'call:read{a:1,a:2}',
+        'call:read{a:[1,2}',
+        'call:read{a:[1,]}',
+        'call:read{a:{bad}}',
+        'call:read{a:<|"|>abc}',
+      ]) {
+        expect(extractor.extract(raw), isEmpty);
+      }
+    });
+
     test('handles whitespace around input', () {
       const text = '  call:search{query:<|"|>test<|"|>}  ';
 

@@ -11,12 +11,10 @@ void main() {
         'choice': {'enum': choices},
       },
     };
-    final arguments = <String, Object?>{'choice': 'x'};
     final calls = [
-      CompletionToolCall(
+      const CompletionToolCall(
         id: '1',
         name: 'choose',
-        arguments: arguments,
         rawArguments: '{"choice":"x"}',
       ),
     ];
@@ -45,7 +43,6 @@ void main() {
 
     choices.clear();
     parameters.clear();
-    arguments.clear();
     calls.clear();
     tools.clear();
     messages.clear();
@@ -73,7 +70,8 @@ void main() {
     expect(call.name, 'choose');
     expect(call.arguments, {'choice': 'x'});
     expect(call.rawArguments, '{"choice":"x"}');
-    expect(call.arguments.clear, throwsUnsupportedError);
+    call.arguments!.clear();
+    expect(call.arguments, {'choice': 'x'});
     expect(reply.toolCalls.clear, throwsUnsupportedError);
     expect(snapshot.messages.clear, throwsUnsupportedError);
     expect(snapshot.tools.single.parameters.clear, throwsUnsupportedError);

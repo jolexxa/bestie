@@ -17,6 +17,7 @@ final class AgentTurnLogic extends LogicBlock<AgentTurnState> {
   AgentTurnLogic({required AgentTurnData data}) {
     set(data);
     set(PreparingStepState());
+    set(AdmittingStepState());
     set(ResolvingImagesState());
     set(PlanningSubmissionState());
     set(AwaitingAdmissionState());
@@ -49,7 +50,7 @@ sealed class ActiveState extends AgentTurnState {
 
   Transition _cancel() {
     final step = data.step;
-    if (step != null && step.hasContent) data.append([step.toEntry()]);
+    if (step?.interrupted case final entry?) data.append([entry]);
     data
       ..step = null
       ..compaction = null;
@@ -75,25 +76,21 @@ sealed class ActiveState extends AgentTurnState {
     return to<FailedState>();
   }
 
-  /// Compaction gate.
-  Transition startStep() {
+  Transition startStep({required bool opening}) {
     if (data.needsCompaction) return to<AwaitingCompactionPromptState>();
-    if (data.appendPendingFollowUps()) {
-      output(
-        AgentUpdated(
-          timestamp: stamp,
-          agent: data.handle,
-          transcript: data.transcript,
-        ),
-      );
-    }
     final frame = StepFrame(entryId: TranscriptEntryId.v7());
     data.step = frame;
+    if (opening) return announceStep();
+    output(AdmitStep(frame.entryId));
+    return to<AdmittingStepState>();
+  }
+
+  Transition announceStep() {
     output(
       AgentStepStarted(
         timestamp: stamp,
         agent: data.handle,
-        entryId: frame.entryId,
+        entryId: data.step!.entryId,
       ),
     );
     return prepareImages();
@@ -247,7 +244,7 @@ final class PreparingStepState extends ActiveState {
         ),
       );
       return switch (data.goal) {
-        TurnGoal.respond => startStep(),
+        TurnGoal.respond => startStep(opening: true),
         TurnGoal.compact => to<AwaitingCompactionPromptState>(),
       };
     });
@@ -265,6 +262,30 @@ sealed class PreparingSubmissionState extends ActiveState {
     on<InterruptRequested>((_) {
       data.step = null;
       return breakpoint(entry: null, toolCalls: const []);
+    });
+  }
+}
+
+final class AdmittingStepState extends PreparingSubmissionState {
+  AdmittingStepState() {
+    on<StepAdmissionResolved>((input) {
+      if (input.stepId != data.step!.entryId) return toSelf();
+      switch (input.result) {
+        case StepRefused(:final reason):
+          return fail(AgentRunFailureReason.loopFailed, reason);
+        case StepAdmitted(:final entries):
+          if (entries.isNotEmpty) {
+            data.append(entries);
+            output(
+              AgentUpdated(
+                timestamp: stamp,
+                agent: data.handle,
+                transcript: data.transcript,
+              ),
+            );
+          }
+          return announceStep();
+      }
     });
   }
 }
@@ -387,18 +408,18 @@ final class StreamingState extends ReceivingState {
 
   /// Ends the step with what has streamed so far.
   Transition _interrupt() {
-    final frame = step;
-    TranscriptEntry? entry;
-    if (frame.hasContent) {
-      entry = frame.toEntry();
-      data.append([entry]);
-    }
+    final entry = step.interrupted;
+    if (entry != null) data.append([entry]);
     data.step = null;
-    return breakpoint(entry: entry, toolCalls: frame.toolCalls);
+    return breakpoint(entry: entry, toolCalls: const []);
   }
 
   @override
   Transition onEvent(CompletionEvent event) => switch (event) {
+    _ when step.stop != null => fail(
+      AgentRunFailureReason.loopFailed,
+      'Unexpected output after completion.',
+    ),
     CompletionPrefillProgressed() => reportPrefill(event),
     CompletionTextDelta(:final text, :final tokens) => _appendText(
       text,
@@ -424,6 +445,7 @@ final class StreamingState extends ReceivingState {
   };
 
   Transition _startToolCall(String name) {
+    step.announcements.add(name);
     output(
       AgentToolCallStarted(timestamp: stamp, agent: data.handle, name: name),
     );
@@ -465,17 +487,20 @@ final class StreamingState extends ReceivingState {
 
   Transition _addToolCall(CompletionToolCall call, {required int? tokens}) {
     final at = stamp;
-    final toolCall = toToolCall(call, mint: data.callIdMinter.mint);
-    final blockId = step.addToolCall(toolCall, at: at, tokens: tokens);
-    output(
-      AgentToolCallEmitted(
-        timestamp: at,
-        agent: data.handle,
-        entryId: step.entryId,
-        blockId: blockId,
-        toolCall: toolCall,
-      ),
+    if (!step.wireIds.add(call.id)) {
+      return fail(AgentRunFailureReason.loopFailed, 'Duplicate tool call id.');
+    }
+    final mapping = toToolCall(
+      call,
+      definitions: data.config.tools,
+      mint: data.callIdMinter.mint,
     );
+    switch (mapping) {
+      case InvalidCall(:final reason):
+        return fail(AgentRunFailureReason.loopFailed, reason);
+      case VerifiedCall(:final call):
+        step.addToolCall(call, at: at, tokens: tokens);
+    }
     return toSelf();
   }
 
@@ -501,13 +526,33 @@ final class StreamingState extends ReceivingState {
         'stream ended without a completion',
       );
     }
+    if (!frame.hasCompleteGroup) {
+      return fail(
+        AgentRunFailureReason.loopFailed,
+        'Incomplete tool call group.',
+      );
+    }
     final entry = frame.toEntry();
     data
       ..append([entry])
       ..admissionFailure = null
       ..step = null;
     if (frame.toolCalls.isNotEmpty) {
-      return breakpoint(entry: entry, toolCalls: frame.toolCalls);
+      for (final block in entry.toolCallBlocks) {
+        output(
+          AgentToolCallEmitted(
+            timestamp: block.stat.endedAt,
+            agent: data.handle,
+            entryId: entry.id,
+            blockId: block.id,
+            toolCall: block.toolCall,
+          ),
+        );
+      }
+      return breakpoint(
+        entry: entry,
+        toolCalls: List.unmodifiable(frame.toolCalls),
+      );
     }
     data.report = frame.report;
     return complete();
@@ -522,9 +567,7 @@ final class StreamingState extends ReceivingState {
 final class AtBreakpointState extends ActiveState {
   AtBreakpointState() {
     on<ToolResultsSubmitted>((input) {
-      data
-        ..append(input.entries)
-        ..pendingFollowUps.addAll(input.followUpMessages);
+      data.append(input.entries);
       output(
         AgentUpdated(
           timestamp: stamp,
@@ -532,7 +575,7 @@ final class AtBreakpointState extends ActiveState {
           transcript: data.transcript,
         ),
       );
-      return startStep();
+      return startStep(opening: false);
     });
   }
 }

@@ -55,7 +55,8 @@ final class EngineCompletionTurn {
   SequenceMaterialization? _prefill;
   Duration _promptTime = Duration.zero;
   var _unreportedTokens = 0;
-  var _calledTools = false;
+  final _calls = <EngineCompletionToolCalled>[];
+  final _sourceIds = <String>{};
 
   EngineCompletionTurnPhase phase = EngineCompletionTurnPhase.materializing;
 
@@ -146,8 +147,17 @@ final class EngineCompletionTurn {
     switch (result) {
       case SequenceSampleSucceeded(result: SampleSequenceToken(:final token)):
         _acceptToken(token);
-      case SequenceSampleSucceeded(result: SampleSequenceStopped()):
-        _finish(EngineCompletionStopReason.stop);
+      case SequenceSampleSucceeded(result: SampleSequenceStopped(:final token)):
+        final endToken = switch (_detokenizer.detokenize(
+          DetokenizeRequest(token: token),
+        )) {
+          DetokenizeSucceeded(:final bytes) => utf8.decode(
+            bytes,
+            allowMalformed: true,
+          ),
+          DetokenizeFailed() => null,
+        };
+        _finish(EngineCompletionStopReason.stop, endToken: endToken);
       case SequenceSampleDeferred(:final reason):
         _deferSample(reason);
       case SequenceSampleFailed(:final reason):
@@ -181,10 +191,10 @@ final class EngineCompletionTurn {
 
   void _scan(String text) {
     switch (_stops.add(text)) {
-      case StopMatched(:final released):
+      case StopMatched(:final released, :final stop):
         _parse(released, tokenCount: 1);
         _utf8.flush();
-        _finish(EngineCompletionStopReason.stop);
+        _finish(EngineCompletionStopReason.stop, endToken: stop);
       case StopUnmatched(:final released):
         _parse(released, tokenCount: 1);
         if (_generated.length == _maxTokens) {
@@ -193,12 +203,21 @@ final class EngineCompletionTurn {
     }
   }
 
-  void _finish(EngineCompletionStopReason reason) {
+  void _finish(EngineCompletionStopReason reason, {String? endToken}) {
+    if (phase == EngineCompletionTurnPhase.settled) return;
     _parse('${_utf8.flush()}${_stops.flush()}', tokenCount: 0);
-    _emitAll(_parser.finish());
+    _emitAll(_parser.finish(endToken: endToken));
+    if (phase == EngineCompletionTurnPhase.settled) return;
+    if (_calls.isNotEmpty && reason != EngineCompletionStopReason.stop) {
+      return fail(
+        EngineCompletionFailure.invalidToolCall,
+        'Truncated tool call group.',
+      );
+    }
+    _calls.forEach(_events.add);
     _settle(
       EngineCompletionFinished(
-        reason: _calledTools && reason == EngineCompletionStopReason.stop
+        reason: _calls.isNotEmpty
             ? EngineCompletionStopReason.toolCalls
             : reason,
         usage: EngineCompletionUsage(
@@ -230,6 +249,7 @@ final class EngineCompletionTurn {
 
   void _emitAll(Iterable<ModelOutput> outputs) {
     for (final output in outputs) {
+      if (phase == EngineCompletionTurnPhase.settled) return;
       switch (output) {
         case ModelTextDelta(:final text) when text.isNotEmpty:
           _events.add(EngineCompletionTextDelta(text, tokens: _takeTokens()));
@@ -238,9 +258,37 @@ final class EngineCompletionTurn {
             EngineCompletionReasoningDelta(text, tokens: _takeTokens()),
           );
         case ModelToolCallOutput(:final call):
-          _callTool(call.name, jsonEncode(call.arguments));
-        case ModelToolCallUnparsed(:final name, :final rawText):
-          _callTool(name ?? 'unparsed_tool_call', rawText);
+          if (call.id.trim().isEmpty ||
+              call.name.trim().isEmpty ||
+              !_sourceIds.add(call.id)) {
+            return fail(
+              EngineCompletionFailure.invalidToolCall,
+              'Ambiguous tool call identity.',
+            );
+          }
+          _calls.add(
+            EngineCompletionToolCalled(
+              id: 'call_${_callIdMinter.mint()}',
+              name: call.name,
+              arguments: call.arguments,
+              tokens: _takeTokens(),
+            ),
+          );
+        case ModelToolCallUnparsed(:final rawText):
+          return _settle(
+            EngineCompletionFailed(
+              failure: EngineCompletionFailure.invalidToolCall,
+              message: 'Malformed or incomplete tool call.',
+              rawToolCall: rawText,
+            ),
+          );
+        case ModelStepFinished(:final reason)
+            when reason != ModelStopReason.stop &&
+                reason != ModelStopReason.toolCalls:
+          return fail(
+            EngineCompletionFailure.invalidToolCall,
+            'Incomplete model output.',
+          );
         case ModelTextDelta() ||
             ModelReasoningDelta() ||
             ModelTokensGenerated() ||
@@ -248,18 +296,6 @@ final class EngineCompletionTurn {
           break;
       }
     }
-  }
-
-  void _callTool(String name, String argumentsJson) {
-    _calledTools = true;
-    _events.add(
-      EngineCompletionToolCalled(
-        id: 'call_${_callIdMinter.mint()}',
-        name: name,
-        argumentsJson: argumentsJson,
-        tokens: _takeTokens(),
-      ),
-    );
   }
 
   /// The tokens generated since the last event that carried any.

@@ -67,10 +67,14 @@ final class _Harness {
     AgentConfig? agentConfig,
     SubmissionPlan? plan,
   }) {
-    final harness = _Harness(entries: entries, agentConfig: agentConfig)
-      ..logic.input(const StepRequested())
-      ..logic.input(SubmissionPlanned(plan ?? _submissionPlan()))
-      ..drain();
+    final harness =
+        _Harness(
+            entries: entries,
+            agentConfig: agentConfig ?? config(tools: [tool('echo')]),
+          )
+          ..logic.input(const StepRequested())
+          ..logic.input(SubmissionPlanned(plan ?? _submissionPlan()))
+          ..drain();
     expect(harness.logic.value, isA<AwaitingAdmissionState>());
     return harness;
   }
@@ -83,6 +87,11 @@ final class _Harness {
     final drained = List<Object>.of(outputs);
     outputs.clear();
     return drained;
+  }
+
+  void admit([List<TranscriptEntry> entries = const []]) {
+    final request = outputs.removeLast() as AdmitStep;
+    logic.input(StepAdmissionResolved(request.stepId, StepAdmitted(entries)));
   }
 
   void event(CompletionEvent event, {int? completionId}) => logic.input(
@@ -197,8 +206,9 @@ void main() {
         ..streamText('memory')
         ..drain();
       harness.logic.input(
-        const ToolResultsSubmitted(entries: [], followUpMessages: []),
+        const ToolResultsSubmitted(entries: []),
       );
+      harness.admit();
       final retry = harness.drain().whereType<PlanSubmission>().single.request;
       expect(retry.compactionRatio, isNull);
       expect(
@@ -431,7 +441,6 @@ void main() {
             CompletionToolCall(
               id: 'call_a',
               name: 'echo',
-              arguments: {},
               rawArguments: '{}',
             ),
           ),
@@ -476,7 +485,6 @@ void main() {
             CompletionToolCall(
               id: 'call_a',
               name: 'echo',
-              arguments: {},
               rawArguments: '{}',
             ),
             tokens: 6,
@@ -522,7 +530,6 @@ void main() {
               CompletionToolCall(
                 id: 'call_a',
                 name: 'echo',
-                arguments: {},
                 rawArguments: '{}',
               ),
             ),
@@ -576,7 +583,6 @@ void main() {
               CompletionToolCall(
                 id: 'call_a',
                 name: 'echo',
-                arguments: {},
                 rawArguments: '{}',
               ),
             ),
@@ -641,6 +647,52 @@ void main() {
       });
     });
 
+    test('never exposes any calls from an incomplete or ambiguous group', () {
+      const first = CompletionToolCallEmitted(
+        CompletionToolCall(id: 'a', name: 'echo', rawArguments: '{}'),
+      );
+      const finish = CompletionFinished(CompletionStopReason.toolCalls);
+      for (final tail in const <List<CompletionEvent>>[
+        [],
+        [CompletionFinished(CompletionStopReason.length)],
+        [CompletionFinished(CompletionStopReason.stop)],
+        [finish, first],
+        [first, finish],
+        [CompletionToolCallStarted(name: 'other'), finish],
+        [
+          CompletionToolCallEmitted(
+            CompletionToolCall(id: 'b', name: 'echo', rawArguments: '{"x":'),
+          ),
+          finish,
+        ],
+        [
+          CompletionToolCallEmitted(
+            CompletionToolCall(id: 'b', name: 'echo', rawArguments: '[]'),
+          ),
+          finish,
+        ],
+        [
+          CompletionToolCallEmitted(
+            CompletionToolCall(id: 'b', name: 'other', rawArguments: '{}'),
+          ),
+          finish,
+        ],
+      ]) {
+        final harness = _Harness.awaitingAdmission()..event(first);
+        tail.forEach(harness.event);
+        harness.streamEnded();
+        final outputs = harness.drain();
+        expect(
+          outputs.whereType<AgentToolCallEmitted>(),
+          isEmpty,
+          reason: '$tail',
+        );
+        expect(outputs.whereType<AgentAtBreakpoint>(), isEmpty);
+        expect(outputs.last, isA<AgentFailed>());
+        expect(harness.data.transcript.entries, hasLength(1));
+      }
+    });
+
     test('announces a tool call before it lands', () {
       final harness = _Harness.awaitingAdmission()
         ..event(const CompletionToolCallStarted(name: 'echo'))
@@ -649,19 +701,23 @@ void main() {
             CompletionToolCall(
               id: 'call_a',
               name: 'echo',
-              arguments: {},
               rawArguments: '{}',
             ),
           ),
         );
 
       final outputs = harness.drain();
-      expect(outputs, hasLength(2));
+      expect(outputs, hasLength(1));
       final started = outputs[0] as AgentToolCallStarted;
       expect(started.name, 'echo');
       expect(started.agent, primaryHandle);
-      expect(outputs[1], isA<AgentToolCallEmitted>());
-      expect(harness.data.step!.blocks, hasLength(1));
+      harness
+        ..event(const CompletionFinished(CompletionStopReason.toolCalls))
+        ..streamEnded();
+      expect(harness.drain(), [
+        isA<AgentToolCallEmitted>(),
+        isA<AgentAtBreakpoint>(),
+      ]);
     });
 
     test('opens a new block when the delta kind changes', () {
@@ -675,7 +731,6 @@ void main() {
             CompletionToolCall(
               id: 'call_a',
               name: 'echo',
-              arguments: {'text': 'hi'},
               rawArguments: '{"text":"hi"}',
             ),
           ),
@@ -690,8 +745,8 @@ void main() {
       final reasoning = outputs[0] as AgentReasoningDelta;
       final reasoningAgain = outputs[1] as AgentReasoningDelta;
       final text = outputs[2] as AgentTextDelta;
-      final toolCall = outputs[3] as AgentToolCallEmitted;
-      final after = outputs[4] as AgentTextDelta;
+      final toolCall = outputs[4] as AgentToolCallEmitted;
+      final after = outputs[3] as AgentTextDelta;
       final needsTools = outputs[5] as AgentAtBreakpoint;
       expect(reasoningAgain.blockId, reasoning.blockId);
       expect(text.blockId, isNot(reasoning.blockId));
@@ -716,27 +771,28 @@ void main() {
     test('mints a fresh id when the provider reuses one', () {
       final harness =
           _Harness.awaitingAdmission(
-            entries: [
-              userEntry('hi'),
-              assistantEntry(
-                toolCalls: const [
-                  ToolCallDefault(id: '00zzzz', name: 'echo', arguments: {}),
-                  ToolCallDefault(id: 'call_x', name: 'echo', arguments: {}),
-                ],
+              entries: [
+                userEntry('hi'),
+                assistantEntry(
+                  toolCalls: const [
+                    ToolCallDefault(id: '00zzzz', name: 'echo', arguments: {}),
+                    ToolCallDefault(id: 'call_x', name: 'echo', arguments: {}),
+                  ],
+                ),
+              ],
+            )
+            ..event(
+              const CompletionToolCallEmitted(
+                CompletionToolCall(
+                  id: 'call_x',
+                  name: 'echo',
+                  rawArguments: '{}',
+                ),
               ),
-            ],
-          )..event(
-            const CompletionToolCallEmitted(
-              CompletionToolCall(
-                id: 'call_x',
-                name: 'echo',
-                arguments: {},
-                rawArguments: '',
-              ),
-            ),
-          );
-
-      final delta = harness.drain().single as AgentToolCallEmitted;
+            )
+            ..event(const CompletionFinished(CompletionStopReason.toolCalls))
+            ..streamEnded();
+      final delta = harness.drain().first as AgentToolCallEmitted;
       expect(delta.toolCall.id, matches(RegExp(r'^[0-9a-z]{6}$')));
       expect(delta.toolCall.id.compareTo('00zzzz'), greaterThan(0));
     });
@@ -749,7 +805,6 @@ void main() {
                 CompletionToolCall(
                   id: 'call_a',
                   name: 'echo',
-                  arguments: {},
                   rawArguments: '{}',
                 ),
               ),
@@ -776,10 +831,10 @@ void main() {
               ),
             ),
           ],
-          followUpMessages: const [],
         ),
       );
 
+      harness.admit();
       final outputs = harness.drain();
       expect(outputs, hasLength(3));
       final updated = outputs[0] as AgentUpdated;
@@ -867,7 +922,6 @@ void main() {
       const toolCall = CompletionToolCall(
         id: 'call_a',
         name: 'echo',
-        arguments: {},
         rawArguments: '{}',
       );
       const answered = ToolCallSucceeded(
@@ -888,10 +942,9 @@ void main() {
               ..logic.input(
                 ToolResultsSubmitted(
                   entries: [toolEntry(answered)],
-                  followUpMessages: [userEntry('also')],
                 ),
-              );
-
+              )
+              ..admit([userEntry('also')]);
         final outputs = harness.drain();
         expect(outputs, hasLength(4));
         final afterTools = outputs[0] as AgentUpdated;
@@ -905,7 +958,6 @@ void main() {
         expect(messages, hasLength(5));
         expect(messages[3], isA<CompletionToolResultMessage>());
         expect((messages[4] as CompletionUserMessage).text, 'also');
-        expect(harness.data.pendingFollowUps, isEmpty);
       });
 
       test('wait out a fold and land after the checkpoint', () {
@@ -931,12 +983,12 @@ void main() {
               ..logic.input(
                 ToolResultsSubmitted(
                   entries: [toolEntry(answered)],
-                  followUpMessages: [userEntry('also')],
                 ),
               );
 
-        expect(harness.drain().last, isA<AgentNeedsCompactionPrompt>());
-        expect(harness.data.pendingFollowUps, hasLength(1));
+        final before = harness.drain();
+        expect(before.whereType<AdmitStep>(), isEmpty);
+        expect(before.last, isA<AgentNeedsCompactionPrompt>());
         expect(harness.data.transcript.entries.last.role, Role.tool);
 
         harness.logic.input(
@@ -965,11 +1017,19 @@ void main() {
           ..streamEnded();
         expect(harness.drain().last, isA<AgentAtBreakpoint>());
         expect(harness.data.transcript.entries.last.role, Role.system);
-        expect(harness.data.pendingFollowUps, hasLength(1));
 
         harness.logic.input(
-          const ToolResultsSubmitted(entries: [], followUpMessages: []),
+          const ToolResultsSubmitted(entries: []),
         );
+        expect(harness.logic.value, isA<AdmittingStepState>());
+        harness.logic.input(
+          StepAdmissionResolved(
+            TranscriptEntryId.v7(),
+            StepAdmitted([userEntry('wrong step')]),
+          ),
+        );
+        expect(harness.logic.value, isA<AdmittingStepState>());
+        harness.admit([userEntry('also')]);
         final stepped = harness.drain();
         expect(stepped, hasLength(4));
         final landed = stepped[1] as AgentUpdated;
@@ -978,7 +1038,7 @@ void main() {
         expect(entries.last.role, Role.user);
         expect(stepped[2], isA<AgentStepStarted>());
         expect(stepped[3], isA<PlanSubmission>());
-        expect(harness.data.pendingFollowUps, isEmpty);
+
         expect(harness.logic.value, isA<PlanningSubmissionState>());
       });
     });
@@ -987,11 +1047,10 @@ void main() {
       const toolCall = CompletionToolCall(
         id: 'call_a',
         name: 'echo',
-        arguments: {},
         rawArguments: '{}',
       );
 
-      test('mid-stream keeps the text and whole calls and pauses', () {
+      test('mid-stream keeps text and discards unsealed calls', () {
         final harness =
             _Harness.awaitingAdmission(
                 agentConfig: config(tools: [tool('echo')]),
@@ -1005,9 +1064,8 @@ void main() {
         final paused = harness.drain().single as AgentAtBreakpoint;
         expect(paused.entry!.blocks.map((block) => block.runtimeType), [
           TranscriptParagraphBlock,
-          TranscriptToolCallBlock,
         ]);
-        expect(paused.toolCalls, hasLength(1));
+        expect(paused.toolCalls, isEmpty);
         expect(harness.data.step, isNull);
         expect(harness.data.transcript.entries, hasLength(2));
         expect(harness.logic.value, isA<AtBreakpointState>());
@@ -1030,12 +1088,9 @@ void main() {
           ..logic.input(const InterruptRequested())
           ..drain()
           ..logic.input(
-            ToolResultsSubmitted(
-              entries: const [],
-              followUpMessages: [userEntry('now')],
-            ),
-          );
-
+            const ToolResultsSubmitted(entries: []),
+          )
+          ..admit([userEntry('now')]);
         final outputs = harness.drain();
         expect(outputs, hasLength(4));
         final planning = outputs[3] as PlanSubmission;
@@ -1102,7 +1157,6 @@ void main() {
               CompletionToolCall(
                 id: 'a',
                 name: 'echo',
-                arguments: {},
                 rawArguments: '{}',
               ),
             ),
@@ -1208,7 +1262,6 @@ void main() {
                 CompletionToolCall(
                   id: 'x',
                   name: 'echo',
-                  arguments: {},
                   rawArguments: '{}',
                 ),
               ),
@@ -1280,8 +1333,9 @@ void main() {
           expect(harness.data.compaction, isNull);
 
           harness.logic.input(
-            const ToolResultsSubmitted(entries: [], followUpMessages: []),
+            const ToolResultsSubmitted(entries: []),
           );
+          harness.admit();
           final stepped = harness.drain();
           expect(stepped, hasLength(3));
           expect(stepped[0], isA<AgentUpdated>());
@@ -1308,7 +1362,6 @@ void main() {
               CompletionToolCall(
                 id: 'a',
                 name: 'echo',
-                arguments: {},
                 rawArguments: '{}',
               ),
             ),
@@ -1335,7 +1388,6 @@ void main() {
                   ),
                 ),
               ],
-              followUpMessages: const [],
             ),
           );
 

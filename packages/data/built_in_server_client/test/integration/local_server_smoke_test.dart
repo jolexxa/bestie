@@ -484,7 +484,6 @@ Future<void> _vision(
         cp.CompletionToolCall(
           id: 'one',
           name: 'view_image',
-          arguments: {},
           rawArguments: '{}',
         ),
       ],

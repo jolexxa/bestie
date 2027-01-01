@@ -54,6 +54,8 @@ final class StepFrame {
   final List<int> _countedTokens = [];
   var _counted = false;
   final List<ToolCall> toolCalls = [];
+  final wireIds = <String>{};
+  final announcements = <String>[];
   CompletionStopReason? stop;
   _OpenBlockKind? _openKind;
   late TranscriptBlockId _openId;
@@ -61,7 +63,25 @@ final class StepFrame {
   DateTime? _lastEndedAt;
   final StringBuffer _openText = StringBuffer();
 
-  bool get hasContent => blocks.isNotEmpty;
+  bool get hasCompleteGroup {
+    if ((stop == CompletionStopReason.toolCalls) != toolCalls.isNotEmpty) {
+      return false;
+    }
+    if (announcements.isEmpty) return true;
+    if (announcements.length != toolCalls.length) return false;
+    for (var index = 0; index < toolCalls.length; index++) {
+      if (announcements[index] != toolCalls[index].name) return false;
+    }
+    return true;
+  }
+
+  TranscriptEntry? get interrupted {
+    final partial = blocks
+        .where((block) => block is! TranscriptToolCallBlock)
+        .toList();
+    if (partial.isEmpty) return null;
+    return TranscriptEntry(id: entryId, role: Role.assistant, blocks: partial);
+  }
 
   /// Appends [text] to the open block of the matching kind, or opens a new
   /// one, and returns the block it landed in.
@@ -255,10 +275,6 @@ final class AgentTurnData {
   CompactionFrame? compaction;
   String? report;
 
-  /// Follow-up messages handed in at a breakpoint, held back until the next
-  /// step passes the compaction gate so a fold never swallows them.
-  final List<TranscriptEntry> pendingFollowUps = [];
-
   int get compactAt => (contextWindow * config.compactionRatio).floor();
 
   bool get needsCompaction {
@@ -280,15 +296,6 @@ final class AgentTurnData {
       revision: transcript.revision + entries.length,
       entries: [...transcript.entries, ...entries],
     );
-  }
-
-  /// Moves the held follow-ups onto the transcript, reporting whether there
-  /// were any.
-  bool appendPendingFollowUps() {
-    if (pendingFollowUps.isEmpty) return false;
-    append(List.of(pendingFollowUps));
-    pendingFollowUps.clear();
-    return true;
   }
 
   static final _mintedCallId = RegExp(r'^[0-9a-z]{6}$');

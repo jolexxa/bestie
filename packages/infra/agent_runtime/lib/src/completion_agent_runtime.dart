@@ -242,8 +242,7 @@ final class CompletionAgentRuntime implements AgentRuntime, AgentRuntimeHost {
   @override
   Future<SubmitToolResultsResult> submitToolResults(
     AgentHandle handle,
-    List<ToolCallResponse> responses,
-    List<TranscriptEntry> followUpMessages,
+    List<ToolReply> replies,
   ) async {
     final rejection = _submitRejection<AtBreakpointState>(handle);
     if (rejection != null) {
@@ -251,9 +250,7 @@ final class CompletionAgentRuntime implements AgentRuntime, AgentRuntimeHost {
     }
     final record = _records[handle]!;
     final entries = <TranscriptEntry>[];
-    for (final response in responses) {
-      final entryId = TranscriptEntryId.v7();
-      final blockId = TranscriptBlockId.v7();
+    for (final ToolReply(:entryId, :blockId, :response) in replies) {
       record.events.add(
         AgentToolResponseApplied(
           timestamp: clock.now(),
@@ -275,10 +272,7 @@ final class CompletionAgentRuntime implements AgentRuntime, AgentRuntimeHost {
       );
     }
     record.turn!.logic.input(
-      ToolResultsSubmitted(
-        entries: entries,
-        followUpMessages: followUpMessages,
-      ),
+      ToolResultsSubmitted(entries: entries),
     );
     return const SubmitToolResultsAccepted();
   }
@@ -392,6 +386,15 @@ final class CompletionAgentRuntime implements AgentRuntime, AgentRuntimeHost {
     TranscriptEntryId? plannedStep;
     turn.binding
       ..onOutput<AgentRuntimeEvent>(record.events.add)
+      ..onOutput<AdmitStep>(
+        (work) => turn.prepare((_) async {
+          final admission = await context?.admit(work.stepId);
+          return StepAdmissionResolved(
+            work.stepId,
+            admission ?? StepAdmitted(const []),
+          );
+        }),
+      )
       ..onOutput<ResolveImages>(
         (work) => turn.prepare((token) async {
           final images = await work.plan.resolve(snapshots!, token);

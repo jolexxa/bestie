@@ -179,7 +179,10 @@ void main() {
         dialect: dialect,
         clientFactory: () => MockClient((sent) async {
           expect(sent.bodyBytes, body);
-          return http.Response(_sse([_chunk(content: 'ok')]), 200);
+          return http.Response(
+            _sse([_chunk(content: 'ok', finishReason: 'stop')]),
+            200,
+          );
         }),
       );
       final events = await client.complete(imageRequest).toList();
@@ -418,7 +421,6 @@ void main() {
               CompletionToolCall(
                 id: 'call_1',
                 name: 'echo',
-                arguments: {'text': 'hi'},
                 rawArguments: '{"text":"hi"}',
               ),
             ],
@@ -604,7 +606,7 @@ void main() {
                   'index': 1,
                   'id': 'call_b',
                   'type': 'function',
-                  'function': {'name': 'sum', 'arguments': '[1,'},
+                  'function': {'name': 'sum', 'arguments': '{"values":[1,'},
                 },
               ],
             ),
@@ -616,7 +618,7 @@ void main() {
                 },
                 {
                   'index': 1,
-                  'function': {'arguments': '2]'},
+                  'function': {'arguments': '2]}'},
                 },
               ],
             ),
@@ -635,7 +637,6 @@ void main() {
           CompletionToolCall(
             id: 'call_a',
             name: 'echo',
-            arguments: {'text': 'hi'},
             rawArguments: '{"text":"hi"}',
           ),
         ),
@@ -643,8 +644,7 @@ void main() {
           CompletionToolCall(
             id: 'call_b',
             name: 'sum',
-            arguments: {},
-            rawArguments: '[1,2]',
+            rawArguments: '{"values":[1,2]}',
           ),
         ),
         CompletionUsageReported(promptTokens: 10, completionTokens: 5),
@@ -653,7 +653,9 @@ void main() {
       final emitted = events[2] as CompletionToolCallEmitted;
       expect(emitted.call.arguments, {'text': 'hi'});
       final listArguments = events[3] as CompletionToolCallEmitted;
-      expect(listArguments.call.arguments, isEmpty);
+      expect(listArguments.call.arguments, {
+        'values': [1, 2],
+      });
     });
 
     test('announces a tool call once its name is known', () async {
@@ -696,7 +698,6 @@ void main() {
           CompletionToolCall(
             id: 'call_a',
             name: 'echo',
-            arguments: {},
             rawArguments: '{}',
           ),
         ),
@@ -704,38 +705,182 @@ void main() {
       ]);
     });
 
-    test('tolerates tool calls without an index and broken JSON', () async {
-      final client = clientFor(
-        respond: streamBody(
-          _sse([
-            _chunk(
-              toolCalls: [
-                {
-                  'id': 'call_a',
-                  'type': 'function',
-                  'function': {'name': 'echo', 'arguments': '{"text":'},
-                },
-              ],
-            ),
-            _chunk(finishReason: 'function_call'),
-          ]),
-        ),
-      );
+    const first = {
+      'index': 0,
+      'id': 'call_a',
+      'type': 'function',
+      'function': {'name': 'echo', 'arguments': '{}'},
+    };
 
-      final events = await client.complete(request).toList();
-
-      expect(events, const [
-        CompletionToolCallStarted(name: 'echo'),
-        CompletionToolCallEmitted(
-          CompletionToolCall(
-            id: 'call_a',
-            name: 'echo',
-            arguments: {},
-            rawArguments: '{"text":',
+    test(
+      'announces parallel calls in index order when names arrive late',
+      () async {
+        final client = clientFor(
+          respond: streamBody(
+            _sse([
+              _chunk(
+                toolCalls: [
+                  {'index': 0, 'id': 'zero'},
+                  {...first, 'index': 1},
+                ],
+              ),
+              _chunk(
+                toolCalls: [
+                  {
+                    'index': 0,
+                    'function': {'name': 'read', 'arguments': '{}'},
+                  },
+                ],
+                finishReason: 'tool_calls',
+              ),
+            ]),
           ),
-        ),
-        CompletionFinished(CompletionStopReason.toolCalls),
-      ]);
+        );
+        final events = await client.complete(request).toList();
+        expect(
+          events.whereType<CompletionToolCallStarted>().map((e) => e.name),
+          ['read', 'echo'],
+        );
+        expect(
+          events.whereType<CompletionToolCallEmitted>().map((e) => e.call.id),
+          ['zero', 'call_a'],
+        );
+      },
+    );
+
+    test(
+      'reports bad wire evidence without emitting a valid sibling',
+      () async {
+        for (final raw in ['{"text":', '[]', 'null', '', '42']) {
+          final client = clientFor(
+            respond: streamBody(
+              _sse([
+                _chunk(toolCalls: [first]),
+                _chunk(
+                  toolCalls: [
+                    {
+                      'index': 1,
+                      'id': 'call_b',
+                      'function': {'name': 'echo', 'arguments': raw},
+                    },
+                  ],
+                ),
+                _chunk(finishReason: 'tool_calls'),
+              ]),
+            ),
+          );
+          final events = await client.complete(request).toList();
+          expect(events.whereType<CompletionToolCallEmitted>(), isEmpty);
+          final failure = (events.last as CompletionFailed).failure;
+          expect(failure.kind, CompletionFailureKind.malformedResponse);
+          expect(failure.invalidCall!.rawArguments, raw);
+        }
+      },
+    );
+
+    test(
+      'a malformed SSE frame prevents dispatch of its complete prefix',
+      () async {
+        final prefix = _sse([
+          _chunk(toolCalls: [first]),
+        ], done: false);
+        final finish = _sse([_chunk(finishReason: 'tool_calls')]);
+        final client = clientFor(
+          respond: streamBody('${prefix}data: {"choices": [\n\n$finish'),
+        );
+        final events = await client.complete(request).toList();
+        expect(events.whereType<CompletionToolCallEmitted>(), isEmpty);
+        expect(
+          (events.last as CompletionFailed).failure.kind,
+          CompletionFailureKind.malformedResponse,
+        );
+      },
+    );
+
+    test('refuses incomplete groups and ambiguous wire identities', () async {
+      final call = _chunk(toolCalls: [first]);
+      final done = _chunk(finishReason: 'tool_calls');
+      for (final chunks in [
+        [call],
+        [done],
+        [call, _chunk(finishReason: 'length')],
+        [call, _chunk(finishReason: 'stop')],
+        [call, done, call],
+        [call, done, done],
+        [
+          call,
+          {...done, 'id': 'different'},
+        ],
+        [
+          call,
+          _chunk(
+            toolCalls: [
+              {'index': 1},
+            ],
+          ),
+          done,
+        ],
+        [
+          call,
+          _chunk(
+            toolCalls: [
+              {...first, 'index': 1},
+            ],
+          ),
+          done,
+        ],
+        [
+          call,
+          _chunk(
+            toolCalls: [
+              {...first, 'index': 2},
+            ],
+          ),
+          done,
+        ],
+        [
+          call,
+          _chunk(
+            toolCalls: [
+              {'index': 0, 'id': 'other'},
+            ],
+          ),
+          done,
+        ],
+        [
+          call,
+          _chunk(
+            toolCalls: [
+              {
+                'index': 0,
+                'function': {'name': 'other'},
+              },
+            ],
+          ),
+          done,
+        ],
+        [
+          _chunk(
+            toolCalls: [
+              {...first}..remove('index'),
+            ],
+          ),
+          done,
+        ],
+        [
+          _chunk(
+            toolCalls: [
+              {...first}..remove('id'),
+            ],
+          ),
+          done,
+        ],
+      ]) {
+        final client = clientFor(respond: streamBody(_sse(chunks)));
+        final events = await client.complete(request).toList();
+        expect(events.whereType<CompletionToolCallEmitted>(), isEmpty);
+        expect(events.last, isA<CompletionFailed>(), reason: '$chunks');
+      }
     });
 
     test('reports how far the server has read the prompt', () async {
@@ -796,10 +941,6 @@ void main() {
                   'index': 0,
                   'function': {'arguments': '}'},
                 },
-                {
-                  'index': 1,
-                  'function': {'arguments': 'lost'},
-                },
               ],
               predicted: 8,
             ),
@@ -819,7 +960,6 @@ void main() {
           CompletionToolCall(
             id: 'call_a',
             name: 'echo',
-            arguments: {},
             rawArguments: '{}',
           ),
           tokens: 3,
@@ -845,17 +985,18 @@ void main() {
       }
     });
 
-    test('treats a stream that ends without a finish reason as stop', () async {
+    test('rejects a stream without a finish reason', () async {
       final client = clientFor(
         respond: streamBody(_sse([_chunk(content: 'x')], done: false)),
       );
 
       final events = await client.complete(request).toList();
 
-      expect(events, const [
-        CompletionTextDelta('x'),
-        CompletionFinished(CompletionStopReason.stop),
-      ]);
+      expect(events.first, const CompletionTextDelta('x'));
+      expect(
+        (events.last as CompletionFailed).failure.kind,
+        CompletionFailureKind.malformedResponse,
+      );
     });
 
     test('passes structured HTTP refusals to the server dialect', () async {

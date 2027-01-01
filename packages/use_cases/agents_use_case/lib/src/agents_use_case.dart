@@ -536,6 +536,8 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
       _dynamicSystemPrompt +
       status.identity;
 
+  ValueStream<ToolDefinitions> get availableTools => _agents.availableTools;
+
   @override
   ToolDefinitions get definitions => primaryAgentToolDefinitions;
 

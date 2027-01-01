@@ -448,7 +448,7 @@ void main() {
             const EngineCompletionToolCalled(
               id: 'call_1',
               name: 'read',
-              argumentsJson: '{}',
+              arguments: {},
               tokens: 1,
             ),
           )

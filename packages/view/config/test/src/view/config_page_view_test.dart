@@ -11,6 +11,7 @@ import 'package:platform_repository/platform_repository.dart';
 import 'package:provider_protocol/provider_protocol.dart';
 import 'package:provider_repository/provider_repository.dart';
 import 'package:provider_use_case/provider_use_case.dart';
+import 'package:rxdart/rxdart.dart';
 import 'package:test/test.dart';
 import 'package:tool_protocol/tool_protocol.dart';
 
@@ -147,13 +148,17 @@ void main() {
     await config.dispose();
   });
 
-  ConfigCubit cubitFor(ConfigLayout layout, {ProviderUseCase? providers}) {
+  ConfigCubit cubitFor(
+    ConfigLayout layout, {
+    ProviderUseCase? providers,
+    ValueStream<ToolDefinitions>? availableTools,
+  }) {
     when(() => useCase.readMap(any())).thenReturn(const {});
     final cubit = ConfigCubit(
       configUseCase: useCase,
       layout: layout,
       editors: {accounts.id: providers ?? provider},
-      toolCount: 0,
+      availableTools: availableTools ?? toolUpdates(),
     )..onCloseRequested = () => closes++;
     addTearDown(cubit.close);
     return cubit;
@@ -166,9 +171,6 @@ void main() {
     providers: [
       RepositoryProvider<OSPlatform>.value(value: platform),
       RepositoryProvider<OSPlatformRepository>.value(value: platformRepository),
-      const RepositoryProvider<ToolDefinitions Function()>.value(
-        value: ToolDefinitions.new,
-      ),
       const RepositoryProvider<AppInfo>.value(
         value: AppInfo(version: '1.2.3', description: 'A terminal bestie.'),
       ),
@@ -246,8 +248,8 @@ void main() {
             pages: [schema.layout.pageById('app')!],
           ),
           editors: const {},
-          toolCount: 0,
-        )..openSession(toolCount: 0);
+          availableTools: toolUpdates(),
+        )..openSession();
         addTearDown(cubit.close);
 
         await testNocterm('speech preference', size: size, (tester) async {
@@ -280,7 +282,7 @@ void main() {
             'theThingUnderTheStairs',
           );
 
-          cubit.openSession(toolCount: 0);
+          cubit.openSession();
           await settle(tester);
           expect(screenText(tester), contains('The Thing Under the Stairs'));
           expect(screenText(tester), contains('1.25×'));
@@ -291,7 +293,7 @@ void main() {
           expect(session.store.user.read(speed.path), isNull);
           expect(session.store.user.read(voice.path), 'theThingUnderTheStairs');
 
-          cubit.openSession(toolCount: 0);
+          cubit.openSession();
           await settle(tester);
           await key(tester, LogicalKey.arrowUp);
           await key(tester, LogicalKey.keyR);
@@ -512,6 +514,24 @@ void main() {
         expect(screenText(tester), contains('No parameters.'));
       });
     }
+  });
+
+  test('Info redraws its tools while open', () async {
+    final updates = toolUpdates();
+    final cubit = cubitFor(
+      _layout(initialPageId: 'info'),
+      availableTools: updates.stream,
+    );
+    await testNocterm('tool changes', size: const Size(90, 42), (tester) async {
+      await tester.pumpComponent(page(cubit));
+      expect(screenText(tester), isNot(contains('view_image')));
+      updates.add(ToolDefinitions(const [imageTool]));
+      await settle(tester);
+      expect(screenText(tester), contains('view_image'));
+      updates.add(ToolDefinitions());
+      await settle(tester);
+      expect(screenText(tester), isNot(contains('view_image')));
+    });
   });
 
   test('the info page moves its selection past its headings', () async {

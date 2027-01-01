@@ -14,7 +14,7 @@ import 'package:tool_protocol/tool_protocol.dart';
 final class GemmaToolCallExtractor implements ToolCallExtractor {
   GemmaToolCallExtractor();
 
-  static final _callPattern = RegExp(r'call:(\w+)\{([\s\S]*)\}$');
+  static final _callPattern = RegExp(r'^call:(\w+)\{([\s\S]*)\}$');
   static const _stringDelimiter = '<|"|>';
   static const _delimiterLength = 5; // '<|"|>'.length
 
@@ -30,9 +30,8 @@ final class GemmaToolCallExtractor implements ToolCallExtractor {
 
     final name = match.group(1)!;
     final paramsBlock = match.group(2)!;
-    final arguments = paramsBlock.isEmpty
-        ? <String, Object?>{}
-        : _parseMap(paramsBlock);
+    final arguments = _parseMap(paramsBlock);
+    if (arguments == null) return const [];
 
     return [
       ToolCallDefault(
@@ -44,21 +43,23 @@ final class GemmaToolCallExtractor implements ToolCallExtractor {
   }
 
   /// Parses a comma-separated list of `key:value` pairs into a map.
-  static Map<String, Object?> _parseMap(String block) {
+  static Map<String, Object?>? _parseMap(String block) {
+    if (block.trim().isEmpty) return {};
     final pairs = _splitAtTopLevel(block, ',');
+    if (pairs == null) return null;
     final map = <String, Object?>{};
 
     for (final pair in pairs) {
       final trimmed = pair.trim();
-      if (trimmed.isEmpty) continue;
 
       // Keys are bare identifiers, so the first colon separates the pair.
       final colonIndex = trimmed.indexOf(':');
-      if (colonIndex == -1) continue;
-
-      map[trimmed.substring(0, colonIndex)] = _parseValue(
-        trimmed.substring(colonIndex + 1),
-      );
+      if (colonIndex <= 0) return null;
+      final key = trimmed.substring(0, colonIndex).trim();
+      if (map.containsKey(key)) return null;
+      final value = _parseValue(trimmed.substring(colonIndex + 1));
+      if (identical(value, _invalid)) return null;
+      map[key] = value;
     }
 
     return map;
@@ -66,10 +67,10 @@ final class GemmaToolCallExtractor implements ToolCallExtractor {
 
   /// Splits [text] on [separator] only at the top level — outside `<|"|>`
   /// strings and at brace/bracket depth 0.
-  static List<String> _splitAtTopLevel(String text, String separator) {
+  static List<String>? _splitAtTopLevel(String text, String separator) {
     final parts = <String>[];
     var start = 0;
-    var depth = 0;
+    final closers = <String>[];
     var inString = false;
 
     for (var i = 0; i < text.length; i++) {
@@ -85,27 +86,27 @@ final class GemmaToolCallExtractor implements ToolCallExtractor {
 
       final character = text[i];
       if (character == '{' || character == '[') {
-        depth++;
+        closers.add(character == '{' ? '}' : ']');
       } else if (character == '}' || character == ']') {
-        depth--;
-      } else if (depth == 0 && text.startsWith(separator, i)) {
+        if (closers.isEmpty || closers.removeLast() != character) return null;
+      } else if (closers.isEmpty && text.startsWith(separator, i)) {
         parts.add(text.substring(start, i));
         start = i + separator.length;
         i += separator.length - 1;
       }
     }
 
-    if (start < text.length) {
-      parts.add(text.substring(start));
-    }
-
+    if (inString || closers.isNotEmpty) return null;
+    parts.add(text.substring(start));
     return parts;
   }
+
+  static const _invalid = Object();
 
   /// Parses a single value from Gemma's structured format.
   static Object? _parseValue(String raw) {
     final value = raw.trim();
-    if (value.isEmpty) return null;
+    if (value.isEmpty) return _invalid;
 
     // String: <|"|>...<|"|>
     if (value.startsWith(_stringDelimiter) &&
@@ -120,7 +121,7 @@ final class GemmaToolCallExtractor implements ToolCallExtractor {
     // Nested object: {...}
     if (value.startsWith('{') && value.endsWith('}')) {
       final inner = value.substring(1, value.length - 1);
-      return _parseMap(inner);
+      return _parseMap(inner) ?? _invalid;
     }
 
     // Array: [...]
@@ -128,7 +129,9 @@ final class GemmaToolCallExtractor implements ToolCallExtractor {
       final inner = value.substring(1, value.length - 1);
       if (inner.trim().isEmpty) return <Object?>[];
       final items = _splitAtTopLevel(inner, ',');
-      return items.map(_parseValue).toList();
+      if (items == null) return _invalid;
+      final parsed = items.map(_parseValue).toList();
+      return parsed.contains(_invalid) ? _invalid : parsed;
     }
 
     // Boolean
@@ -142,7 +145,7 @@ final class GemmaToolCallExtractor implements ToolCallExtractor {
     final asInt = int.tryParse(value);
     if (asInt != null) return asInt;
     final asDouble = double.tryParse(value);
-    if (asDouble != null) return asDouble;
+    if (asDouble != null) return asDouble.isFinite ? asDouble : _invalid;
 
     // Fallback: treat as bare string.
     return value;

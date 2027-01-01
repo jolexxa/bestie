@@ -8,14 +8,17 @@ import 'package:bestie_config_view/src/state/config_output.dart';
 import 'package:config_use_case/config_use_case.dart';
 import 'package:intentions/intentions.dart';
 import 'package:logic_blocks/logic_blocks.dart';
+import 'package:rxdart/rxdart.dart';
+import 'package:tool_protocol/tool_protocol.dart';
 
 @PartOf(ConfigCubit)
 final class ConfigLogic extends LogicBlock<ConfigState> {
   ConfigLogic({
     required ConfigUseCase configUseCase,
     required ConfigLayout layout,
+    required ValueStream<ToolDefinitions> availableTools,
     required Map<String, ConfigCollectionEditor> editors,
-  }) {
+  }) : _availableTools = availableTools {
     set(configUseCase);
     set(layout);
     set(<String, CollectionLogic>{
@@ -28,11 +31,18 @@ final class ConfigLogic extends LogicBlock<ConfigState> {
             config: configUseCase,
           ),
     });
-    set(ConfigData(selectedPageId: layout.initialPageId));
+    set(
+      ConfigData(
+        selectedPageId: layout.initialPageId,
+        tools: availableTools.value.definitions,
+      ),
+    );
     set(BrowsingState());
     set(EditingState());
   }
 
+  final ValueStream<ToolDefinitions> _availableTools;
+  StreamSubscription<ToolDefinitions>? _toolsSub;
   StreamSubscription<ConfigChange>? _configSub;
   final _bindings = <LogicBlockBinding<CollectionState>>[];
 
@@ -64,6 +74,9 @@ final class ConfigLogic extends LogicBlock<ConfigState> {
       _bindings.add(binding);
       child.start();
     }
+    _toolsSub = _availableTools.listen(
+      (tools) => input(ToolsChanged(tools.definitions)),
+    );
     _configSub = get<ConfigUseCase>().changes.listen(
       (_) => input(const ConfigChanged()),
     );
@@ -71,6 +84,8 @@ final class ConfigLogic extends LogicBlock<ConfigState> {
 
   @override
   void onStop() {
+    unawaited(_toolsSub?.cancel());
+    _toolsSub = null;
     unawaited(_configSub?.cancel());
     _configSub = null;
     for (final binding in _bindings) {
@@ -107,14 +122,21 @@ final class ConfigMenuRow {
 @PartOf(ConfigCubit)
 sealed class ConfigState extends StateLogic<ConfigState> {
   ConfigState() {
-    on<Initialize>((input) {
-      data.toolCount = input.toolCount;
-      output(const ConfigStateUpdated());
+    on<ToolsChanged>((input) {
+      if (identical(data.tools, input.tools)) return toSelf();
+      data.tools = input.tools;
+      if (selectedPage is ConfigInfoPage) {
+        final previous = data.selectedIndex;
+        _clampSelection();
+        output(const ConfigStateUpdated());
+        if (data.selectedIndex != previous) {
+          output(CursorMoved(data.selectedIndex));
+        }
+      }
       return toSelf();
     });
-    on<OpenSession>((input) {
+    on<OpenSession>((_) {
       _config.beginSession();
-      data.toolCount = input.toolCount;
       output(const ConfigStateUpdated());
       return toSelf();
     });
@@ -213,10 +235,15 @@ sealed class ConfigState extends StateLogic<ConfigState> {
   /// nothing on the page is selectable.
   int get selectionMax => switch (selectedPage) {
     ConfigParamPage() => menuRows.length - 1,
-    ConfigInfoPage(:final rowCount) => rowCount(data.toolCount) - 1,
+    ConfigInfoPage(:final rowCount) => rowCount(data.tools.length) - 1,
     ConfigDocumentPage() => -1,
     null => -1,
   };
+
+  void _clampSelection() {
+    final max = selectionMax;
+    data.selectedIndex = max < 0 ? 0 : data.selectedIndex.clamp(0, max);
+  }
 
   void _changePage(int delta) {
     final ids = layout.pages.map((p) => p.id).toList();
@@ -305,9 +332,7 @@ final class BrowsingState extends ConfigState {
     });
 
     on<ConfigChanged>((_) {
-      data.selectedIndex = selectionMax < 0
-          ? 0
-          : data.selectedIndex.clamp(0, selectionMax);
+      _clampSelection();
       output(const ConfigStateUpdated());
       return toSelf();
     });
@@ -366,9 +391,7 @@ final class EditingState extends ConfigState {
       if (selectedAddress == null) {
         _config.endEditing();
         data.editError = null;
-        data.selectedIndex = selectionMax < 0
-            ? 0
-            : data.selectedIndex.clamp(0, selectionMax);
+        _clampSelection();
         return to<BrowsingState>();
       }
       output(const ConfigStateUpdated());

@@ -1,5 +1,3 @@
-import 'dart:convert';
-
 import 'package:completion_openai/src/open_ai_chat_body.dart';
 import 'package:completion_openai/src/open_ai_dialect.dart';
 import 'package:completion_protocol/completion_protocol.dart';
@@ -93,9 +91,11 @@ final class OpenAiCompletionClient implements CompletionClient {
             ..bodyBytes = bytes;
       }
     }
-    final accumulator = openai.ChatStreamAccumulator();
+    final calls = _ToolCalls();
+    openai.Usage? usage;
+    openai.FinishReason? finish;
+    String? responseId;
     final ledger = _TokenLedger();
-    var announcedToolCalls = 0;
     double? cost;
     final wire = _clientFactory();
     final client = openai.OpenAIClient(
@@ -116,15 +116,26 @@ final class OpenAiCompletionClient implements CompletionClient {
       await for (final raw in chunks) {
         if (cancellationToken.isCancellationRequested) break;
         final event = openai.ChatStreamEvent.fromJson(raw);
-        accumulator.add(event);
+        usage = event.usage ?? usage;
+        final choice = event.firstChoice;
+        if (choice != null) {
+          responseId ??= event.id;
+          if (finish != null ||
+              (event.id != null && responseId != event.id) ||
+              event.choices!.length != 1 ||
+              (choice.index ?? 0) != 0 ||
+              !calls.add(choice.delta, raw)) {
+            yield _malformed('Ambiguous completion stream.');
+            return;
+          }
+          finish = choice.finishReason;
+        }
         ledger.read(raw);
         cost = _costOf(raw) ?? cost;
         yield* _progressEvents(raw);
         yield* _deltaEvents(event.firstChoice?.delta, ledger);
-        final known = accumulator.toolCalls;
-        while (announcedToolCalls < known.length) {
-          final call = known[announcedToolCalls++];
-          yield CompletionToolCallStarted(name: call.function.name);
+        for (final name in calls.takeAnnouncements()) {
+          yield CompletionToolCallStarted(name: name);
         }
       }
     } on Object catch (error) {
@@ -150,13 +161,33 @@ final class OpenAiCompletionClient implements CompletionClient {
       yield const CompletionFailed(_cancelled);
       return;
     }
-    for (final call in accumulator.toolCalls) {
+    final group = calls.complete;
+    if (finish == null) {
+      yield _malformed('Missing completion finish reason.', group.lastOrNull);
+      return;
+    }
+    final reason = _toStopReason(finish);
+    if ((reason == CompletionStopReason.toolCalls) != group.isNotEmpty) {
+      yield _malformed('Incomplete tool call group.', group.firstOrNull);
+      return;
+    }
+    final ids = <String>{};
+    for (final call in group) {
+      if (call.id.trim().isEmpty ||
+          !ids.add(call.id) ||
+          call.name.trim().isEmpty ||
+          call.arguments == null) {
+        yield _malformed('Invalid tool call.', call);
+        return;
+      }
+    }
+    for (final call in group) {
       yield CompletionToolCallEmitted(
-        _toToolCall(call),
+        call,
         tokens: ledger.toolCallTokens(call.id),
       );
     }
-    if (accumulator.usage case final usage?) {
+    if (usage != null) {
       yield CompletionUsageReported(
         promptTokens: usage.promptTokens,
         completionTokens: usage.completionTokens ?? 0,
@@ -164,7 +195,7 @@ final class OpenAiCompletionClient implements CompletionClient {
         cost: cost,
       );
     }
-    yield CompletionFinished(_toStopReason(accumulator.finishReason));
+    yield CompletionFinished(reason);
   }
 
   static Future<OpenAiImageResult> _imageBody(
@@ -190,33 +221,47 @@ final class OpenAiCompletionClient implements CompletionClient {
     }
   }
 
-  /// Every streamed chunk both as openai_dart reads it and as it arrived, so
-  /// fields openai_dart drops can still be read.
+  /// Every data frame must decode. Silently skipping a broken frame could
+  /// hide a second invocation or part of a streamed argument.
   static Stream<Map<String, dynamic>> _chunks(
     openai.ChatCompletionsResource completions,
     CompletionRequest request,
     OpenAiExtensions extensions,
     http.Request? encoded,
     Future<void> abortTrigger,
-  ) {
-    final stream = encoded == null
-        ? completions.streamSseEvents(
+  ) async* {
+    final response = encoded == null
+        ? await completions.sendStreamRequest(
             endpoint: '/chat/completions',
             body: OpenAiChatBody.text(request, extensions),
             abortTrigger: abortTrigger,
           )
-        : completions.streamSseEventsForRequest(
+        : await completions.sendStream(
             request: encoded,
             abortTrigger: abortTrigger,
           );
-    return stream.map((json) {
-      final sseEvent = json['_event'] as String?;
-      final error = json['error'];
-      if (sseEvent == 'error' || error != null) {
-        completions.throwInlineStreamError(json, sseEvent, error);
+    if (response.statusCode >= 400) {
+      throw completions.parseStreamError(
+        response.statusCode,
+        await response.stream.bytesToString(),
+        response.headers['x-request-id'] ?? 'unknown',
+      );
+    }
+    const parser = openai.SseParser();
+    await for (final frame in parser.parseRaw(response.stream)) {
+      if (frame.isDone) return;
+      final json = frame.json;
+      final error = json?['error'];
+      if (frame.event == 'error' || error != null) {
+        completions.throwInlineStreamError(
+          json ?? {'_rawData': frame.data},
+          frame.event,
+          error,
+        );
       }
-      return json;
-    });
+      if (json == null) throw const FormatException('Malformed SSE frame.');
+      yield json;
+    }
   }
 
   static double? _costOf(Map<String, dynamic> raw) => switch (raw) {
@@ -265,28 +310,20 @@ final class OpenAiCompletionClient implements CompletionClient {
     (delta.toolCalls ?? const []).forEach(ledger.claimForToolCall);
   }
 
-  static CompletionToolCall _toToolCall(openai.ToolCall call) {
-    final raw = call.function.arguments;
-    return CompletionToolCall(
-      id: call.id,
-      name: call.function.name,
-      arguments: _parseArguments(raw),
-      rawArguments: raw,
-    );
-  }
+  static CompletionFailed _malformed(
+    String message, [
+    CompletionToolCall? invalidCall,
+  ]) => CompletionFailed(
+    CompletionFailure(
+      kind: CompletionFailureKind.malformedResponse,
+      message: message,
+      invalidCall: invalidCall,
+    ),
+  );
 
-  static Map<String, Object?> _parseArguments(String raw) {
-    try {
-      final decoded = jsonDecode(raw);
-      return decoded is Map<String, Object?> ? decoded : const {};
-    } on FormatException {
-      return const {};
-    }
-  }
-
-  static CompletionStopReason _toStopReason(openai.FinishReason? reason) =>
+  static CompletionStopReason _toStopReason(openai.FinishReason reason) =>
       switch (reason) {
-        null || openai.FinishReason.stop => CompletionStopReason.stop,
+        openai.FinishReason.stop => CompletionStopReason.stop,
         openai.FinishReason.length => CompletionStopReason.length,
         openai.FinishReason.toolCalls ||
         openai.FinishReason.functionCall => CompletionStopReason.toolCalls,
@@ -339,6 +376,73 @@ final class OpenAiCompletionClient implements CompletionClient {
           _ => error.toString(),
         },
       );
+}
+
+/// Keeps every wire index, including incomplete calls that would otherwise
+/// disappear when a stream is reduced to its finished calls.
+final class _ToolCalls {
+  final _pending = <_PendingCall>[];
+  int _announced = 0;
+
+  Iterable<String> takeAnnouncements() sync* {
+    while (_announced < _pending.length) {
+      final name = _pending[_announced].name;
+      if (name == null) return;
+      _announced++;
+      yield name;
+    }
+  }
+
+  bool add(openai.ChatDelta delta, Map<String, dynamic> raw) {
+    if (raw case {'choices': [{'delta': {'function_call': final Object _}}]}) {
+      return false;
+    }
+    if (!delta.hasToolCalls) return true;
+    if (raw case {
+      'choices': [{'delta': {'tool_calls': final List<Object?> calls}}],
+    }) {
+      if (calls.any(
+        (fragment) => fragment is! Map || fragment['index'] is! int,
+      )) {
+        return false;
+      }
+    }
+    final indices = <int>{};
+    for (final fragment in delta.toolCalls!) {
+      final index = fragment.index;
+      if (index < 0 || index > _pending.length || !indices.add(index)) {
+        return false;
+      }
+      if (index == _pending.length) _pending.add(_PendingCall());
+      final call = _pending[index];
+      final id = fragment.id;
+      final name = fragment.function?.name;
+      if ((fragment.type != null && fragment.type != 'function') ||
+          (id != null && call.id != null && id != call.id) ||
+          (name != null && call.name != null && name != call.name)) {
+        return false;
+      }
+      call.id ??= id;
+      call.name ??= name;
+      call.arguments.write(fragment.function?.arguments ?? '');
+    }
+    return true;
+  }
+
+  List<CompletionToolCall> get complete => [
+    for (final call in _pending)
+      CompletionToolCall(
+        id: call.id ?? '',
+        name: call.name ?? '',
+        rawArguments: call.arguments.toString(),
+      ),
+  ];
+}
+
+final class _PendingCall {
+  String? id;
+  String? name;
+  final arguments = StringBuffer();
 }
 
 /// Credits the generated tokens a server counts in its cumulative

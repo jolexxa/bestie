@@ -35,22 +35,43 @@ final class GlmToolCallExtractor implements ToolCallExtractor {
 
   @override
   List<ToolCall> extract(String text) {
-    final matches = _toolCallRegex.allMatches(text);
+    final input = text.contains('<tool_call>')
+        ? text
+        : '<tool_call>$text</tool_call>';
+    final matches = _toolCallRegex.allMatches(input);
     if (matches.isEmpty) return const [];
 
     final calls = <ToolCall>[];
+    var offset = 0;
     for (final match in matches) {
+      if (input.substring(offset, match.start).trim().isNotEmpty) {
+        return const [];
+      }
+      offset = match.end;
       final name = match.group(1)?.trim();
-      if (name == null || name.isEmpty) continue;
+      if (name == null || name.isEmpty || name.contains(RegExp(r'\s'))) {
+        return const [];
+      }
 
       final body = match.group(2) ?? '';
       final arguments = <String, Object?>{};
+      var cursor = 0;
       for (final pair in _argPairRegex.allMatches(body)) {
+        if (body.substring(cursor, pair.start).trim().isNotEmpty) {
+          return const [];
+        }
+        cursor = pair.end;
         final key = pair.group(1)?.trim();
-        if (key == null || key.isEmpty) continue;
+        if (key == null ||
+            key.isEmpty ||
+            key.contains('<') ||
+            arguments.containsKey(key)) {
+          return const [];
+        }
         arguments[key] = _decodeValue(pair.group(2) ?? '');
       }
 
+      if (body.substring(cursor).trim().isNotEmpty) return const [];
       calls.add(
         ToolCallDefault(
           id: 'tool-call-${++_callCounter}',
@@ -59,7 +80,7 @@ final class GlmToolCallExtractor implements ToolCallExtractor {
         ),
       );
     }
-    return calls;
+    return input.substring(offset).trim().isEmpty ? calls : const [];
   }
 
   // JSON-decode if it parses; otherwise return the raw (untrimmed) text.

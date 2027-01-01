@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:agents_use_case/agents_use_case.dart';
 import 'package:app_use_case/app_use_case.dart';
 import 'package:bestie_config_view/src/state/config_cubit.dart';
 import 'package:blocterm/blocterm.dart';
@@ -7,7 +8,6 @@ import 'package:command_protocol/command_protocol.dart';
 import 'package:config_use_case/config_use_case.dart';
 import 'package:intentions/intentions.dart';
 import 'package:nocterm/nocterm.dart';
-import 'package:tool_protocol/tool_protocol.dart' show ToolDefinitions;
 
 /// Hosts the [ConfigCubit] for the lifetime of the app and opens or closes
 /// its session as the config overlay comes and goes in [overlayChanges].
@@ -73,8 +73,7 @@ class _ConfigComponentState extends State<ConfigComponent> {
       if (_cubit.state.data.saveError != null) component.onSaveFailed();
       return;
     }
-    final tools = RepositoryProvider.of<ToolDefinitions Function()>(context)();
-    _cubit.openSession(toolCount: tools.definitions.length);
+    _cubit.openSession();
   }
 
   @override
@@ -86,9 +85,9 @@ class _ConfigComponentState extends State<ConfigComponent> {
         editors: RepositoryProvider.of<Map<String, ConfigCollectionEditor>>(
           innerContext,
         ),
-        toolCount: RepositoryProvider.of<ToolDefinitions Function()>(
+        availableTools: RepositoryProvider.of<AgentsUseCase>(
           innerContext,
-        )().definitions.length,
+        ).availableTools,
         onCommandRequested: component.onCommandRequested,
       )..onCloseRequested = component.onCloseRequested,
       child: component.child,
