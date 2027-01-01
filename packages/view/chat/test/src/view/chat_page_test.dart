@@ -2526,6 +2526,57 @@ void main() {
       },
     );
 
+    for (final removalFirst in [false, true]) {
+      test('typing survives a retry with removalFirst=$removalFirst', () async {
+        await page.dispose();
+        page = _Page(providerStatus: _ready);
+        final accepted = Completer<bool>();
+        when(
+          () => page.chat.submit(
+            message: 'again',
+            to: primaryAgentSessionId,
+            draftId: 'saved',
+          ),
+        ).thenAnswer((_) => accepted.future);
+        when(
+          () => page.chat.submit(
+            message: 'again please',
+            to: primaryAgentSessionId,
+          ),
+        ).thenAnswer((_) async => true);
+        await testNocterm('keep new edits', size: _single, (tester) async {
+          await tester.pumpComponent(page.mounted());
+          await _settle();
+          await tester.paste('keep this');
+          page.drafts.add(const ComposerDraft('saved', 'again'));
+          await _settle();
+          await tester.pump();
+          await _key(tester, LogicalKey.enter);
+          await tester.paste(' please');
+          if (removalFirst) {
+            page.drafts.add(null);
+          } else {
+            accepted.complete(true);
+          }
+          await _settle();
+          await tester.pump();
+          if (removalFirst) {
+            accepted.complete(true);
+          } else {
+            page.drafts.add(null);
+          }
+          await _settle();
+          await tester.pump();
+          expect(screenText(tester), contains('again please'));
+          await _key(tester, LogicalKey.enter);
+          await _settle();
+          await tester.pump();
+          expect(screenText(tester), contains('keep this'));
+          await tester.pumpComponent(const SizedBox());
+        });
+      });
+    }
+
     test(
       'late acceptance of a retry cannot clear another unsent draft',
       () async {

@@ -10,6 +10,7 @@ final class ChatData {
 
   AgentSnapshot viewed;
   ComposerDraft? draft;
+  int? submittedDraftRevision;
 
   /// Which answer to the permission request keyboard focus rests on.
   ApprovalRequest? pendingApproval;

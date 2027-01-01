@@ -49,8 +49,7 @@ final class ItemClicked extends ChatOutput {
 /// flight.
 @model
 final class MessageAccepted extends ChatOutput {
-  const MessageAccepted(this.id, this.revision, {this.draftId});
-  final String? draftId;
+  const MessageAccepted(this.id, this.revision);
 
   final AgentSessionId id;
   final int revision;
@@ -76,7 +75,8 @@ final class DraftsRetained extends ChatOutput {
 
 @model
 final class DraftSelected extends ChatOutput {
-  const DraftSelected(this.draft);
+  const DraftSelected(this.draft, {this.submittedRevision});
+  final int? submittedRevision;
   final ComposerDraft? draft;
 }
 

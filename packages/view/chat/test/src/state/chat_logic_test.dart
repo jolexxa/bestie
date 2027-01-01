@@ -1307,6 +1307,31 @@ void main() {
       verifyNever(() => useCase.cancelTurn(any()));
     });
 
+    test(
+      'a refused rewind submission releases only its own revision',
+      () async {
+        const draft = ComposerDraft('r', 'again');
+        const request = Submit('again', draftId: 'r', revision: 4);
+        Future<bool> send() => useCase.submit(
+          message: 'again',
+          to: primaryAgentSessionId,
+          draftId: 'r',
+        );
+        when(send).thenAnswer((_) async => false);
+        state
+          ..handleInput(const DraftChanged(draft))
+          ..handleInput(request)
+          ..handleInput(request);
+        await ctx.task;
+        verify(send).called(1);
+        state.handleInput(ctx.inputs.whereType<SubmissionResolved>().single);
+        expect(ctx.outputs.whereType<MessageAccepted>(), isEmpty);
+        state.handleInput(request);
+        await ctx.task;
+        verify(send).called(1);
+      },
+    );
+
     test('queues the message and stays in the turn', () async {
       final t = state.handleInput(const Submit('and also'));
 

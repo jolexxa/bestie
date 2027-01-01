@@ -66,8 +66,12 @@ sealed class ChatState extends StateLogic<ChatState> {
     });
     on<ViewedSessionChanged>(_onViewedSessionChanged);
     on<DraftChanged>((input) {
-      data.draft = input.draft;
-      output(DraftSelected(input.draft));
+      if (input.draft?.id == data.draft?.id) return toSelf();
+      final revision = data.submittedDraftRevision;
+      data
+        ..draft = input.draft
+        ..submittedDraftRevision = null;
+      output(DraftSelected(input.draft, submittedRevision: revision));
       output(const StateUpdated());
       return toSelf();
     });
@@ -126,6 +130,13 @@ sealed class ChatState extends StateLogic<ChatState> {
     if (request.message.trim().isEmpty || readonly || !useCase.canSubmit) {
       return toSelf();
     }
+    if (request.draftId != null) {
+      if (data.draft?.id != request.draftId ||
+          data.submittedDraftRevision != null) {
+        return toSelf();
+      }
+      data.submittedDraftRevision = request.revision;
+    }
     async(
       useCase.submit(
         message: request.message,
@@ -144,10 +155,16 @@ sealed class ChatState extends StateLogic<ChatState> {
   }
 
   Transition _onSubmissionResolved(SubmissionResolved result) {
-    if (!result.accepted) return toSelf();
-    output(
-      MessageAccepted(result.id, result.revision, draftId: result.draftId),
-    );
+    if (!result.accepted) {
+      if (result.draftId != null && result.draftId == data.draft?.id) {
+        data.submittedDraftRevision = null;
+      }
+      return toSelf();
+    }
+    // The committed selection retires a rewind draft in either event order.
+    if (result.draftId == null) {
+      output(MessageAccepted(result.id, result.revision));
+    }
     if (result.id != viewedSessionId || rewinding) return toSelf();
     if (result.id == primaryAgentSessionId && this is ReadyState) {
       useCase.clearSettledSubagents();

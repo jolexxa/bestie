@@ -264,10 +264,14 @@ class _ChatPageState extends State<ChatPage> {
       case ComposerFocusRequested():
         _workspaceCubit.focusChat();
         _syncPinnedTabs();
-      case MessageAccepted(:final id, :final revision, :final draftId):
-        if (id == primaryAgentSessionId && _activeDraft != draftId) return;
+      case MessageAccepted(:final id, :final revision):
         final editor = _drafts[id];
-        if (editor != null && editor.version == revision) editor.clear();
+        if (editor == null || editor.version != revision) return;
+        if (id == primaryAgentSessionId) {
+          if (_activeDraft == null) _restoreInput(editor);
+        } else {
+          editor.clear();
+        }
       case DraftRecalled(:final id, :final text):
         final editor = _drafts[id];
         if (editor != null && editor.text.isEmpty) editor.text = text;
@@ -277,8 +281,8 @@ class _ChatPageState extends State<ChatPage> {
           editor.dispose();
           return true;
         });
-      case DraftSelected(:final draft):
-        _applyDraft(draft);
+      case DraftSelected(:final draft, :final submittedRevision):
+        _applyDraft(draft, submittedRevision: submittedRevision);
         _syncPinnedTabs();
       case ItemClicked():
         _onItemClicked();
@@ -295,7 +299,6 @@ class _ChatPageState extends State<ChatPage> {
   @override
   void dispose() {
     unawaited(_chatOutputs.cancel());
-    _previousEditor?.dispose();
     for (final editor in _drafts.values) {
       editor.dispose();
     }
@@ -328,28 +331,34 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   String? _activeDraft;
-  EditorController? _previousEditor;
+  final _savedInputs = <EditorDocument>[];
 
-  void _applyDraft(ComposerDraft? draft) {
+  void _applyDraft(ComposerDraft? draft, {int? submittedRevision}) {
     if (_activeDraft == draft?.id) return;
+    final editor = _drafts.putIfAbsent(
+      primaryAgentSessionId,
+      EditorController.new,
+    );
+    final previous = _activeDraft;
     _activeDraft = draft?.id;
-    if (draft == null) {
-      final previous = _previousEditor;
-      _previousEditor = null;
-      _drafts.remove(primaryAgentSessionId)?.dispose();
-      if (previous != null) {
-        _drafts[primaryAgentSessionId] = previous;
+    if (draft != null) {
+      if (previous == null && editor.text.isNotEmpty) {
+        _savedInputs.add(editor.document);
       }
-      return;
+      editor.text = draft.text;
+    } else if (submittedRevision == null ||
+        editor.version == submittedRevision ||
+        editor.text.isEmpty) {
+      _restoreInput(editor);
     }
-    if (_previousEditor == null) {
-      _previousEditor = _drafts[primaryAgentSessionId] ?? EditorController();
-    } else {
-      _drafts.remove(primaryAgentSessionId)?.dispose();
-    }
-    _drafts[primaryAgentSessionId] = EditorController()
-      ..text = draft.text
-      ..selection = Selection.cursor(draft.text.length);
+  }
+
+  void _restoreInput(EditorController editor) {
+    if (_savedInputs.isEmpty) return editor.clear();
+    final saved = _savedInputs.removeLast();
+    editor
+      ..text = saved.text
+      ..selection = saved.selection;
   }
 
   void _onCursorMoved(SelectionPosition position) {
