@@ -2866,6 +2866,13 @@ void main() {
           await _settle();
           await tester.pump();
           expect(screenText(tester), contains('discuss more'));
+          when(
+            () => page.chat.submit(message: 'discuss more', to: call),
+          ).thenAnswer((_) async => true);
+          await _key(tester, LogicalKey.enter);
+          await _settle();
+          await tester.pump();
+          expect(screenText(tester), isNot(contains('discuss more')));
           await select(primaryAgentSessionId);
           participants.add(const []);
           await _settle();
