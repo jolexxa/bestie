@@ -102,7 +102,7 @@ Bestie is a terminal chat app that runs against hosted, OpenAI-compatible infere
 
 ## Agents
 
-Do not make commits unless specifically granted permission to. Never include a co-author. Follow conventional commits, keep descriptions minimal.
+Do not make commits unless specifically granted permission to. Never include a co-author. Follow conventional commits and keep descriptions minimal. Do not create documentation or edit the main README.md.
 
 ## Writing
 
