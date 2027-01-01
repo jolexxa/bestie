@@ -28,6 +28,9 @@ void main() {
     );
     lock.release();
     expect(File(path).existsSync(), isTrue);
+    final claim = ProcessLock.tryAcquire(path);
+    expect(claim, isNotNull);
+    claim!.release();
     final reacquired = ServerLock.acquire(path);
     expect(reacquired, isA<ServerLockAcquired>());
     (reacquired as ServerLockAcquired).lock.release();
@@ -36,6 +39,7 @@ void main() {
   test('a lock another process holds is refused with its record', () async {
     final holder = await LockHolder.hold(path);
     addTearDown(holder.release);
+    expect(ProcessLock.tryAcquire(path), isNull);
 
     expect(
       ServerLock.acquire(path),
@@ -60,6 +64,7 @@ void main() {
   test('a lock that cannot be opened fails', () {
     File(p.join(directory.path, 'run')).writeAsStringSync('in the way');
 
+    expect(ProcessLock.tryAcquire(path), isNull);
     expect(ServerLock.acquire(path), isA<ServerLockOpenFailed>());
   });
 }

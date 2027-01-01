@@ -17,6 +17,7 @@ import 'package:process_host/process_host.dart';
 import 'package:provider_protocol/provider_protocol.dart';
 import 'package:server_lifecycle/server_lifecycle.dart';
 import 'package:test/test.dart';
+import 'package:tool_protocol/tool_protocol.dart' show ToolCallIdentity;
 
 import 'fake_server.dart';
 
@@ -149,6 +150,16 @@ void main() {
     verify(server.launchLock.release).called(1);
     await connection.attach();
     expect(await connection.controlGpu(reserve), isA<GpuReserved>());
+    const stale = BindGpuCall(
+      id: 8,
+      identity: ToolCallIdentity(
+        conversationId: 'chat',
+        agentId: 'primary',
+        responseId: 'r',
+        callId: 'job',
+      ),
+    );
+    expect(await connection.controlGpu(stale), isA<GpuRefused>());
     await connection.release();
     await connection.controlGpu(const ReturnGpu(id: 8));
     expect(await connection.controlGpu(reserve), isA<GpuRefused>());
