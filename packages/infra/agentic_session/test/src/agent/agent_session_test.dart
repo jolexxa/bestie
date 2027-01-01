@@ -1478,6 +1478,42 @@ void main() {
       },
     );
 
+    for (final report in [true, false]) {
+      test(
+        'a rolled back arrival leaves the primary ready, job=$report',
+        () async {
+          final state = withJobs();
+          final session = live(history: state);
+          addTearDown(session.dispose);
+          when(() => store.commit(any())).thenAnswer(
+            (_) async => const RolledBack('disk full'),
+          );
+          final arrival = report
+              ? session.acceptReport(deliveredReport('call'), wake: true)
+              : session.acceptMessage(
+                  const AgentMessage(
+                    from: 'worker',
+                    name: AgentName('WORKER'),
+                    body: TextBody('later'),
+                  ),
+                );
+          await state.needsSave.firstWhere((pending) => pending);
+          when(
+            () => store.commit(any()),
+          ).thenAnswer((_) async => const Committed());
+          expect(await session.promptReady, isTrue);
+          final prompt =
+              session.prompt('independent', options) as PromptReserved;
+          expect(await prompt.accepted, isTrue);
+          await pump();
+          expect(textOf(handedToRun!.entries.last), 'independent');
+          expect(await state.retryPending(), isTrue);
+          expect(await arrival, isA<Committed>());
+          expect(session.followUps.state.waiting, hasLength(1));
+        },
+      );
+    }
+
     test('a failed delivery never becomes visible input', () async {
       final session = live(history: withJobs());
       addTearDown(session.dispose);

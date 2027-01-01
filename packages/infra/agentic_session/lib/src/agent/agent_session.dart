@@ -454,7 +454,7 @@ class AgentSession {
   Future<CommitResult> acceptMessage(
     AgentMessage message, {
     String? producerId,
-  }) => _record(
+  }) => _receive(
     _session.deliver(
       id,
       message: message,
@@ -467,17 +467,41 @@ class AgentSession {
   Future<CommitResult> acceptReport(
     DeliveredJobReport report, {
     required bool wake,
-  }) => _record(_session.saveReport(report), wake: wake);
+  }) => _receive(_session.saveReport(report), wake: wake);
 
-  Future<CommitResult> _record(
+  /// A worker must stay open to receive an accepted message. An open-ended
+  /// participant can keep answering while the sender retries its delivery.
+  Future<CommitResult> _receive(
     Future<CommitResult> write, {
-    bool wake = false,
+    required bool wake,
   }) async {
     final waitingBefore = wake ? {for (final item in _waiting) item.id} : null;
+    final receipt = await _hold(
+      assignmentId == null ? write : write.settledWrite(),
+    );
+    if (receipt.recovery case final retry?) {
+      _activity.add(null);
+      _admitTurn();
+      return _publishWrite(await retry, waitingBefore: waitingBefore);
+    }
+    return _publishWrite(receipt, waitingBefore: waitingBefore);
+  }
+
+  Future<CommitResult> _hold(Future<CommitResult> write) async {
     _pending++;
     _activity.add(null);
-    final result = await write.settledWrite();
+    final result = await write;
     _pending--;
+    return result;
+  }
+
+  Future<CommitResult> _record(Future<CommitResult> write) async =>
+      _publishWrite(await _hold(write.settledWrite()));
+
+  CommitResult _publishWrite(
+    CommitResult result, {
+    Set<String>? waitingBefore,
+  }) {
     if (_disposed) return result;
     if (result is Committed) {
       _projectWaiting(waitingBefore: waitingBefore);
