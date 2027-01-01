@@ -1,4 +1,6 @@
+import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:dart_mappable/dart_mappable.dart';
+import 'package:tool_protocol/tool_protocol.dart' show ToolCallResponseMapper;
 
 part 'history_operation.mapper.dart';
 
@@ -102,26 +104,26 @@ final class CallEvidence extends HistoryOperation with CallEvidenceMappable {
     required super.id,
     required super.agentId,
     required this.stepId,
-    required this.callId,
+    required this.response,
     this.artifact,
     this.readableBytes,
-    this.handoff = false,
     super.dependencies,
   });
 
   final String stepId;
-  final String callId;
+  final ToolCallResponse response;
+  String get callId => response.callId;
   final String? artifact;
   final int? readableBytes;
-  final bool handoff;
+  bool get handoff => response is ToolCallInBackground;
 
   @override
   Iterable<String> get references => [stepId, ...dependencies];
 }
 
 /// Arrival does not advance the recipient. Only admission consumes a delivery.
-@MappableClass(discriminatorValue: 'delivery', generateMethods: _codec)
-final class Delivery extends HistoryOperation with DeliveryMappable {
+@MappableClass(generateMethods: _codec)
+sealed class Delivery extends HistoryOperation with DeliveryMappable {
   Delivery({
     required super.id,
     required super.agentId,
@@ -135,6 +137,32 @@ final class Delivery extends HistoryOperation with DeliveryMappable {
 
   @override
   Iterable<String> get references => [producerId, ...dependencies];
+}
+
+@MappableClass(discriminatorValue: 'message', generateMethods: _codec)
+final class MessageDelivery extends Delivery with MessageDeliveryMappable {
+  MessageDelivery({
+    required super.id,
+    required super.agentId,
+    required super.producerId,
+    required super.recipientId,
+    required this.message,
+    super.dependencies,
+  });
+  final AgentMessage message;
+}
+
+@MappableClass(discriminatorValue: 'report', generateMethods: _codec)
+final class ReportDelivery extends Delivery with ReportDeliveryMappable {
+  ReportDelivery({
+    required super.id,
+    required super.agentId,
+    required super.producerId,
+    required super.recipientId,
+    required this.report,
+    super.dependencies,
+  });
+  final DeliveredJobReport report;
 }
 
 /// A separately observed effect such as a dispatch, receipt or interaction.

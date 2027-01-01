@@ -4,23 +4,31 @@ import 'package:clock/clock.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:rxdart/rxdart.dart';
 
+part 'selection_index.dart';
+
 /// One ordered publication point per open session. A receipt from the store
 /// is the only event that can make an operation observable.
 final class SessionWriter {
   SessionWriter(this._store, SessionRestored initial)
     : session = initial.session,
       _selected = BehaviorSubject.seeded(initial),
-      _operations = initial.revision.operations.map((op) => op.id).toSet();
+      _index = _SelectionIndex(initial.revision.operations);
 
   final ConversationStore _store;
   final SessionIdentity session;
   final BehaviorSubject<SessionRestored> _selected;
-  final Set<String> _operations;
+  _SelectionIndex _index;
   final _failed = <String, SessionChange>{};
   SessionChange? _uncertain;
   Future<void> _tail = Future.value();
 
   ValueStream<SessionRestored> get selected => _selected.stream;
+  bool contains(String operationId) =>
+      _index._operations.containsKey(operationId);
+  PositionChanged step(String id) => _index._operations[id]! as PositionChanged;
+  CallEvidence? result(String callId) => _index._results[callId];
+  Set<String> get failedWriteIds => Set.unmodifiable(_failed.keys);
+  Future<void> get settled => _tail;
   bool get paused => _uncertain != null;
   bool get hasOutstandingWrites => paused || _failed.isNotEmpty;
 
@@ -55,7 +63,16 @@ final class SessionWriter {
       return _save(
         SessionChange(
           session: session,
-          revision: state.revision.append(id: id, operations: batch),
+          revision: state.revision.append(
+            id: id,
+            operations: [
+              for (final op in batch)
+                if (op is PositionChanged)
+                  op.atRevision(state.revision)
+                else
+                  op,
+            ],
+          ),
           updatedAt: clock.now(),
           entries: rows,
           draft: resolvingDraft == null ? state.draft : null,
@@ -128,35 +145,9 @@ final class SessionWriter {
     return result;
   }
 
-  bool _canAppend(List<HistoryOperation> batch, {String? retry}) {
-    final seen = <String>{};
-    final heads = selected.value.revision.positions;
-    final last = <String, String?>{
-      for (final p in heads.entries) p.key: p.value.id,
-    };
-    final parents = <String, String?>{
-      for (final p in heads.entries) p.key: p.value.headId,
-    };
-    for (final op in batch) {
-      if (retry == null && reserved(op.agentId)) return false;
-      if (_operations.contains(op.id) || seen.contains(op.id)) return false;
-      if (!op.references.every(
-        (key) => seen.contains(key) || _operations.contains(key),
-      )) {
-        return false;
-      }
-      if (op is PositionChanged) {
-        if (last[op.agentId] != op.previousId) return false;
-        last[op.agentId] = op.id;
-        for (final entry in op.entries) {
-          if (entry.parentId != parents[op.agentId]) return false;
-          parents[op.agentId] = entry.id;
-        }
-      }
-      seen.add(op.id);
-    }
-    return true;
-  }
+  bool _canAppend(List<HistoryOperation> batch, {String? retry}) =>
+      (retry != null || !batch.any((op) => reserved(op.agentId))) &&
+      _index.accepts(batch, selected.value.revision);
 
   Future<CommitResult> _save(SessionChange change) async {
     if (paused) return const CommitUnknown('Reconciliation required.');
@@ -190,9 +181,11 @@ final class SessionWriter {
     final revision = change.revision;
     final previous = selected.value;
     final replaced = revision.sourceId != null;
-    if (replaced) _operations.clear();
-    final added = replaced ? revision.operations : revision.changes;
-    _operations.addAll(added.map((op) => op.id));
+    if (replaced) {
+      _index = _SelectionIndex(revision.operations);
+    } else {
+      _index.add(revision.changes);
+    }
     final entries = {...previous.entries, ...change.entries};
     if (replaced || previous.draft != null && change.draft == null) {
       final visible = {

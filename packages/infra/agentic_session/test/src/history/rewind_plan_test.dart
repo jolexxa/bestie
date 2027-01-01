@@ -1,4 +1,5 @@
 import 'package:agentic_session/agentic_session.dart';
+import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -8,7 +9,11 @@ void main() {
         id: 'lost',
         agentId: 'alice',
         stepId: 'step',
-        callId: 'A',
+        response: const ToolCallSucceeded(
+          callId: 'A',
+          toolName: 'bash',
+          content: 'ok',
+        ),
         dependencies: {'stop'},
         artifact: 'private',
         readableBytes: 99,
@@ -17,10 +22,13 @@ void main() {
         id: 'saved',
         agentId: 'alice',
         stepId: 'step',
-        callId: 'B',
+        response: const ToolCallInBackground(
+          callId: 'B',
+          toolName: 'bash',
+          content: 'ok',
+        ),
         artifact: 'recording',
         readableBytes: 42,
-        handoff: true,
       );
       final original = _revision([
         _worker,
@@ -99,13 +107,21 @@ void main() {
         id: 'lost',
         agentId: 'alice',
         stepId: 'step',
-        callId: 'A',
+        response: const ToolCallSucceeded(
+          callId: 'A',
+          toolName: 'bash',
+          content: 'ok',
+        ),
       ),
       CallEvidence(
         id: 'saved',
         agentId: 'alice',
         stepId: 'step',
-        callId: 'B',
+        response: const ToolCallSucceeded(
+          callId: 'B',
+          toolName: 'bash',
+          content: 'ok',
+        ),
         dependencies: {'input'},
       ),
       _join,
@@ -125,8 +141,11 @@ void main() {
         id: 'handoff',
         agentId: 'alice',
         stepId: 'step',
-        callId: 'B',
-        handoff: true,
+        response: const ToolCallInBackground(
+          callId: 'B',
+          toolName: 'bash',
+          content: 'ok',
+        ),
       ),
       HistoryEffect(
         id: 'displaced',
@@ -192,16 +211,26 @@ void main() {
     test('dependencies begin on admission, consumed: $consumed', () {
       final source = _revision([
         _worker,
-        Delivery(
+        MessageDelivery(
           id: 'M1',
           agentId: 'alice',
+          message: const AgentMessage(
+            from: 'alice',
+            name: AgentName('Agent'),
+            body: TextBody('M1'),
+          ),
           producerId: 'start',
           recipientId: 'primary',
         ),
         _input,
-        Delivery(
+        MessageDelivery(
           id: 'instruction',
           agentId: 'primary',
+          message: const AgentMessage(
+            from: 'primary',
+            name: AgentName('Agent'),
+            body: TextBody('instruction'),
+          ),
           producerId: 'input',
           recipientId: 'alice',
         ),
@@ -215,9 +244,14 @@ void main() {
           ),
           outcome: HistoryOutcome.completed,
         ),
-        Delivery(
+        MessageDelivery(
           id: 'M2',
           agentId: 'alice',
+          message: const AgentMessage(
+            from: 'alice',
+            name: AgentName('Agent'),
+            body: TextBody('M2'),
+          ),
           producerId: 'answer',
           recipientId: 'bob',
         ),
@@ -253,9 +287,14 @@ void main() {
             previousId: 'stop',
             outcome: HistoryOutcome.stopped,
           ),
-          Delivery(
+          MessageDelivery(
             id: 'notice',
             agentId: 'alice',
+            message: const AgentMessage(
+              from: 'alice',
+              name: AgentName('Agent'),
+              body: TextBody('notice'),
+            ),
             producerId: 'released',
             recipientId: 'primary',
           ),

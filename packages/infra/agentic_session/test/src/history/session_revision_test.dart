@@ -1,4 +1,5 @@
 import 'package:agentic_session/agentic_session.dart';
+import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -80,7 +81,11 @@ void main() {
           id: 'shell',
           agentId: 'primary',
           stepId: 'request',
-          callId: 'call',
+          response: const ToolCallSucceeded(
+            callId: 'call',
+            toolName: 'bash',
+            content: 'ok',
+          ),
         ),
         PositionChanged(
           id: 'exchange',
@@ -95,9 +100,14 @@ void main() {
             ),
           ],
         ),
-        Delivery(
+        MessageDelivery(
           id: 'receipt',
           agentId: 'primary',
+          message: const AgentMessage(
+            from: 'primary',
+            name: AgentName('Agent'),
+            body: TextBody('receipt'),
+          ),
           producerId: 'shell',
           recipientId: 'primary',
         ),
@@ -150,9 +160,14 @@ void main() {
     final advanced = cut.append(
       id: 'updated',
       operations: [
-        Delivery(
+        MessageDelivery(
           id: 'new',
           agentId: 'primary',
+          message: const AgentMessage(
+            from: 'primary',
+            name: AgentName('Agent'),
+            body: TextBody('new'),
+          ),
           producerId: 'shell',
           recipientId: 'primary',
         ),

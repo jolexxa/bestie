@@ -1,0 +1,117 @@
+part of 'agentic_session.dart';
+
+sealed class RewindResult {
+  const RewindResult();
+}
+
+final class RewindUnavailable extends RewindResult {
+  const RewindUnavailable();
+}
+
+final class RewindConfirmation extends RewindResult {
+  RewindConfirmation._(this.target, this.work);
+
+  final RewindTarget target;
+  final Set<String> work;
+
+  bool _covers(RewindTarget current, RewindPlan plan) =>
+      current.sessionId == target.sessionId &&
+      current.openId == target.openId &&
+      current.entryId == target.entryId &&
+      current.admissionId == target.admissionId &&
+      current.responseId == target.responseId &&
+      work.containsAll(plan.displacedWork);
+}
+
+final class Rewound extends RewindResult {
+  const Rewound(this.draft, this.revoked);
+  final RewindDraft draft;
+  final Set<String> revoked;
+}
+
+final class RewindSaveFailed extends RewindResult {
+  const RewindSaveFailed(this.failure);
+  final CommitResult failure;
+}
+
+extension SessionRewind on AgenticSession {
+  Iterable<RewindTarget> get targets =>
+      _revision.targets(openId: openId, sessionId: id);
+
+  Future<RewindResult> rewindTo(
+    RewindTarget target, {
+    RewindConfirmation? confirmed,
+  }) async {
+    final primary = _revision.positions[primaryId]!;
+    if (!canDispatch ||
+        selected.value.draft != null ||
+        primary.responseId != null && primary.outcome == null) {
+      return const RewindUnavailable();
+    }
+    final plan = _revision.rewind(
+      target: target,
+      openId: openId,
+      sessionId: id,
+      revisionId: _newId(),
+      newId: _newId,
+      live: _live.values,
+    );
+    if (plan == null) return const RewindUnavailable();
+    if (plan.displacedWork.isNotEmpty &&
+        !(confirmed?._covers(target, plan) ?? false)) {
+      return RewindConfirmation._(target, plan.displacedWork);
+    }
+    final repairs = _repairEntries(plan);
+    _changing = plan;
+    final result = await _writer.select(
+      plan: plan,
+      draftId: _newId(),
+      repairs: repairs,
+    );
+    _settleSelection(plan, result);
+    return result is Committed
+        ? Rewound(selected.value.draft!, plan.displacedWork)
+        : RewindSaveFailed(result);
+  }
+
+  void _settleSelection(RewindPlan plan, CommitResult result) {
+    if (_writer.paused) return;
+    if (result is Committed) _revoked.addAll(plan.displacedWork);
+    _changing = null;
+  }
+
+  List<MessageEntry> _repairEntries(RewindPlan plan) {
+    final existing = selected.value.entries;
+    final evidence = {
+      for (final op in plan.revision.operations.whereType<CallEvidence>())
+        op.id: op.response,
+    };
+    final names = {
+      for (final entry in existing.values.whereType<MessageEntry>())
+        for (final block in entry.entry.toolCallBlocks)
+          block.toolCall.id: block.toolCall.name,
+    };
+    return [
+      for (final op in plan.revision.changes.whereType<PositionChanged>())
+        for (final entry in op.entries)
+          if (!existing.containsKey(entry.id))
+            _reply(
+              entry.id,
+              evidence[entry.evidenceId] ??
+                  ToolCallCanceled(
+                    callId: entry.callId!,
+                    toolName: names[entry.callId]!,
+                    message: 'The tool call was interrupted.',
+                  ),
+            ),
+    ];
+  }
+
+  Future<CommitResult> discardDraft(String draftId) => !canDispatch
+      ? Future.value(const WriteConflict())
+      : _writer.append(
+          id: _newId(),
+          operations: const [],
+          resolvingDraft: draftId,
+        );
+}

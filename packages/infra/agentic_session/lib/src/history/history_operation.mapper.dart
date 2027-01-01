@@ -428,6 +428,7 @@ class CallEvidenceMapper extends SubClassMapperBase<CallEvidence> {
     if (_instance == null) {
       MapperContainer.globals.use(_instance = CallEvidenceMapper._());
       HistoryOperationMapper.ensureInitialized().addSubMapper(_instance!);
+      ToolCallResponseMapper.ensureInitialized();
     }
     return _instance!;
   }
@@ -447,10 +448,10 @@ class CallEvidenceMapper extends SubClassMapperBase<CallEvidence> {
     'stepId',
     _$stepId,
   );
-  static String _$callId(CallEvidence v) => v.callId;
-  static const Field<CallEvidence, String> _f$callId = Field(
-    'callId',
-    _$callId,
+  static ToolCallResponse _$response(CallEvidence v) => v.response;
+  static const Field<CallEvidence, ToolCallResponse> _f$response = Field(
+    'response',
+    _$response,
   );
   static String? _$artifact(CallEvidence v) => v.artifact;
   static const Field<CallEvidence, String> _f$artifact = Field(
@@ -463,13 +464,6 @@ class CallEvidenceMapper extends SubClassMapperBase<CallEvidence> {
     'readableBytes',
     _$readableBytes,
     opt: true,
-  );
-  static bool _$handoff(CallEvidence v) => v.handoff;
-  static const Field<CallEvidence, bool> _f$handoff = Field(
-    'handoff',
-    _$handoff,
-    opt: true,
-    def: false,
   );
   static Set<String> _$dependencies(CallEvidence v) => v.dependencies;
   static const Field<CallEvidence, Set<String>> _f$dependencies = Field(
@@ -484,10 +478,9 @@ class CallEvidenceMapper extends SubClassMapperBase<CallEvidence> {
     #id: _f$id,
     #agentId: _f$agentId,
     #stepId: _f$stepId,
-    #callId: _f$callId,
+    #response: _f$response,
     #artifact: _f$artifact,
     #readableBytes: _f$readableBytes,
-    #handoff: _f$handoff,
     #dependencies: _f$dependencies,
   };
 
@@ -504,10 +497,9 @@ class CallEvidenceMapper extends SubClassMapperBase<CallEvidence> {
       id: data.dec(_f$id),
       agentId: data.dec(_f$agentId),
       stepId: data.dec(_f$stepId),
-      callId: data.dec(_f$callId),
+      response: data.dec(_f$response),
       artifact: data.dec(_f$artifact),
       readableBytes: data.dec(_f$readableBytes),
-      handoff: data.dec(_f$handoff),
       dependencies: data.dec(_f$dependencies),
     );
   }
@@ -546,6 +538,8 @@ class DeliveryMapper extends SubClassMapperBase<Delivery> {
     if (_instance == null) {
       MapperContainer.globals.use(_instance = DeliveryMapper._());
       HistoryOperationMapper.ensureInitialized().addSubMapper(_instance!);
+      MessageDeliveryMapper.ensureInitialized();
+      ReportDeliveryMapper.ensureInitialized();
     }
     return _instance!;
   }
@@ -587,18 +581,16 @@ class DeliveryMapper extends SubClassMapperBase<Delivery> {
   @override
   final String discriminatorKey = 'kind';
   @override
-  final dynamic discriminatorValue = 'delivery';
+  final dynamic discriminatorValue = 'Delivery';
   @override
   late final ClassMapperBase superMapper =
       HistoryOperationMapper.ensureInitialized();
 
   static Delivery _instantiate(DecodingData data) {
-    return Delivery(
-      id: data.dec(_f$id),
-      agentId: data.dec(_f$agentId),
-      producerId: data.dec(_f$producerId),
-      recipientId: data.dec(_f$recipientId),
-      dependencies: data.dec(_f$dependencies),
+    throw MapperException.missingSubclass(
+      'Delivery',
+      'kind',
+      '${data.value['kind']}',
     );
   }
 
@@ -615,15 +607,205 @@ class DeliveryMapper extends SubClassMapperBase<Delivery> {
 }
 
 mixin DeliveryMappable {
+  String toJson();
+  Map<String, dynamic> toMap();
+}
+
+class MessageDeliveryMapper extends SubClassMapperBase<MessageDelivery> {
+  MessageDeliveryMapper._();
+
+  static MessageDeliveryMapper? _instance;
+  static MessageDeliveryMapper ensureInitialized() {
+    if (_instance == null) {
+      MapperContainer.globals.use(_instance = MessageDeliveryMapper._());
+      DeliveryMapper.ensureInitialized().addSubMapper(_instance!);
+      AgentMessageMapper.ensureInitialized();
+    }
+    return _instance!;
+  }
+
+  @override
+  final String id = 'MessageDelivery';
+
+  static String _$id(MessageDelivery v) => v.id;
+  static const Field<MessageDelivery, String> _f$id = Field('id', _$id);
+  static String _$agentId(MessageDelivery v) => v.agentId;
+  static const Field<MessageDelivery, String> _f$agentId = Field(
+    'agentId',
+    _$agentId,
+  );
+  static String _$producerId(MessageDelivery v) => v.producerId;
+  static const Field<MessageDelivery, String> _f$producerId = Field(
+    'producerId',
+    _$producerId,
+  );
+  static String _$recipientId(MessageDelivery v) => v.recipientId;
+  static const Field<MessageDelivery, String> _f$recipientId = Field(
+    'recipientId',
+    _$recipientId,
+  );
+  static AgentMessage _$message(MessageDelivery v) => v.message;
+  static const Field<MessageDelivery, AgentMessage> _f$message = Field(
+    'message',
+    _$message,
+  );
+  static Set<String> _$dependencies(MessageDelivery v) => v.dependencies;
+  static const Field<MessageDelivery, Set<String>> _f$dependencies = Field(
+    'dependencies',
+    _$dependencies,
+    opt: true,
+    def: const {},
+  );
+
+  @override
+  final MappableFields<MessageDelivery> fields = const {
+    #id: _f$id,
+    #agentId: _f$agentId,
+    #producerId: _f$producerId,
+    #recipientId: _f$recipientId,
+    #message: _f$message,
+    #dependencies: _f$dependencies,
+  };
+
+  @override
+  final String discriminatorKey = 'kind';
+  @override
+  final dynamic discriminatorValue = 'message';
+  @override
+  late final ClassMapperBase superMapper = DeliveryMapper.ensureInitialized();
+
+  static MessageDelivery _instantiate(DecodingData data) {
+    return MessageDelivery(
+      id: data.dec(_f$id),
+      agentId: data.dec(_f$agentId),
+      producerId: data.dec(_f$producerId),
+      recipientId: data.dec(_f$recipientId),
+      message: data.dec(_f$message),
+      dependencies: data.dec(_f$dependencies),
+    );
+  }
+
+  @override
+  final Function instantiate = _instantiate;
+
+  static MessageDelivery fromMap(Map<String, dynamic> map) {
+    return ensureInitialized().decodeMap<MessageDelivery>(map);
+  }
+
+  static MessageDelivery fromJson(String json) {
+    return ensureInitialized().decodeJson<MessageDelivery>(json);
+  }
+}
+
+mixin MessageDeliveryMappable {
   String toJson() {
-    return DeliveryMapper.ensureInitialized().encodeJson<Delivery>(
-      this as Delivery,
+    return MessageDeliveryMapper.ensureInitialized()
+        .encodeJson<MessageDelivery>(this as MessageDelivery);
+  }
+
+  Map<String, dynamic> toMap() {
+    return MessageDeliveryMapper.ensureInitialized().encodeMap<MessageDelivery>(
+      this as MessageDelivery,
+    );
+  }
+}
+
+class ReportDeliveryMapper extends SubClassMapperBase<ReportDelivery> {
+  ReportDeliveryMapper._();
+
+  static ReportDeliveryMapper? _instance;
+  static ReportDeliveryMapper ensureInitialized() {
+    if (_instance == null) {
+      MapperContainer.globals.use(_instance = ReportDeliveryMapper._());
+      DeliveryMapper.ensureInitialized().addSubMapper(_instance!);
+      DeliveredJobReportMapper.ensureInitialized();
+    }
+    return _instance!;
+  }
+
+  @override
+  final String id = 'ReportDelivery';
+
+  static String _$id(ReportDelivery v) => v.id;
+  static const Field<ReportDelivery, String> _f$id = Field('id', _$id);
+  static String _$agentId(ReportDelivery v) => v.agentId;
+  static const Field<ReportDelivery, String> _f$agentId = Field(
+    'agentId',
+    _$agentId,
+  );
+  static String _$producerId(ReportDelivery v) => v.producerId;
+  static const Field<ReportDelivery, String> _f$producerId = Field(
+    'producerId',
+    _$producerId,
+  );
+  static String _$recipientId(ReportDelivery v) => v.recipientId;
+  static const Field<ReportDelivery, String> _f$recipientId = Field(
+    'recipientId',
+    _$recipientId,
+  );
+  static DeliveredJobReport _$report(ReportDelivery v) => v.report;
+  static const Field<ReportDelivery, DeliveredJobReport> _f$report = Field(
+    'report',
+    _$report,
+  );
+  static Set<String> _$dependencies(ReportDelivery v) => v.dependencies;
+  static const Field<ReportDelivery, Set<String>> _f$dependencies = Field(
+    'dependencies',
+    _$dependencies,
+    opt: true,
+    def: const {},
+  );
+
+  @override
+  final MappableFields<ReportDelivery> fields = const {
+    #id: _f$id,
+    #agentId: _f$agentId,
+    #producerId: _f$producerId,
+    #recipientId: _f$recipientId,
+    #report: _f$report,
+    #dependencies: _f$dependencies,
+  };
+
+  @override
+  final String discriminatorKey = 'kind';
+  @override
+  final dynamic discriminatorValue = 'report';
+  @override
+  late final ClassMapperBase superMapper = DeliveryMapper.ensureInitialized();
+
+  static ReportDelivery _instantiate(DecodingData data) {
+    return ReportDelivery(
+      id: data.dec(_f$id),
+      agentId: data.dec(_f$agentId),
+      producerId: data.dec(_f$producerId),
+      recipientId: data.dec(_f$recipientId),
+      report: data.dec(_f$report),
+      dependencies: data.dec(_f$dependencies),
+    );
+  }
+
+  @override
+  final Function instantiate = _instantiate;
+
+  static ReportDelivery fromMap(Map<String, dynamic> map) {
+    return ensureInitialized().decodeMap<ReportDelivery>(map);
+  }
+
+  static ReportDelivery fromJson(String json) {
+    return ensureInitialized().decodeJson<ReportDelivery>(json);
+  }
+}
+
+mixin ReportDeliveryMappable {
+  String toJson() {
+    return ReportDeliveryMapper.ensureInitialized().encodeJson<ReportDelivery>(
+      this as ReportDelivery,
     );
   }
 
   Map<String, dynamic> toMap() {
-    return DeliveryMapper.ensureInitialized().encodeMap<Delivery>(
-      this as Delivery,
+    return ReportDeliveryMapper.ensureInitialized().encodeMap<ReportDelivery>(
+      this as ReportDelivery,
     );
   }
 }

@@ -81,10 +81,27 @@ extension RetryAdmission on PositionChanged {
             )) {
       return null;
     }
+    return _admit(input, revision, id, responseId, position.id);
+  }
+
+  /// Stamp the actual predecessor after earlier independent writes settle.
+  PositionChanged atRevision(SessionRevision revision) {
+    final input = admission;
+    if (input == null || input.preRevisionId == revision.id) return this;
+    return _admit(input, revision, id, responseId, previousId);
+  }
+
+  PositionChanged _admit(
+    Admission input,
+    SessionRevision revision,
+    String id,
+    String? responseId,
+    String? previous,
+  ) {
     return PositionChanged(
       id: id,
       agentId: agentId,
-      previousId: position.id,
+      previousId: previous,
       responseId: responseId,
       assignmentId: assignmentId,
       entries: entries,
