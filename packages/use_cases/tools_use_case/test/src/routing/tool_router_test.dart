@@ -257,7 +257,9 @@ void main() {
         await router.dispose();
       });
       final updates = <JobProgress>[];
-      final request = _request(onProgress: updates.add);
+      final request = _request();
+      final subscription = request.progress.listen(updates.add);
+      addTearDown(subscription.cancel);
       requests.add(request);
       await pumpEventQueue();
       progress.add(const JobProgress('reading'));
@@ -1223,13 +1225,11 @@ _MockToolRequester _requesterFor(
 ToolCallRequest _request({
   String name = 'search',
   Future<void>? barrier,
-  void Function(JobProgress)? onProgress,
   String id = 'call-1',
   String conversationId = 'conversation-1',
   int maxOutputChars = defaultMaxToolCallCharacters,
 }) => ToolCallRequest(
   ToolCallDefault(id: id, name: name, arguments: const {}),
-  onProgress: onProgress,
   generationEnded: barrier,
   definition: _definition,
   identity: ToolCallIdentity(

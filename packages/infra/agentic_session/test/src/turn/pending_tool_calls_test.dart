@@ -55,6 +55,9 @@ void main() {
       );
 
       final request = await next;
+      final progress = pending.progress.first;
+      request.report(const JobProgress('reading'));
+      expect((await progress).callId, call.id);
       expect(request.call, call);
       expect(request.conversationId, 'conversation');
       expect(request.agentId, 'agent');
@@ -73,7 +76,8 @@ void main() {
       );
       expect((await pending.answer(call.id)).modelText, 'ok');
       expect((await pending.join([call])).single.modelText, 'ok');
-      expect(pending.artifact(call.id), same(request));
+      expect(pending.artifact(call.id)!.outputPath, request.outputPath);
+      expect(pending.artifact(call.id)!.readableBytes, 2);
       pending.reset();
       expect(pending.artifact(call.id), isNull);
     },

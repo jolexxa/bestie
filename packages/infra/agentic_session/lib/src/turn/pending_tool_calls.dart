@@ -3,6 +3,13 @@ import 'dart:async';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:tool_protocol/tool_protocol.dart';
 
+final class ToolArtifact {
+  const ToolArtifact(this.outputPath, this.readableBytes);
+
+  final String outputPath;
+  final int readableBytes;
+}
+
 /// The tool calls one conversation is waiting on an answer for.
 class PendingToolCalls {
   PendingToolCalls({
@@ -28,8 +35,11 @@ class PendingToolCalls {
   /// the barrier looks them up long after they arrive.
   final Map<String, Future<ToolCallResponse>> _answers = {};
 
-  final _artifacts = <String, ToolCallRequest>{};
-  ToolCallRequest? artifact(String id) => _artifacts[id];
+  final _progress = StreamController<TurnToolProgress>.broadcast(sync: true);
+  Stream<TurnToolProgress> get progress => _progress.stream;
+
+  final _artifacts = <String, ToolArtifact>{};
+  ToolArtifact? artifact(String id) => _artifacts[id];
 
   final _generation = <String, Completer<void>>{};
 
@@ -52,7 +62,6 @@ class PendingToolCalls {
     required String responseId,
     required ToolDefinitions definitions,
     required int maxOutputChars,
-    void Function(JobProgress)? onProgress,
   }) {
     if (_answers.containsKey(call.id)) return;
 
@@ -79,7 +88,6 @@ class PendingToolCalls {
       call,
       definition: definition,
       generationEnded: barrier.future,
-      onProgress: onProgress,
       identity: identity,
       outputPath: _layout.toolOutput(identity),
       maxOutputChars: maxOutputChars,
@@ -115,7 +123,10 @@ class PendingToolCalls {
   /// Cancels calls that have not yet received a terminal response.
   void abortTurn() => _abandonAll();
 
-  void dispose() => _abandonAll();
+  void dispose() {
+    _abandonAll();
+    unawaited(_progress.close());
+  }
 
   void _abandonAll() {
     final live = _live.values.toList();
@@ -136,12 +147,19 @@ class PendingToolCalls {
     }
   }
 
-  /// Stops tracking a call once its work is over. Work that handed back a
-  /// background handle is not over, so it stays stoppable.
   Future<ToolCallResponse> _answerFor(ToolCallRequest request) async {
+    final id = request.call.id;
+    final progress = request.progress.listen((update) {
+      if (owns(request)) _progress.add(TurnToolProgress(id, update));
+    });
     final response = await request.response;
-    if (owns(request)) _live.remove(request.call.id);
-    if (request.readableBytes != null) _artifacts[request.call.id] = request;
+    await progress.cancel();
+    if (owns(request)) {
+      _live.remove(id);
+      if (request.readableBytes case final bytes?) {
+        _artifacts[id] = ToolArtifact(request.outputPath, bytes);
+      }
+    }
     return response;
   }
 }

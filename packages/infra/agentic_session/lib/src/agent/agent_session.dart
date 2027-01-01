@@ -76,6 +76,7 @@ class AgentSession {
     _refreshCommitted();
     _lastState = _buildIdleState();
     _snapshots = BehaviorSubject.seeded(_currentSnapshot());
+    _progress = _tools.progress.listen(_onProgress);
     _pendingChanges = followUps.stream.listen((pending) {
       if (_disposed || !identical(pending, followUps.state)) return;
       if (!identical(_snapshots.value.followUps, pending)) {
@@ -100,6 +101,7 @@ class AgentSession {
   /// Holds this session's outstanding tool calls, filing spilled output under
   /// the conversation currently loaded.
   final PendingToolCalls _tools;
+  late final StreamSubscription<TurnToolProgress> _progress;
 
   bool ownsRequest(ToolCallRequest request) =>
       !_disposed && _phase is _InTurn && _tools.owns(request);
@@ -873,6 +875,7 @@ class AgentSession {
     if (_disposed) return;
     _disposed = true;
     await detach();
+    await _progress.cancel();
     _tools.dispose();
     _notifications.clear();
     await _pendingChanges.cancel();
@@ -982,6 +985,14 @@ class AgentSession {
     }
   }
 
+  void _onProgress(TurnToolProgress progress) {
+    if (_phase case _InTurn(:final turn)) {
+      turn.projector.toolProgress[progress.callId] = progress.update;
+      _emitTurn(turn, progress);
+      emitState();
+    }
+  }
+
   Future<void> _submitTools(_InTurn phase, List<ToolCall> toolCalls) async {
     final turn = phase.turn;
     final attempt = turn.attempt;
@@ -1010,12 +1021,6 @@ class AgentSession {
         toolCall,
         responseId: attempt.responseId,
         definitions: phase.driver.toolDefinitions,
-        onProgress: (update) {
-          if (!identical(_phase, phase) || _disposed) return;
-          phase.turn.projector.toolProgress[toolCall.id] = update;
-          _emitTurn(phase.turn, TurnToolProgress(toolCall.id, update));
-          emitState();
-        },
         maxOutputChars: maxOutputChars,
       );
     }

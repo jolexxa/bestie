@@ -15,11 +15,9 @@ class ToolCallRequest {
     required this.identity,
     required this.outputPath,
     required this.maxOutputChars,
-    void Function(JobProgress)? onProgress,
     this.generationEnded,
     DateTime? createdAt,
   }) : assert(call.id == identity.callId, 'Mismatched tool call.'),
-       _onProgress = onProgress,
        createdAt = createdAt ?? clock.now();
 
   /// The call to fulfil.
@@ -55,9 +53,10 @@ class ToolCallRequest {
 
   final Completer<ToolCallResponse> _completer = Completer<ToolCallResponse>();
 
-  final void Function(JobProgress)? _onProgress;
+  final _progress = StreamController<JobProgress>.broadcast();
+  Stream<JobProgress> get progress => _progress.stream;
   void report(JobProgress update) {
-    if (!isSettled) _onProgress?.call(update);
+    if (!isSettled) _progress.add(update);
   }
 
   int? _readableBytes;
@@ -73,6 +72,7 @@ class ToolCallRequest {
   /// Answers with [response]. The first answer wins; later ones are dropped.
   bool settle(ToolCallResponse response, {int? readableBytes}) {
     if (_completer.isCompleted) return false;
+    unawaited(_progress.close());
     _readableBytes = readableBytes;
     _completer.complete(response);
     return true;

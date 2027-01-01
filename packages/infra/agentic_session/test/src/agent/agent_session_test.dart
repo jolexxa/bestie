@@ -11,6 +11,8 @@ import 'package:tool_protocol/tool_protocol.dart';
 
 import 'agent_test_support.dart';
 
+class _LiveContext extends Mock implements LiveContext {}
+
 class _Observer extends Mock implements TurnObserver {}
 
 class _Request extends Mock implements ToolCallRequest {}
@@ -27,6 +29,7 @@ void main() {
   late List<TranscriptEntry> followUpMessages;
   late MockAgent agent;
   late MockPendingToolCalls toolOrchestrator;
+  late StreamController<TurnToolProgress> progress;
   late ToolDefinitions toolDefinitions;
   late MockConversationStore store;
   late MockSnapshotReader snapshots;
@@ -72,6 +75,9 @@ void main() {
     wireAgent();
 
     toolOrchestrator = MockPendingToolCalls();
+    progress = StreamController<TurnToolProgress>.broadcast(sync: true);
+    addTearDown(progress.close);
+    when(() => toolOrchestrator.progress).thenAnswer((_) => progress.stream);
     when(() => toolOrchestrator.answer(any())).thenAnswer(
       (invocation) async => ToolCallSucceeded(
         callId: invocation.positionalArguments.single as String,
@@ -365,6 +371,40 @@ void main() {
       ]);
     },
   );
+
+  test('an approval wake is required only while its prompt is live', () async {
+    final source = _LiveContext();
+    when(() => source.text).thenReturn('awaiting consent');
+    final session = live()..bindContext(source);
+    addTearDown(session.dispose);
+    final notice = WatchFollowUp(
+      ids: const ['watch-1'],
+      agent: 'worker',
+      events: const ['approval'],
+      target: 'ref',
+      outcome: 'pending',
+      summary: 'awaiting consent',
+      transient: true,
+    );
+    session.deliver(notice);
+    await pump();
+    expect(handedToRun!.entries, isEmpty);
+    expect(session.transcript.entries, isEmpty);
+    final required = context!.requirements;
+    expect(required.messages.single, contains('awaiting consent'));
+    expect(required.current, isTrue);
+    expect(context!.pending(const []), isEmpty);
+    session.deliver(notice);
+    final admitted =
+        await context!.admit(TranscriptEntryId.v7()) as StepAdmitted;
+    expect(admitted.entries, isEmpty);
+    expect(session.transcript.entries, isEmpty);
+    when(() => source.text).thenReturn(null);
+    expect(required.current, isFalse);
+    expect(context!.requirements.messages, isEmpty);
+    session.unbindContext(source);
+    expect(required.current, isFalse);
+  });
 
   group('passive model notifications', () {
     test('the pending count expires on settlement before submission', () async {
@@ -2002,6 +2042,9 @@ void main() {
     verify(toolOrchestrator.dispose).called(1);
     verifyNever(toolOrchestrator.reset);
     toolOrchestrator = MockPendingToolCalls();
+    progress = StreamController<TurnToolProgress>.broadcast(sync: true);
+    addTearDown(progress.close);
+    when(() => toolOrchestrator.progress).thenAnswer((_) => progress.stream);
     final replacement = live();
     addTearDown(replacement.dispose);
     await begin(replacement);
@@ -2028,6 +2071,11 @@ void main() {
         );
         await session.dispose();
         toolOrchestrator = MockPendingToolCalls();
+        progress = StreamController<TurnToolProgress>.broadcast(sync: true);
+        addTearDown(progress.close);
+        when(
+          () => toolOrchestrator.progress,
+        ).thenAnswer((_) => progress.stream);
         session = live(
           history: journal(
             entries: [
@@ -2358,7 +2406,6 @@ void main() {
           responseId: any(named: 'responseId'),
           definitions: toolDefinitions,
           maxOutputChars: any(named: 'maxOutputChars'),
-          onProgress: any(named: 'onProgress'),
         ),
       );
       expect((session.state as ConversationIdle).failure, isNotNull);
@@ -2385,9 +2432,9 @@ void main() {
     test('only an owned request may report progress during its turn', () async {
       final request = _Request();
       when(() => toolOrchestrator.owns(request)).thenReturn(true);
-      when(() => toolOrchestrator.artifact('tc1')).thenReturn(request);
-      when(() => request.outputPath).thenReturn('/work/output');
-      when(() => request.readableBytes).thenReturn(3);
+      when(
+        () => toolOrchestrator.artifact('tc1'),
+      ).thenReturn(const ToolArtifact('/work/output', 3));
       expect(session.ownsRequest(request), isFalse);
       expect(session.acceptsTool('missing'), isFalse);
       final busy = <bool>[];
@@ -2402,21 +2449,10 @@ void main() {
       events.add(started(transcript: handedToRun));
       await runTool();
       expect(session.ownsRequest(request), isTrue);
-      final report =
-          verify(
-                () => toolOrchestrator.start(
-                  any(),
-                  responseId: any(named: 'responseId'),
-                  definitions: toolDefinitions,
-                  maxOutputChars: any(named: 'maxOutputChars'),
-                  onProgress: captureAny(named: 'onProgress'),
-                ),
-              ).captured.single
-              as void Function(JobProgress);
-      report(const JobProgress('reading'));
+      progress.add(const TurnToolProgress('tc1', JobProgress('reading')));
       session.cancel();
       await pump();
-      report(const JobProgress('late'));
+      progress.add(const TurnToolProgress('tc1', JobProgress('late')));
       await pump();
       expect(session.ownsRequest(request), isFalse);
       expect(busy.first, isTrue);
@@ -2463,7 +2499,6 @@ void main() {
             call,
             responseId: any(named: 'responseId'),
             definitions: toolDefinitions,
-            onProgress: any(named: 'onProgress'),
             maxOutputChars: any(named: 'maxOutputChars'),
           ),
         );
@@ -2497,7 +2532,6 @@ void main() {
             responseId:
                 (session.transcript as AgentJournal).position!.responseId!,
             definitions: toolDefinitions,
-            onProgress: any(named: 'onProgress'),
             maxOutputChars: any(named: 'maxOutputChars'),
           ),
         ).called(1);

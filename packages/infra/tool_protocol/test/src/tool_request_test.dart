@@ -26,22 +26,21 @@ ToolCallRequest request() => ToolCallRequest(
 );
 
 void main() {
-  test('progress stops at the first settlement', () {
-    final updates = <JobProgress>[];
-
-    ToolCallRequest(
-        _call,
-        definition: _definition,
-        identity: const ToolCallIdentity(
-          conversationId: 'c',
-          agentId: 'a',
-          responseId: 'r',
-          callId: 'call',
-        ),
-        outputPath: 'x',
-        maxOutputChars: 10,
-        onProgress: updates.add,
-      )
+  test('progress stops at the first settlement', () async {
+    final request = ToolCallRequest(
+      _call,
+      definition: _definition,
+      identity: const ToolCallIdentity(
+        conversationId: 'c',
+        agentId: 'a',
+        responseId: 'r',
+        callId: 'call',
+      ),
+      outputPath: 'x',
+      maxOutputChars: 10,
+    );
+    final delivered = request.progress.toList();
+    request
       ..report(const JobProgress('reading', completed: 1, total: 2))
       ..settle(
         const ToolCallCanceled(
@@ -51,6 +50,7 @@ void main() {
         ),
       )
       ..report(const JobProgress('late'));
+    final updates = await delivered;
     expect(updates.single.label, 'reading');
     expect(updates.single.fraction, 0.5);
     expect(const JobProgress('queued').fraction, isNull);
