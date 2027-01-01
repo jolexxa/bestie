@@ -323,19 +323,44 @@ void main() {
   });
 
   group('ToolCallInvocation', () {
-    ToolCallInvocation invocationWith({required int maxOutputChars}) =>
-        ToolCallInvocation(
-          identity: const ToolCallIdentity(
-            conversationId: 'conversation',
-            agentId: 'agent',
-            responseId: 'r',
-            callId: 'call-1',
-          ),
-          toolName: 'bash',
-          outputPath: 'out/call-1',
-          maxOutputChars: maxOutputChars,
-          arguments: const {'command': 'ls'},
-        );
+    ToolCallInvocation invocationWith({
+      required int maxOutputChars,
+      Map<String, Object?> arguments = const {'command': 'ls'},
+    }) => ToolCallInvocation(
+      identity: const ToolCallIdentity(
+        conversationId: 'conversation',
+        agentId: 'agent',
+        responseId: 'r',
+        callId: 'call-1',
+      ),
+      toolName: 'bash',
+      outputPath: 'out/call-1',
+      maxOutputChars: maxOutputChars,
+      arguments: arguments,
+    );
+
+    test('snapshots nested input before dispatch', () {
+      final inputs = [
+        <String, Object?>{'path': 'before'},
+      ];
+      final call = invocationWith(
+        maxOutputChars: 640,
+        arguments: {'inputs': inputs},
+      );
+      inputs.single['path'] = 'after';
+      final items = call.arguments['inputs']! as List<Object?>;
+      final item = items.single! as Map<String, Object?>;
+      expect(item['path'], 'before');
+      expect(item.clear, throwsUnsupportedError);
+      expect(items.clear, throwsUnsupportedError);
+      expect(
+        () => invocationWith(
+          maxOutputChars: 640,
+          arguments: {'hidden': Object()},
+        ),
+        throwsArgumentError,
+      );
+    });
 
     test('carries the call, where it may write, and its allowance', () {
       final invocation = invocationWith(maxOutputChars: 640);

@@ -128,6 +128,21 @@ void main() {
           ).captured.single
           as SubmissionContext;
 
+  TranscriptEntry result(String call, String tool) => TranscriptEntry(
+    id: TranscriptEntryId.v7(),
+    role: Role.tool,
+    blocks: [
+      TranscriptToolCallResponseBlock(
+        id: TranscriptBlockId.v7(),
+        response: ToolCallSucceeded(
+          callId: call,
+          toolName: tool,
+          content: 'done',
+        ),
+      ),
+    ],
+  );
+
   Future<List<TranscriptEntry>> admit(MockAgent agent) async {
     final context = contextOf(agent);
     final decision = await context.admit(TranscriptEntryId.v7());
@@ -437,6 +452,36 @@ void main() {
       await repository.bindRuntime(runtime, modelIdentity: ' identity');
     });
 
+    test(
+      'an already satisfied watch expires when approval is withdrawn',
+      () async {
+        final id = await connect();
+        repository.submitTo(id, 'check permissions');
+        await pump();
+        final context = contextOf(voice);
+        final target = ref((await page(id)).activity!, 'Agent BESTIE');
+        repository.approvalChanged(
+          approval(primaryAgentSessionId, 'permission'),
+        );
+        final caller = invocation(id, 'agent_watch').identity;
+        expect(
+          repository.watch(
+            from: id,
+            caller: caller,
+            target: target,
+            event: WatchEvent.approval,
+          ),
+          isA<WatchSatisfied>(),
+        );
+        final window = [result(caller.callId, 'agent_watch')];
+        final pending = context.requirements(window);
+        expect(pending.messages.single, contains('approval pending'));
+        repository.approvalChanged();
+        expect(pending.current, isFalse);
+        expect(context.requirements(window).messages, isEmpty);
+      },
+    );
+
     test('live read and watch references expire independently', () async {
       final id = await connect();
       repository.primary.submit('work');
@@ -468,21 +513,8 @@ void main() {
               )
               as WatchRegistered;
       final window = [
-        for (final call in [reader.callId, 'watch'])
-          TranscriptEntry(
-            id: TranscriptEntryId.v7(),
-            role: Role.tool,
-            blocks: [
-              TranscriptToolCallResponseBlock(
-                id: TranscriptBlockId.v7(),
-                response: ToolCallSucceeded(
-                  callId: call,
-                  toolName: call == 'watch' ? 'agent_watch' : 'agent_read',
-                  content: 'done',
-                ),
-              ),
-            ],
-          ),
+        result(reader.callId, 'agent_read'),
+        result('watch', 'agent_watch'),
       ];
       final before = context.requirements(window);
       expect(before.messages, hasLength(2));
@@ -2511,6 +2543,44 @@ void main() {
       state.release('busy');
       expect(await repository.dispose(), isNot(isA<RuntimeBindingFailed>()));
     });
+
+    test(
+      'a live read follows settlement and a new lookup permits wake',
+      () async {
+        const name = AgentName('SCOUT');
+        await _spawn(repository, name: name);
+        await pump();
+        repository.primary.submit('check progress');
+        await pump();
+        final context = contextOf(primary);
+        ToolCallIdentity caller(String id) => ToolCallIdentity(
+          conversationId: state.id,
+          agentId: primaryAgentSessionId,
+          responseId: 'response',
+          callId: id,
+        );
+        await repository.readSubagent(
+          reader: caller('read'),
+          id: 'call',
+          wholeTranscript: false,
+          maxChars: 1000,
+        );
+        final window = [result('read', 'agent_read')];
+        final running = context.requirements(window);
+        expect(running.messages.single, contains('Activity:'));
+        subagentEvents
+          ..add(started(agent: subagentHandle))
+          ..add(_completed());
+        await pump();
+        expect(running.current, isFalse);
+        expect(context.requirements(window).messages, isEmpty);
+        final idle = repository.lookupAgent(caller('lookup'), name)!;
+        expect(idle.wake, isNotNull);
+        window.add(result('lookup', 'agent_message'));
+        final lookup = context.requirements(window);
+        expect(lookup.messages.single, contains('Wake target ${idle.wake}'));
+      },
+    );
 
     test('rewinding a later assignment restores the original worker', () async {
       repository.primary.holdUpdates(hold: true);
