@@ -1,6 +1,8 @@
+import 'package:intentions/intentions.dart' show model;
 import 'package:raindrop/raindrop.dart';
 import 'package:raindrop_sqlite/raindrop_sqlite.dart';
 
+@model
 final class RevisionRow {
   const RevisionRow({
     required this.id,
@@ -16,6 +18,7 @@ final class RevisionRow {
   final String digest;
 }
 
+@model
 final class RevisionSchema extends Schema<RevisionRow> {
   RevisionSchema(super.$)
     : id = $.text('id', (row) => row.id).primaryKey(),
@@ -50,6 +53,7 @@ final RevisionSchema revisions = sqliteTable('revisions', RevisionSchema.new, (
   check('root_version', raw('(parent IS NULL) = (version = 0)')).on(t);
 });
 
+@model
 final class OperationRow {
   const OperationRow({
     required this.id,
@@ -61,6 +65,7 @@ final class OperationRow {
   final String body;
 }
 
+@model
 final class OperationSchema extends Schema<OperationRow> {
   OperationSchema(super.$)
     : id = $.text('id', (row) => row.id).primaryKey(),
@@ -85,6 +90,7 @@ final OperationSchema operations = sqliteTable(
   },
 );
 
+@model
 final class ChangeRow {
   const ChangeRow({
     required this.revision,
@@ -96,6 +102,7 @@ final class ChangeRow {
   final String operation;
 }
 
+@model
 final class ChangeSchema extends Schema<ChangeRow> {
   ChangeSchema(super.$)
     : revision = $
@@ -122,6 +129,7 @@ final ChangeSchema changes = sqliteTable('changes', ChangeSchema.new, (t) {
   check('change_ordinal', t.ordinal.greaterThanOrEqual(0)).on(t);
 });
 
+@model
 final class EntryRow {
   const EntryRow({
     required this.agent,
@@ -137,6 +145,7 @@ final class EntryRow {
   final String body;
 }
 
+@model
 final class EntrySchema extends Schema<EntryRow> {
   EntrySchema(super.$)
     : agent = $.text('agent', (row) => row.agent),
@@ -167,6 +176,7 @@ final EntrySchema entries = sqliteTable('entries', EntrySchema.new, (t) {
   check('valid_entry', raw('json_valid(body)')).on(t);
 });
 
+@model
 final class PlacementRow {
   const PlacementRow({
     required this.operation,
@@ -178,6 +188,7 @@ final class PlacementRow {
   final String entry;
 }
 
+@model
 final class PlacementSchema extends Schema<PlacementRow> {
   PlacementSchema(super.$)
     : operation = $
@@ -206,6 +217,7 @@ final PlacementSchema placements = sqliteTable(
   },
 );
 
+@model
 final class SessionRow {
   const SessionRow({
     required this.singleton,
@@ -229,6 +241,7 @@ final class SessionRow {
   final String? draftAdmission;
 }
 
+@model
 final class SessionSchema extends Schema<SessionRow> {
   SessionSchema(super.$)
     : singleton = $
