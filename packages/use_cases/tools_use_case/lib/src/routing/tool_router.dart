@@ -83,8 +83,7 @@ final class ToolRouter {
       return;
     }
     if (request.maxOutputChars <= 0) {
-      // Refused before the responder runs: a tool with side effects must not
-      // do work whose answer has nowhere to go.
+      // Reject before any side effects if the answer cannot fit.
       request.settle(
         ToolCallFailed(
           callId: request.call.id,
@@ -132,6 +131,7 @@ final class ToolRouter {
         definition: request.definition,
         identity: request.identity,
         job: job,
+        registration: registration,
       );
       if (!_jobs.add(entry)) {
         job.stop();
@@ -154,7 +154,7 @@ final class ToolRouter {
             gpu: gpu,
           ),
         );
-        transferred = await _settlements.settle(request, entry, registration);
+        transferred = await _settlements.settle(request, entry);
       } finally {
         await progress.cancel();
         if (!transferred) await job.settled;

@@ -614,6 +614,7 @@ void main() {
       final state = await settled;
 
       expect(state?.exited, isTrue);
+      expect(state?.failure, isNull);
       expect(state?.exitStatus, const ProcessExited(0));
       expect(session.atRest, isTrue);
 
@@ -648,6 +649,7 @@ void main() {
       expect(session.atRest, isTrue);
       await session.dispose();
       expect(state?.failure, same(failure));
+      expect(state?.exited, isFalse);
     });
 
     test('a session not started yet is not at rest', () async {

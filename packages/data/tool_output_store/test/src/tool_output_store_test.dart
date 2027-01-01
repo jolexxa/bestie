@@ -1,16 +1,21 @@
 import 'package:conversation_protocol/conversation_protocol.dart';
+import 'package:file/file.dart';
 import 'package:file/memory.dart';
+import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 import 'package:tool_output_store/tool_output_store.dart';
+
+class _Storage extends Mock implements FileSystem {}
 
 void main() {
   late MemoryFileSystem fileSystem;
   late ToolOutputStore store;
+  late ConversationLayout layout;
   late String record;
 
   setUp(() {
     fileSystem = MemoryFileSystem.test();
-    final layout = ConversationLayout(
+    layout = ConversationLayout(
       conversationsDir: '/conversations',
       path: fileSystem.path,
     );
@@ -47,6 +52,16 @@ void main() {
   test('has nothing for a call that left nothing', () async {
     expect(await store.sizeOf(record), isNull);
     expect(await store.textOf(record, readableBytes: 6), isNull);
+  });
+
+  test('an inaccessible record cannot supply a readable extent', () async {
+    final storage = _Storage();
+    when(() => storage.file(record)).thenReturn(fileSystem.file(record));
+    when(
+      () => storage.typeSync(record, followLinks: false),
+    ).thenThrow(FileSystemException('Access denied', record));
+    final restricted = ToolOutputStore(fileSystem: storage, layout: layout);
+    expect(await restricted.sizeOf(record), isNull);
   });
 
   test('has nothing for a directory', () async {

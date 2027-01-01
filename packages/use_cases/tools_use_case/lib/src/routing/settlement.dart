@@ -22,8 +22,7 @@ final class _Handoff extends _Signal {
 
 final class _RequestLost extends _Signal {}
 
-/// Reads the job, writes the response — the only writer of terminal
-/// responses.
+/// Turns the first terminal signal into a bounded response.
 @PartOf(ToolsUseCase)
 final class ToolSettlements {
   ToolSettlements({
@@ -38,14 +37,10 @@ final class ToolSettlements {
   final JobReporter _reporter;
   final ToolRecordIndex _records;
 
-  /// Settles [request] from [entry]'s job: a foreground outcome becomes the
-  /// terminal response, a handoff becomes [ToolCallInBackground] and hands
-  /// the entry to the reporter, and a request settled from the other side
-  /// stops the job.
+  /// Returns true when a background report owns the registration.
   Future<bool> settle(
     ToolCallRequest request,
     JobEntry entry,
-    ToolRegistration registration,
   ) async {
     switch (await _first(entry.job, until: request.response)) {
       case _Outcome(:final outcome):
@@ -53,9 +48,7 @@ final class ToolSettlements {
         if (outcome is ImageJobSucceeded && response is ToolCallSucceeded) {
           response = await _withSnapshot(request, outcome);
         }
-        final bytes =
-            request.call.name == 'bash' ||
-                response.contribution is RecordContribution
+        final bytes = entry.recordsOutput(response.contribution)
             ? await _records.extent(request.identity)
             : null;
         if (request.settle(response, readableBytes: bytes)) {
@@ -71,12 +64,12 @@ final class ToolSettlements {
             elapsedMs: request.elapsedMs,
           ),
         );
-        final bytes = request.call.name == 'bash'
+        final bytes = entry.recordsOutput(response.contribution)
             ? await _records.extent(request.identity)
             : null;
         if (request.settle(response, readableBytes: bytes) &&
             response is ToolCallInBackground) {
-          _reporter.watch(entry, registration: registration);
+          _reporter.watch(entry);
           return true;
         } else {
           entry.job.stop();

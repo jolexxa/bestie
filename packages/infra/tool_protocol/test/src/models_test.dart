@@ -15,6 +15,30 @@ const _hunk = DiffHunk(
 );
 
 void main() {
+  test('a failed write keeps the report until acknowledged', () {
+    expect(const JobRecorded().complete, isTrue);
+    expect(const JobDisplaced().complete, isTrue);
+    expect(const JobSaveFailed().complete, isFalse);
+  });
+
+  test('binary command recordings are distinct from text records', () {
+    const identity = ToolCallIdentity(
+      conversationId: 'c',
+      agentId: 'a',
+      responseId: 'r',
+      callId: 'job',
+    );
+    ToolOutputKind kind(String tool) => ToolOutput(
+      identity: identity,
+      toolName: tool,
+      evidenceId: 'receipt',
+      readableBytes: 12,
+    ).kind;
+    expect(kind('bash'), ToolOutputKind.shell);
+    expect(kind('bash_read'), ToolOutputKind.text);
+    expect(kind('search'), ToolOutputKind.text);
+  });
+
   group('ToolCallsAbandoned', () {
     test('names the calls an agent gave up', () {
       const identity = ToolCallIdentity(

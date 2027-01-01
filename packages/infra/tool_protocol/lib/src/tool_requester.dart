@@ -44,6 +44,11 @@ abstract interface class ToolRegistration implements ToolDispatch {
 
 sealed class JobAcknowledgement {
   const JobAcknowledgement();
+
+  bool get complete => switch (this) {
+    JobRecorded() || JobDisplaced() => true,
+    JobSaveFailed() => false,
+  };
 }
 
 /// The outcome has a durable receipt.

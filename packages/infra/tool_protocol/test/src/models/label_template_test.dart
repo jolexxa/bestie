@@ -7,6 +7,13 @@ void main() {
       expect(resolveLabelArgument(null, null), '');
     });
 
+    test('a flag appears only when enabled and named', () {
+      expect(resolveLabelArgument(true, 'flag', name: 'gpu'), '[gpu] ');
+      expect(resolveLabelArgument('true', 'flag', name: 'gpu'), '[gpu] ');
+      expect(resolveLabelArgument(false, 'flag', name: 'gpu'), isEmpty);
+      expect(resolveLabelArgument(true, 'flag'), isEmpty);
+    });
+
     test('applies each modifier', () {
       expect(resolveLabelArgument('poodles', 'quoted'), '"poodles"');
       expect(

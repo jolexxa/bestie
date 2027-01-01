@@ -13,14 +13,19 @@ final class JobEntry {
     required this.definition,
     required this.identity,
     required this.job,
+    required this.registration,
   });
 
   final ToolCall call;
   final ToolDefinition definition;
   final ToolCallIdentity identity;
-  String get conversationId => identity.conversationId;
   String get agentId => identity.agentId;
   final Job job;
+  final ToolRegistration registration;
+
+  bool recordsOutput(Contribution? contribution) =>
+      contribution is RecordContribution ||
+      ToolOutputKind.fromTool(call.name) == ToolOutputKind.shell;
 
   /// The notice that this job has left its call behind, labeled as its row
   /// reads.

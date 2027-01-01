@@ -1,7 +1,10 @@
 import 'package:bestie_platform_abstractions/bestie_platform_abstractions.dart';
+import 'package:mocktail/mocktail.dart';
 import 'package:process_host/process_host.dart';
 import 'package:shell_repository/shell_repository.dart';
 import 'package:test/test.dart';
+
+class _Sandbox extends Mock implements Sandbox {}
 
 void main() {
   const environment = ShellEnvironment(
@@ -85,6 +88,26 @@ void main() {
   });
 
   group('agentShell', () {
+    test('confinement preserves the authorized command and environment', () {
+      final policy = _Sandbox();
+      final request = agentShell(command: 'printf hello');
+      final launch = request.confinedBy(policy);
+
+      expect(request.sandbox, isNull);
+      expect(launch.sandbox, same(policy));
+      expect(launch.arguments, ['-c', 'printf hello']);
+      expect(launch.executable, request.executable);
+      expect(launch.workingDirectory, request.workingDirectory);
+      expect(launch.environment, request.environment);
+      expect(launch.launchMode, request.launchMode);
+      expect(launch.forwardHostResize, request.forwardHostResize);
+      expect(launch.rows, request.rows);
+      expect(launch.cols, request.cols);
+      expect(launch.scrollbackBytes, request.scrollbackBytes);
+      expect(launch.arguments.clear, throwsUnsupportedError);
+      expect(launch.environment.clear, throwsUnsupportedError);
+    });
+
     test('runs the command through the shell', () {
       expect(agentShell().arguments, ['-c', 'ls -la']);
     });

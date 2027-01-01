@@ -20,7 +20,13 @@ final class ToolCallIdentity with ToolCallIdentityMappable {
   final String callId;
 }
 
-enum ToolOutputKind { shell, text }
+enum ToolOutputKind {
+  shell,
+  text;
+
+  static ToolOutputKind fromTool(String toolName) =>
+      toolName == 'bash' ? shell : text;
+}
 
 /// A selected artifact or an authorized live registration.
 @immutable
@@ -36,8 +42,7 @@ final class ToolOutput {
   final String toolName;
   final String evidenceId;
 
-  ToolOutputKind get kind =>
-      toolName == 'bash' ? ToolOutputKind.shell : ToolOutputKind.text;
+  ToolOutputKind get kind => ToolOutputKind.fromTool(toolName);
 
   /// The immutable prefix available to a reader. Null denotes live access.
   final int? readableBytes;
@@ -58,8 +63,7 @@ final class ToolOutput {
 /// Output authority bound to one open instance of a saved session.
 abstract interface class ToolOutputAccess {
   /// Resolve a full public ID in this agent and session for [kind].
-  /// Model reads also record the observation,
-  /// including a missing or hidden match, for the calling attempt.
+  /// Model reads also record missing or hidden matches as observations.
   ToolOutput? lookup(
     String agentId,
     String callId, {

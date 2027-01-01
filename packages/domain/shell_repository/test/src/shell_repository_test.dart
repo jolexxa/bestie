@@ -520,6 +520,51 @@ void main() {
         return _Recording(repository, store, fileSystem, session, screen);
       }
 
+      test(
+        'a cancelled reservation closes the file without a launch',
+        () async {
+          final store = _MockShellHistoryStore();
+          final host = _MockTerminalHost();
+          final repository = ShellRepository(history: store, host: host);
+          addTearDown(repository.dispose);
+          final file = MemoryFileSystem.test().file(path);
+          await file.parent.create(recursive: true);
+          final record = await RecordFile.create(file);
+          when(() => store.create(path)).thenAnswer((_) async => record);
+
+          final reservation = await repository.prepareRecording(path);
+          expect(reservation.path, path);
+          expect(record.isFinished, isFalse);
+          await reservation.close();
+
+          expect(record.isFinished, isTrue);
+          expect(repository.sessions, isEmpty);
+          verifyZeroInteractions(host);
+        },
+      );
+
+      test('a lost spawn during close leaves release unconfirmed', () async {
+        final spawn = Completer<TerminalSpawnResult>();
+        final repository = ShellRepository(
+          history: _store(),
+          host: _hostAnswering(() => spawn.future),
+        );
+        addTearDown(repository.dispose);
+        final session = await repository.openSingleUse(
+          _agentShell,
+          recording: await repository.prepareRecording(path),
+          endingChars: 100,
+        );
+
+        final closing = repository.close(session.id);
+        expect(await session.settled, isNull);
+        spawn.completeError(StateError('lost host'));
+        await closing;
+
+        expect((await session.ended).released, isFalse);
+        expect(repository.sessions, isEmpty);
+      });
+
       test('with the very screen it drew on, settled first', () async {
         // Whoever inspects the call afterwards sees the terminal as it was,
         // not a copy parsed back off disk.

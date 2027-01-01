@@ -7,10 +7,7 @@ import 'package:tools_use_case/src/records/tool_record_index.dart';
 import 'package:tools_use_case/src/routing/job_manager.dart';
 import 'package:tools_use_case/src/tools_use_case.dart';
 
-/// Produces reports for background jobs and nothing else.
-///
-/// A report is the deferred answer to a call the requester already stopped
-/// waiting on, so it goes straight back to whoever made that call.
+/// Keeps a background outcome until its owner acknowledges receipt.
 @PartOf(ToolsUseCase)
 final class JobReporter {
   JobReporter({
@@ -36,7 +33,7 @@ final class JobReporter {
   /// The background jobs still running, by the agent whose calls they were.
   ValueStream<Map<String, List<JobEntry>>> get held => _held.stream;
 
-  void watch(JobEntry entry, {ToolRegistration? registration}) {
+  void watch(JobEntry entry) {
     final held = _held.value[entry.agentId] ?? const [];
     _emit({
       ..._held.value,
@@ -44,7 +41,7 @@ final class JobReporter {
     });
 
     _requester.noteRunningInBackground(entry.runningInBackground);
-    final receipt = _Receipt(entry, registration);
+    final receipt = _Receipt(_report(entry), entry.registration);
     _receipts[entry.identity] = receipt;
     unawaited(_deliver(receipt));
   }
@@ -57,11 +54,11 @@ final class JobReporter {
 
   Future<void> _save(_Receipt receipt) async {
     try {
-      final report = receipt.report ??= await _report(receipt.entry);
+      final report = await receipt.report;
       final result = await _requester.deliverReport(report);
-      if (result is JobSaveFailed) return;
+      if (!result.complete) return;
       _receipts.remove(report.identity);
-      receipt.registration?.release();
+      receipt.registration.release();
     } on Object {
       // The same receipt remains owed after a failed handoff to storage.
     }
@@ -77,8 +74,7 @@ final class JobReporter {
     final next = {..._held.value}..remove(entry.agentId);
     if (remaining.isNotEmpty) next[entry.agentId] = remaining;
     _emit(next);
-    final bytes =
-        entry.call.name == 'bash' || outcome.contribution is RecordContribution
+    final bytes = entry.recordsOutput(outcome.contribution)
         ? await _records.extent(entry.identity)
         : null;
     return JobReport(
@@ -96,9 +92,8 @@ final class JobReporter {
 }
 
 final class _Receipt {
-  _Receipt(this.entry, this.registration);
-  final JobEntry entry;
-  final ToolRegistration? registration;
-  JobReport? report;
+  _Receipt(this.report, this.registration);
+  final Future<JobReport> report;
+  final ToolRegistration registration;
   Future<void>? saving;
 }

@@ -121,9 +121,8 @@ class ShellUseCase implements PreparingResponder {
     _ => null,
   };
 
-  Future<Job> _run(_ShellLaunch plan) async {
+  Future<Job> _run(_ShellLaunch plan, _Authorized launch) async {
     final invocation = plan.invocation;
-    if (plan.cancelled) return Job.failed('Launch cancelled.');
     if (repository.runningSingleUseShells >= concurrentAgentShells) {
       return Job.failed(
         'Already running $concurrentAgentShells shells, which is as many as '
@@ -132,28 +131,25 @@ class ShellUseCase implements PreparingResponder {
     }
 
     final recording = await repository.prepareRecording(invocation.outputPath);
-    final grant = invocation.dispatch;
-    if (grant != null) await grant.resumed;
-    if (plan.cancelled || grant?.current == false) {
+    await plan.resumed;
+    if (!plan.current) {
       await recording.close();
       return Job.failed('Launch cancelled.');
     }
-    final context = plan.context;
-    final decision = context == null
+    final decision = launch.outside == null
         ? await sandboxes.confine()
-        : context.matches(
-            sandboxes.commandContext(plan.request.workingDirectory),
-          )
-        ? const Unconfined()
-        : const ConfinementRefused('The approved launch context changed.');
-    if (grant != null) await grant.resumed;
-    final cancelled = plan.cancelled || grant?.current == false;
-    if (cancelled ||
+        : const Unconfined();
+    await plan.resumed;
+    if (!plan.current ||
         repository.runningSingleUseShells >= concurrentAgentShells) {
       await recording.close();
       return Job.failed(
-        cancelled ? 'Launch cancelled.' : 'No free shell slot.',
+        plan.current ? 'No free shell slot.' : 'Launch cancelled.',
       );
+    }
+    if (!launch.matches(sandboxes)) {
+      await recording.close();
+      return Job.failed('The approved launch context changed.');
     }
     if (decision is ConfinementRefused) {
       await recording.close();
@@ -161,17 +157,19 @@ class ShellUseCase implements PreparingResponder {
     }
     final confinement = decision is Confined ? decision.sandbox : null;
 
-    // The repository records from open and reaps on settle, so the record is
-    // complete once the shell is gone.
     final session = await repository.openSingleUse(
-      plan.request.confinedBy(confinement),
+      launch.request.confinedBy(confinement),
       recording: recording,
       endingChars: invocation.maxOutputChars,
     );
     _calls.attach(invocation, session);
 
     final job = _ShellJob();
-    unawaited(_drive(job, session, invocation, confinement));
+    unawaited(
+      _drive(job, session, invocation, confinement).onError<Object>((error, _) {
+        job.complete(JobReleaseUnknown('Lost shell: $error'));
+      }),
+    );
     return job;
   }
 
@@ -189,7 +187,6 @@ class ShellUseCase implements PreparingResponder {
       job.stopRequested,
     ]);
 
-    // Once handed back, whatever it settles to is a report, not its answer.
     var reply = ShellReply.answer;
     final exclusive = requiresGpu(invocation);
     if (exclusive) {
@@ -374,25 +371,25 @@ final class _ShellLaunch implements PreparedInvocation {
   _ShellLaunch(this.owner, this.invocation);
   final ShellUseCase owner;
   final ToolCallInvocation invocation;
-  late final ShellSessionRequest request;
-  _LaunchPhase phase = _LaunchPhase.created;
-  CommandContext? context;
-  String? pendingId;
-  bool get cancelled => phase == _LaunchPhase.cancelled;
+  _Permission _permission = _Stage.fresh;
+
+  Future<void> get resumed => invocation.dispatch?.resumed ?? Future.value();
+  bool get current =>
+      _permission == _Stage.launching && (invocation.dispatch?.current ?? true);
 
   @override
   Future<JobFailed?> authorize() async {
-    if (phase != _LaunchPhase.created) {
+    if (_permission != _Stage.fresh) {
       return const JobFailed('Invalid launch.');
     }
-    phase = _LaunchPhase.authorizing;
+    _permission = _Stage.denied;
     final command = invocation.arguments['command'];
     if (command is! String ||
         command.trim().isEmpty ||
         command.contains('\x00')) {
       return const JobFailed('$bashName requires a non-empty "command".');
     }
-    request = ShellSessionRequest.agentShell(
+    final request = ShellSessionRequest.agentShell(
       environment: owner.environment,
       command: command,
       rows: _agentShellRows,
@@ -419,7 +416,8 @@ final class _ShellLaunch implements PreparedInvocation {
         );
       }
       final queue = owner.approvals;
-      final id = pendingId = queue.nextId();
+      final id = queue.nextId();
+      _permission = _AwaitingApproval(id);
       final answer = await queue.enqueue(
         CommandApproval(
           id: id,
@@ -431,37 +429,58 @@ final class _ShellLaunch implements PreparedInvocation {
         ),
         dispatch: invocation.dispatch,
       );
-      pendingId = null;
-      if (cancelled || answer != ApprovalAnswer.allowed) {
+      if (_permission is! _AwaitingApproval ||
+          answer != ApprovalAnswer.allowed) {
+        _permission = _Stage.denied;
         return JobFailed(switch (answer) {
           ApprovalAnswer.declined => 'The user denied this command.',
           ApprovalAnswer.unavailable => 'Command approval is unavailable.',
           _ => 'Command approval cancelled.',
         });
       }
-      context = snapshot;
+      _permission = _Authorized(request, outside: snapshot);
+    } else {
+      _permission = _Authorized(request);
     }
-    phase = _LaunchPhase.authorized;
     return null;
   }
 
   @override
   void cancel() {
-    phase = _LaunchPhase.cancelled;
-    if (pendingId case final id?) owner.approvals.withdraw(id);
+    final previous = _permission;
+    _permission = _Stage.denied;
+    if (previous case _AwaitingApproval(:final id)) {
+      owner.approvals.withdraw(id);
+    }
   }
 
   @override
   Future<Job> launch() async {
-    if (phase != _LaunchPhase.authorized) {
-      return Job.failed('Launch not authorized.');
-    }
-    phase = _LaunchPhase.consumed;
-    return owner._run(this);
+    final grant = _permission;
+    if (grant is! _Authorized) return Job.failed('Launch not authorized.');
+    _permission = _Stage.launching;
+    return owner._run(this, grant);
   }
 }
 
-enum _LaunchPhase { created, authorizing, authorized, consumed, cancelled }
+sealed class _Permission {}
+
+enum _Stage implements _Permission { fresh, denied, launching }
+
+final class _AwaitingApproval implements _Permission {
+  const _AwaitingApproval(this.id);
+  final String id;
+}
+
+final class _Authorized implements _Permission {
+  const _Authorized(this.request, {this.outside});
+  final ShellSessionRequest request;
+  final CommandContext? outside;
+
+  bool matches(SandboxRepository sandboxes) =>
+      outside?.matches(sandboxes.commandContext(request.workingDirectory)) ??
+      true;
+}
 
 /// A [Job] whose work is a shell session.
 final class _ShellJob implements Job {

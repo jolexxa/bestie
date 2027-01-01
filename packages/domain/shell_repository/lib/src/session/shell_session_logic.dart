@@ -199,7 +199,7 @@ final class ShellSessionLogic extends LogicBlock<ShellSessionState> {
         if (result case TerminalSpawnSucceeded(:final terminal)) {
           await terminal.close();
         }
-      }, onError: (Object _) {});
+      });
     }
   }
 }

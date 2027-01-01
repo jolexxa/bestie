@@ -29,9 +29,7 @@ Map<String, Object?> labelArgumentsFor(
 
 /// [value] as a label shows it: flattened to one line, then shaped by
 /// [modifier]. A missing value renders empty.
-///
-/// Modifiers: `basename`, `host`, `quoted`, `truncate`, `lower`. One that
-/// cannot apply leaves the flattened value as is.
+/// Unsupported modifiers leave the flattened value unchanged.
 String resolveLabelArgument(Object? value, String? modifier, {String? name}) {
   if (modifier == 'flag') {
     return name != null && (value == true || value == 'true') ? '[$name] ' : '';

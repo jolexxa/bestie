@@ -9,6 +9,8 @@ import 'package:tools_use_case/src/routing/job_reporter.dart';
 
 class _Records extends Mock implements ToolRecordIndex {}
 
+class _Registration extends Mock implements ToolRegistration {}
+
 class _MockToolRequester extends Mock implements ToolRequester {}
 
 const _call = ToolCallDefault(id: 'call-1', name: 'search', arguments: {});
@@ -252,6 +254,7 @@ JobEntry _entry(ToolCall call, Job job, {String agentId = 'agent'}) => JobEntry(
     callId: call.id,
   ),
   job: job,
+  registration: _Registration(),
 );
 
 const _definition = ToolDefinition(

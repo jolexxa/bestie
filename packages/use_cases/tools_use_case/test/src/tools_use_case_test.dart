@@ -48,6 +48,8 @@ class _Platform extends Mock implements OSPlatformRepository {}
 
 class _Registration extends Mock implements ToolRegistration {}
 
+class _Preparing extends Mock implements PreparingResponder {}
+
 void main() {
   setUpAll(() => registerFallbackValue(_request(_read)));
 
@@ -213,6 +215,34 @@ void main() {
     expect(await host.drain(), isA<JobsUnresolved>());
     verify(() => agents.deliverReport(any())).called(1);
   });
+
+  test(
+    'a preparation failure releases the claim without launching a job',
+    () async {
+      final request = _request(_search);
+      registerFallbackValue(
+        ToolCallInvocation(
+          identity: request.identity,
+          toolName: request.call.name,
+          outputPath: request.outputPath,
+          maxOutputChars: request.maxOutputChars,
+          arguments: request.call.arguments,
+        ),
+      );
+      final responder = _Preparing();
+      when(() => responder.definitions).thenReturn(ToolDefinitions([_search]));
+      when(() => responder.requiresGpu(any())).thenReturn(false);
+      when(() => responder.prepare(any())).thenThrow(StateError('unavailable'));
+      final host = useCaseWith([responder]);
+      final claim = _Registration();
+      when(() => agents.claim(request)).thenReturn(claim);
+      requests.add(request);
+      expect(await request.response, isA<ToolCallFailed>());
+      expect(await host.drain(), isA<JobsDrained>());
+      verify(claim.release).called(1);
+      verifyNever(() => responder.respond(any()));
+    },
+  );
 
   test('a request no longer owned by this session never runs', () async {
     when(() => agents.claim(any())).thenReturn(null);

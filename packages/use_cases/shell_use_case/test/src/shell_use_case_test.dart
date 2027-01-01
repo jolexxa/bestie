@@ -1331,6 +1331,17 @@ void main() {
       });
     });
 
+    test('a failed close cannot confirm shell release', () async {
+      final shell = liveShell();
+      when(
+        () => repository.close(shell.session.id),
+      ).thenThrow(StateError('transport lost'));
+      final job = await useCaseWith().respond(_invocation());
+      job.stop();
+      expect(await job.settled, isA<JobReleaseUnknown>());
+      shell.exiting.complete(const ProcessExited(1));
+    });
+
     test('unverified teardown never reports a successful release', () async {
       final shell = liveShell(released: false);
       final job = await useCaseWith().respond(_invocation(exclusive: true));
@@ -1876,7 +1887,9 @@ void main() {
 
     test('a displaced page cannot answer an outstanding read', () async {
       final useCase = useCaseWith();
-      final reader = _reading(arguments: {'offset': 9});
+      final grant = _Dispatch();
+      when(() => grant.resumed).thenAnswer((_) async {});
+      final reader = _reading(arguments: {'offset': 9}, dispatch: grant);
       ToolOutput? lookup() => outputs.lookup(
         'agent-1',
         'call-1',
@@ -1911,6 +1924,7 @@ void main() {
       );
       expect((await result).outcome, _failed(message: contains('No bash')));
       verify(lookup).called(2);
+      verify(() => grant.resumed).called(2);
       expect(readAs().path, _layout.toolOutput(producer));
     });
 
@@ -2179,6 +2193,7 @@ ToolCallInvocation _invocation({
 );
 
 ToolCallInvocation _reading({
+  ToolDispatch? dispatch,
   String id = 'call-1',
   Map<String, Object?> arguments = const {},
   int maxOutputChars = 4000,
@@ -2189,6 +2204,7 @@ ToolCallInvocation _reading({
     responseId: 'r',
     callId: 'call-2',
   ),
+  dispatch: dispatch,
   toolName: bashReadName,
   outputPath: _outputPath('call-2'),
   maxOutputChars: maxOutputChars,
