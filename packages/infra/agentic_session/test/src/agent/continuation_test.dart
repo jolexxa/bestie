@@ -13,14 +13,28 @@ import 'agent_test_support.dart';
 
 class _Client extends Mock implements CompletionClient {}
 
+class _Context extends Mock implements CallContext {}
+
+const _read = ToolDefinition(
+  name: 'read',
+  parameters: {'type': 'object'},
+  liveArguments: {'after'},
+  description: 'Read',
+  onProgress: '',
+  onSuccess: '',
+  onError: '',
+);
+
 void main() {
   setUpAll(() {
     registerFallbacks();
+    registerFallbackValue(ToolDefinitions());
     registerFallbackValue(const CompletionRequest(model: '', messages: []));
     registerFallbackValue(CancellationToken.none);
   });
 
   late AgentSession session;
+  late MockPendingToolCalls tools;
   late AgenticSession history;
   late List<StreamController<CompletionEvent>> streams;
   late List<CompletionRequest> requests;
@@ -51,9 +65,9 @@ void main() {
     addTearDown(runtime.dispose);
     const options = TurnOptions.baseline('test');
     final started = await runtime.startPrimary(
-      config: options.toAgentConfig(compactionRatio: 0.5, tools: const []),
+      config: options.toAgentConfig(compactionRatio: 0.5, tools: const [_read]),
     );
-    final tools = MockPendingToolCalls();
+    tools = MockPendingToolCalls();
     when(() => tools.progress).thenAnswer((_) => const Stream.empty());
     history = openTestSession(MockConversationStore());
     addTearDown(history.close);
@@ -68,7 +82,7 @@ void main() {
         )..attach(
           (started as StartPrimaryStarted).agent,
           options: options,
-          toolDefinitions: ToolDefinitions([]),
+          toolDefinitions: ToolDefinitions([_read]),
           compactionPromptContentBuilder:
               const FixedCompactionPromptContentBuilder(
                 testCompactionPromptContent,
@@ -88,6 +102,71 @@ void main() {
     await stream.close();
     await pump();
   }
+
+  test(
+    'only execution sees the original cursor',
+    () async {
+      final live = _Context();
+      when(() => live.text).thenReturn('next page cursor');
+      when(() => tools.answer(any())).thenAnswer((invocation) async {
+        final call = invocation.positionalArguments.single as String;
+        when(() => live.callId).thenReturn(call);
+        session.bindContext(live);
+        return ToolCallSucceeded(
+          callId: call,
+          toolName: 'read',
+          content: 'page',
+        );
+      });
+      when(() => tools.join(any())).thenAnswer((_) async => []);
+      final stream = streams.single
+        ..add(
+          const CompletionToolCallEmitted(
+            CompletionToolCall(
+              id: 'wire',
+              name: 'read',
+              rawArguments: '{"after":"original cursor"}',
+            ),
+          ),
+        )
+        ..add(const CompletionFinished(CompletionStopReason.toolCalls));
+      await stream.close();
+      await pump();
+      final call =
+          verify(
+                () => tools.start(
+                  captureAny(),
+                  responseId: any(named: 'responseId'),
+                  definitions: any(named: 'definitions'),
+                  maxOutputChars: any(named: 'maxOutputChars'),
+                ),
+              ).captured.single
+              as ToolCall;
+      expect(call.arguments['after'], 'original cursor');
+      expect(requests, hasLength(2));
+      final messages = requests.last.messages;
+      final replay = messages.whereType<CompletionAssistantMessage>().single;
+      expect(replay.toolCalls.single.arguments, {'after': '[expired]'});
+      expect(
+        messages.whereType<CompletionUserMessage>().map((e) => e.text).join(),
+        contains('next page cursor'),
+      );
+      await complete('ok');
+      expect(
+        history.selected.value.entries.values
+            .whereType<MessageEntry>()
+            .expand((e) => e.entry.toolCallBlocks)
+            .single
+            .toolCall
+            .arguments,
+        replay.toolCalls.single.arguments,
+      );
+      final contexts = <LiveContext>{live};
+      final outside = RequiredInputs.inWindow(contexts, const []);
+      expect(outside.messages, isEmpty);
+      expect(contexts, isEmpty);
+    },
+  );
 
   test(
     'steering waits for retained text and admits the new message once',

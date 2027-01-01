@@ -56,7 +56,7 @@ abstract interface class SubmissionContext {
   Future<StepAdmission> admit(TranscriptEntryId stepId);
 
   /// Rebuild these inputs at every ordinary handoff, including fallback.
-  SubmissionRequirements get requirements;
+  SubmissionRequirements requirements(List<TranscriptEntry> window);
 
   /// [activeIds] identifies the history still visible to this submission.
   List<TranscriptEntry> pending(Iterable<TranscriptEntryId> activeIds);

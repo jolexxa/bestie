@@ -529,12 +529,13 @@ final class CompletionAgentRuntime implements AgentRuntime, AgentRuntimeHost {
           // Image recovery rebuilds the same step with required content only.
           final retry = plannedStep == work.stepId;
           plannedStep = work.stepId;
+          final window = logic.value.data.transcript.activeWindow;
           final entries = retry || context == null
               ? const <TranscriptEntry>[]
               : context.pending(
-                  logic.value.data.transcript.activeWindow.map((e) => e.id),
+                  window.map((e) => e.id),
                 );
-          final required = context?.requirements;
+          final required = context?.requirements(window);
           final result = await planner.plan(
             work.request,
             contextWindow: contextWindow,
@@ -569,7 +570,7 @@ final class CompletionAgentRuntime implements AgentRuntime, AgentRuntimeHost {
     final token = turn.beginWork();
     final required = turn.logic.value.data.step == null
         ? null
-        : context?.requirements;
+        : context?.requirements(turn.logic.value.data.transcript.activeWindow);
     turn.subscription = client
         .complete(
           work.request.withRequirements(required),

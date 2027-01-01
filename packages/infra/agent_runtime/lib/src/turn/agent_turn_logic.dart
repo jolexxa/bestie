@@ -521,8 +521,8 @@ final class StreamingState extends ReceivingState {
     switch (mapping) {
       case InvalidCall(:final reason):
         return fail(AgentRunFailureReason.loopFailed, reason);
-      case VerifiedCall(:final call):
-        step.addToolCall(call, at: at, tokens: tokens);
+      case VerifiedCall(:final call, :final definition):
+        step.addToolCall(call, definition: definition, at: at, tokens: tokens);
     }
     return toSelf();
   }

@@ -14,7 +14,8 @@ sealed class ToolCallMapping {
 }
 
 final class VerifiedCall extends ToolCallMapping {
-  const VerifiedCall(this.call);
+  const VerifiedCall(this.call, this.definition);
+  final ToolDefinition definition;
   final ToolCall call;
 }
 
@@ -62,6 +63,7 @@ ToolCallMapping toToolCall(
       name: call.name,
       arguments: Map.unmodifiable(arguments),
     ),
+    definition,
   );
 }
 

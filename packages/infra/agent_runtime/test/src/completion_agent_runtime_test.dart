@@ -26,11 +26,12 @@ ToolReply _reply(String callId) => ToolReply(
 );
 
 _MockContext _context([List<TranscriptEntry> entries = const []]) {
+  registerFallbackValue(const <TranscriptEntry>[]);
   final context = _MockContext();
   final required = _Requirements();
   when(() => required.current).thenReturn(true);
   when(() => required.messages).thenReturn(const []);
-  when(() => context.requirements).thenReturn(required);
+  when(() => context.requirements(any())).thenReturn(required);
   registerFallbackValue(TranscriptEntryId.v7());
   registerFallbackValue(const <TranscriptEntryId>[]);
   when(() => context.pending(any())).thenReturn(const []);
@@ -416,9 +417,9 @@ void main() {
             [full],
             _textReply('done'),
           ]);
-        final required = context.requirements;
+        final required = context.requirements(const []);
         var count = 0;
-        when(() => context.requirements).thenAnswer((_) {
+        when(() => context.requirements(any())).thenAnswer((_) {
           when(
             () => required.messages,
           ).thenReturn([if (++count > 2) 'new' else 'old']);
@@ -455,7 +456,7 @@ void main() {
       'a revoked required input stops transmission after planning',
       () async {
         final harness = _Harness()..serveReplies([_textReply('unreachable')]);
-        final required = context.requirements;
+        final required = context.requirements(const []);
         when(() => required.current).thenReturn(false);
         final started = await harness.startPrimary();
         await started.agent.run(base, context: context);

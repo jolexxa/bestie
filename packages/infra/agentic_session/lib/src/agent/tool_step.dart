@@ -29,12 +29,19 @@ final class _ToolStep {
     final sealed = await attempt.seal(rows).settledWrite();
     if (sealed is! Committed) return _ToolFailure.request;
     await phase.owner._session.resumed;
-    if (!active || !attempt.dispatchGroup(calls)) return _ToolFailure.displaced;
+    final definitions = phase.driver.toolDefinitions;
+    final historical = [
+      for (final call in calls)
+        definitions.definitionFor(call.name)?.historical(call) ?? call,
+    ];
+    if (!active || !attempt.dispatchGroup(historical)) {
+      return _ToolFailure.displaced;
+    }
     for (final call in calls) {
       tools.start(
         call,
         responseId: attempt.responseId,
-        definitions: phase.driver.toolDefinitions,
+        definitions: definitions,
         maxOutputChars: limit,
       );
     }

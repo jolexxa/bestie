@@ -2054,16 +2054,16 @@ void main() {
         repository.approvalChanged(active);
         await pump();
         final context = contextOf(voice);
-        final sample = context.requirements;
+        final sample = context.requirements(const []);
         expect(sample.messages.single, contains('approval pending'));
         expect(sample.current, isTrue);
         expect(repository.sessionFor(id)!.transcript.entries, isEmpty);
         when(() => active.current).thenReturn(false);
         expect(sample.current, isFalse);
-        expect(context.requirements.messages, isEmpty);
+        expect(context.requirements(const []).messages, isEmpty);
         expect((await page(id)).activity, contains('Approval: none'));
         repository.approvalChanged();
-        expect(context.requirements.messages, isEmpty);
+        expect(context.requirements(const []).messages, isEmpty);
       },
     );
 
@@ -2210,8 +2210,14 @@ void main() {
       await _spawn(repository);
       await pump();
       final child = contextOf(subagent);
-      expect(child.requirements.messages.single, contains('current policy'));
-      expect(parent.requirements.messages, child.requirements.messages);
+      expect(
+        child.requirements(const []).messages.single,
+        contains('current policy'),
+      );
+      expect(
+        parent.requirements(const []).messages,
+        child.requirements(const []).messages,
+      );
       final initialChild = child.pending(const []);
       expect(child.launch(initialChild), isTrue);
       expect(await child.accept(initialChild), isTrue);

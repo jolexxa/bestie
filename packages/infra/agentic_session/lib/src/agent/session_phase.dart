@@ -106,8 +106,8 @@ final class _Submission implements SubmissionContext {
   }
 
   @override
-  SubmissionRequirements get requirements =>
-      RequiredInputs(_phase?.owner._required ?? const {});
+  SubmissionRequirements requirements(List<TranscriptEntry> window) =>
+      RequiredInputs.inWindow(_phase?.owner._required ?? const {}, window);
 
   @override
   List<TranscriptEntry> pending(Iterable<TranscriptEntryId> activeIds) =>

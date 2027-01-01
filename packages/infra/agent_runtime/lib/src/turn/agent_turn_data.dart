@@ -120,6 +120,7 @@ final class StepFrame {
   /// delta opens a fresh block.
   TranscriptBlockId addToolCall(
     ToolCall toolCall, {
+    required ToolDefinition definition,
     required DateTime at,
     int? tokens,
   }) {
@@ -128,7 +129,7 @@ final class StepFrame {
     blocks.add(
       TranscriptToolCallBlock(
         id: id,
-        toolCall: toolCall,
+        toolCall: definition.historical(toolCall),
         stat: BlockStat(startedAt: _lastEndedAt ?? at, endedAt: at),
       ),
     );

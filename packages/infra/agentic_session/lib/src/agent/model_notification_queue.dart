@@ -1,5 +1,5 @@
 import 'package:agent_runtime_protocol/agent_runtime_protocol.dart'
-    show SubmissionRequirements;
+    show SubmissionRequirements, TranscriptEntry;
 import 'package:clock/clock.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:uuid/uuid.dart';
@@ -102,11 +102,32 @@ abstract interface class LiveContext {
   String? get text;
 }
 
+/// Required only while the originating tool result is in the prompt.
+abstract interface class CallContext implements LiveContext {
+  String get callId;
+}
+
 /// Re-read the authoritative value at handoff. A changed binding invalidates
 /// the frozen request even when all its optional content was omitted.
 final class RequiredInputs implements SubmissionRequirements {
   RequiredInputs(this._sources)
     : _snapshot = {for (final source in _sources) source: source.text};
+
+  factory RequiredInputs.inWindow(
+    Set<LiveContext> sources,
+    List<TranscriptEntry> window,
+  ) {
+    if (sources.any((source) => source is CallContext)) {
+      final active = {
+        for (final entry in window)
+          for (final block in entry.toolResponseBlocks) block.response.callId,
+      };
+      sources.removeWhere(
+        (source) => source is CallContext && !active.contains(source.callId),
+      );
+    }
+    return RequiredInputs(sources);
+  }
 
   final Set<LiveContext> _sources;
   final Map<LiveContext, String?> _snapshot;

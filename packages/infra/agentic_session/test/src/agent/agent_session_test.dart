@@ -552,7 +552,7 @@ void main() {
     await pump();
     expect(handedToRun!.entries, isEmpty);
     expect(session.transcript.entries, isEmpty);
-    final required = context!.requirements;
+    final required = context!.requirements(const []);
     expect(required.messages.single, contains('awaiting consent'));
     expect(required.current, isTrue);
     expect(context!.pending(const []), isEmpty);
@@ -563,7 +563,7 @@ void main() {
     expect(session.transcript.entries, isEmpty);
     when(() => source.text).thenReturn(null);
     expect(required.current, isFalse);
-    expect(context!.requirements.messages, isEmpty);
+    expect(context!.requirements(const []).messages, isEmpty);
     session.unbindContext(source);
     expect(required.current, isFalse);
   });
