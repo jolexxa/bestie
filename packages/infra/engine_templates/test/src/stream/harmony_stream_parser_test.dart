@@ -126,6 +126,35 @@ void main() {
       expect(outputs.whereType<ModelToolCallUnparsed>().single.name, 'search');
     });
 
+    test('a channel change interrupts a call and clears its routing', () {
+      final chunks = chunksFromString(
+        '<|channel|>commentary to=functions.search '
+        'json<|message|>{"q":"dart"}<|channel|>commentary<|message|>Still '
+        'looking.<|end|>',
+        chunkSize: 5,
+      );
+      final outputs = parser.parseAll(chunks).toList();
+
+      expect(outputs.whereType<ModelToolCallOutput>(), isEmpty);
+      final attempt = outputs.whereType<ModelToolCallUnparsed>().single;
+      expect(attempt.name, 'search');
+      expect(attempt.rawText, '{"q":"dart"}');
+      expect(
+        outputs.whereType<ModelTextDelta>().map((d) => d.text).join(),
+        'Still looking.',
+      );
+    });
+
+    test('a call terminator without a routed body fails closed', () {
+      final chunks = chunksFromString(
+        '<|channel|>commentary to=functions.search<|call|>',
+      );
+      final outputs = parser.parseAll(chunks).toList();
+
+      expect(outputs.whereType<ModelToolCallOutput>(), isEmpty);
+      expect(outputs.whereType<ModelToolCallUnparsed>(), hasLength(1));
+    });
+
     test('handles analysis followed by final channel', () async {
       final stream = chunksFromString(
         '<|channel|>analysis<|message|>Thinking...<|end|>'

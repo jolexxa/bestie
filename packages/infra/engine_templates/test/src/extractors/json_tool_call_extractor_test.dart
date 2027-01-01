@@ -48,6 +48,15 @@ void main() {
       expect(calls.single.arguments['q'], 'test');
     });
 
+    test('a nested function ID participates in duplicate detection', () {
+      const nested =
+          '{"function":{"id":"call-42","name":"search","arguments":{}}}';
+      const flat = '{"id":"call-42","name":"lookup","arguments":{}}';
+
+      expect(extractor.extract(nested).single.id, 'call-42');
+      expect(extractor.extract('[$nested,$flat]'), isEmpty);
+    });
+
     test('double-decodes string arguments', () {
       const text = r'{"name": "search", "arguments": "{\"query\": \"cows\"}"}';
       final calls = extractor.extract(text);

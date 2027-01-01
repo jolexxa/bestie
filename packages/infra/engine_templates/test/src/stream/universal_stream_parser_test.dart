@@ -574,6 +574,24 @@ void main() {
         },
       );
 
+      test('the stop token can close a bare function call', () {
+        final session = makeParser().start(knownToolNames: {'list_files'});
+        final outputs = [
+          ...session.add(
+            const StreamChunk(
+              text: '<function=list_files><parameter=path>/tmp</parameter>',
+              tokenCountDelta: 0,
+            ),
+          ),
+          ...session.finish(endToken: '</function>'),
+        ];
+
+        expect(outputs.whereType<ModelToolCallUnparsed>(), isEmpty);
+        final call = outputs.whereType<ModelToolCallOutput>().single.call;
+        expect(call.name, 'list_files');
+        expect(call.arguments, {'path': '/tmp'});
+      });
+
       test(
         'bare <function=…> with unregistered name fails',
         () async {
