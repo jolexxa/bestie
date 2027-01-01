@@ -23,29 +23,35 @@ void main() {
     expect(revision.waiting('peer'), isEmpty);
   });
 
-  test('verification after admission stays evidence without redelivery', () {
-    final revision = _root.append(
-      id: 'later',
-      operations: [
-        _report('unknown', unknown: true),
-        PositionChanged(
-          id: 'input',
-          agentId: 'primary',
-          previousId: null,
-          admission: Admission(
-            preRevisionId: 'before',
-            consumed: {'unknown'},
-          ),
-        ),
-        _report('verified'),
-      ],
+  for (final late in [false, true]) {
+    test(
+      'verification cannot redeliver the admitted observation, late=$late',
+      () {
+        final revision = _root.append(
+          id: 'later',
+          operations: [
+            _report('unknown', unknown: true),
+            if (!late) _report('verified'),
+            PositionChanged(
+              id: 'input',
+              agentId: 'primary',
+              previousId: null,
+              admission: Admission(
+                preRevisionId: 'before',
+                consumed: {'unknown'},
+              ),
+            ),
+            if (late) _report('verified'),
+          ],
+        );
+        expect(revision.waiting('primary'), isEmpty);
+        final reports = revision.operations.whereType<ReportDelivery>();
+        expect(reports.map((item) => item.id), ['unknown', 'verified']);
+        expect(reports.first.report.unknown, isTrue);
+        expect(reports.last.report.succeeded, isTrue);
+      },
     );
-    expect(revision.waiting('primary'), isEmpty);
-    final reports = revision.operations.whereType<ReportDelivery>();
-    expect(reports.map((item) => item.id), ['unknown', 'verified']);
-    expect(reports.first.report.unknown, isTrue);
-    expect(reports.last.report.succeeded, isTrue);
-  });
+  }
 
   test('retry reuses input, never the response or the earlier target', () {
     final original = PositionChanged(

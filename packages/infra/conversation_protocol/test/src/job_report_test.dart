@@ -101,6 +101,15 @@ void main() {
     expect(restored.succeeded, isFalse);
     expect(restored.cancelled, isFalse);
     expect(composeJobReportText([restored]), contains('status="unknown"'));
+    final verified = restored.copyWith(succeeded: true, unknown: false);
+    expect(verified.resolves(restored), isTrue);
+    expect(verified.resolves(verified), isFalse);
+    expect(restored.resolves(restored), isFalse);
+    expect(verified.copyWith(toolName: 'other').resolves(restored), isFalse);
+    expect(
+      verified.copyWith.identity(responseId: 'old').resolves(restored),
+      isFalse,
+    );
   });
 
   test('keeps what the job produced for the user, however it ended', () {

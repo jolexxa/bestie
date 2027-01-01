@@ -153,9 +153,7 @@ final class SessionRevision {
         );
         final previous = pending[slot];
         if (previous is ReportDelivery &&
-            (consumed.contains(previous.id) ||
-                !previous.report.unknown ||
-                operation.report.unknown)) {
+            !operation.report.resolves(previous.report)) {
           continue;
         }
         pending[slot] = operation;
@@ -163,7 +161,13 @@ final class SessionRevision {
         pending[operation.id] = operation;
       }
     }
-    return pending.values.where((item) => !consumed.contains(item.id));
+    // Admission can record the original observation after its resolution
+    // has arrived. Either receipt consumes the same delivery slot.
+    return pending.entries
+        .where(
+          (e) => !consumed.contains(e.key) && !consumed.contains(e.value.id),
+        )
+        .map((e) => e.value);
   }
 }
 

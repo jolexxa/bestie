@@ -167,7 +167,7 @@ final class SessionWriter {
         final previous = _index._reports[report.callId];
         if (previous != null) {
           if (previous.report == report) return const Committed();
-          if (!previous.report.unknown || report.unknown) {
+          if (!report.resolves(previous.report)) {
             return const WriteConflict();
           }
         }

@@ -81,6 +81,49 @@ void main() {
   Future<Rewound> rewind() async =>
       await session.rewindTo(session.targets.last) as Rewound;
 
+  test('a rolled back settlement holds only its own assignment', () async {
+    const message = AgentMessage(
+      from: 'p',
+      name: primaryAgentName,
+      body: TextBody('go'),
+    );
+    await session.deliver(
+      'alice',
+      message: message,
+      opens: const WorkerAssignment(id: 'task', name: 'ALICE'),
+    );
+    final worker = await begin('act', agent: 'alice', assignment: 'task');
+    when(
+      () => store.commit(any()),
+    ).thenAnswer((_) async => const RolledBack('full'));
+    final done = worker.finish(HistoryOutcome.completed).settledWrite();
+    await session.needsSave.firstWhere((pending) => pending);
+    final pending = session.pendingSaves.value;
+    expect(pending.ids, session.failedWriteIds);
+    expect(pending.affects('alice'), isTrue);
+    expect(pending.affects('p'), isFalse);
+    when(
+      () => store.commit(any()),
+    ).thenAnswer((_) async => const Committed());
+    expect(
+      await session.stopAssignment('alice', 'task'),
+      isA<WriteConflict>(),
+    );
+    expect(
+      await session.deliver(
+        'alice',
+        message: message,
+        targetAssignmentId: 'task',
+      ),
+      isA<WriteConflict>(),
+    );
+    final parent = await begin('independent');
+    expect(await parent.finish(HistoryOutcome.completed), isA<Committed>());
+    expect(await session.retryPending(), isTrue);
+    expect(await done, isA<Committed>());
+    expect(session.pendingSaves.value.affects('alice'), isFalse);
+  });
+
   test('the exact stop call governs a worker with a pending join', () async {
     await session.deliver(
       'alice',
@@ -105,10 +148,23 @@ void main() {
       await session.stopAssignment('alice', 'other'),
       isA<WriteConflict>(),
     );
-    expect(
-      await session.stopAssignment('alice', 'task', caller: caller),
-      isA<Committed>(),
-    );
+    when(
+      () => store.commit(any()),
+    ).thenAnswer((_) async => const RolledBack('full'));
+    final stopping = session
+        .stopAssignment('alice', 'task', caller: caller)
+        .settledWrite();
+    await session.needsSave.firstWhere((pending) => pending);
+    final blocked = session.pendingSaves.value;
+    expect(blocked.affects('p'), isTrue);
+    expect(blocked.affects('alice'), isTrue);
+    expect(await session.stopAssignment('alice', 'task'), isA<WriteConflict>());
+    when(() => store.commit(any())).thenAnswer((invocation) async {
+      writes.add(invocation.positionalArguments.single as SessionChange);
+      return const Committed();
+    });
+    expect(await session.retryPending(), isTrue);
+    expect(await stopping, isA<Committed>());
     expect(await session.stopAssignment('alice', 'task'), isA<WriteConflict>());
     final accepted = writes.last.revision.changes.single as AssignmentStop;
     final decoded =
@@ -346,6 +402,7 @@ void main() {
       ).thenAnswer((_) async => const RolledBack('full'));
       final delayed = await session.saveReport(report);
       expect(delayed, isA<RolledBack>());
+      expect(session.pendingSaves.value.affects('p'), isFalse);
       expect(session.reportOrigin(identity), isNull);
       expect(await session.saveReport(report), isA<WriteConflict>());
       when(
@@ -905,6 +962,9 @@ void main() {
       ).thenAnswer((_) async => const CommitUnknown('lost'));
       final input = begin('hello');
       await session.needsSave.firstWhere((pending) => pending);
+      final pending = session.pendingSaves.value;
+      expect(pending.uncertainId, pending.ids.single);
+      expect(pending.affects('alice'), isTrue);
       expect(history().isEmpty, isTrue);
       when(
         () => store.reconcile(any()),

@@ -320,30 +320,61 @@ void main() {
     expect(opened.close(), isA<ConversationClosed>());
   });
 
-  test('a known job result is never replaced with uncertainty', () async {
-    prepare();
-    final known = ReportDelivery(
-      id: 'report',
-      agentId: 'primary',
-      producerId: 'job',
-      recipientId: 'primary',
-      report: const DeliveredJobReport(
-        identity: ToolCallIdentity(
-          conversationId: 'saved',
-          agentId: 'primary',
-          responseId: 'attempt',
-          callId: 'C',
-        ),
-        toolName: 'shell',
-        succeeded: true,
-        body: 'completed',
+  ReportDelivery report(
+    String id, {
+    bool unknown = false,
+    String producer = 'job',
+  }) => ReportDelivery(
+    id: id,
+    agentId: 'primary',
+    producerId: producer,
+    recipientId: 'primary',
+    report: DeliveredJobReport(
+      identity: const ToolCallIdentity(
+        conversationId: 'saved',
+        agentId: 'primary',
+        responseId: 'attempt',
+        callId: 'C',
       ),
-    );
-    when(store.read).thenAnswer((_) async => _interrupted(extra: [known]));
-    when(() => store.commit(any())).thenAnswer((_) async => const Committed());
-    final opened = await catalog.open('saved') as ConversationOpened;
-    expect(opened.restored.revision.waiting('primary').single, same(known));
-    expect(opened.close(), isA<ConversationClosed>());
+      toolName: 'shell',
+      unknown: unknown,
+      succeeded: !unknown,
+      body: unknown ? 'interrupted' : 'completed',
+    ),
+  );
+
+  for (final late in [false, true]) {
+    test('a known job result survives recovery, late=$late', () async {
+      prepare();
+      final known = report('resolved');
+      when(store.read).thenAnswer(
+        (_) async => _interrupted(
+          extra: [
+            if (late) report('lost', unknown: true),
+            known,
+          ],
+        ),
+      );
+      when(
+        () => store.commit(any()),
+      ).thenAnswer((_) async => const Committed());
+      final opened = await catalog.open('saved') as ConversationOpened;
+      expect(opened.restored.revision.waiting('primary').single, same(known));
+      expect(opened.close(), isA<ConversationClosed>());
+    });
+  }
+
+  test('recovery rejects a displaced or contradicted job receipt', () async {
+    prepare();
+    for (final receipts in [
+      [report('foreign', producer: 'known')],
+      [report('resolved'), report('lost', unknown: true)],
+      [report('lost', unknown: true), report('again', unknown: true)],
+    ]) {
+      when(store.read).thenAnswer((_) async => _interrupted(extra: receipts));
+      expect(await catalog.open('saved'), isA<ConversationUnavailable>());
+    }
+    verifyNever(() => store.commit(any()));
   });
 
   group('assignment recovery', () {

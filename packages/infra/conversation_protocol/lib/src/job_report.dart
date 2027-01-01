@@ -80,6 +80,13 @@ final class DeliveredJobReport with DeliveredJobReportMappable {
   bool get cancelled => status == DeliveredJobStatus.cancelled;
   bool get unknown => status == DeliveredJobStatus.unknown;
 
+  /// A verified outcome may replace uncertainty for this exact handoff once.
+  bool resolves(DeliveredJobReport previous) =>
+      previous.unknown &&
+      !unknown &&
+      identity == previous.identity &&
+      toolName == previous.toolName;
+
   final String body;
 
   /// What the job produced besides [body], shown to the user only.

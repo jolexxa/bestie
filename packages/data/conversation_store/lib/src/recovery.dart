@@ -11,6 +11,7 @@ final class _Recovery {
   final _results = <String, CallEvidence>{};
   final _steps = <String, PositionChanged>{};
   final _handoffs = <ToolCallIdentity, CallEvidence>{};
+  final _reports = <ToolCallIdentity, DeliveredJobReport>{};
   final _assignments = <String, _UnreportedAssignment>{};
   final DateTime _now = clock.now();
 
@@ -32,6 +33,7 @@ final class _Recovery {
       _changes.addAll(assignment.settle(_state, _ids));
     }
     for (final MapEntry(key: identity, value: result) in _handoffs.entries) {
+      if (_reports.containsKey(identity)) continue;
       _changes.add(
         ReportDelivery(
           id: _ids.v7(),
@@ -123,10 +125,16 @@ final class _Recovery {
               op.agentId != report.identity.agentId) {
             return const SessionUnreadable('Misdirected job report.');
           }
-          if (op.producerId == evidence?.id &&
-              evidence?.response.toolName == report.toolName) {
-            _handoffs.remove(report.identity);
+          if (evidence == null ||
+              op.producerId != evidence.id ||
+              evidence.response.toolName != report.toolName) {
+            return const SessionUnreadable('Unmatched job report.');
           }
+          final prior = _reports[report.identity];
+          if (prior != null && !report.resolves(prior)) {
+            return const SessionUnreadable('Conflicting job reports.');
+          }
+          _reports[report.identity] = report;
         case MessageDelivery(:final opens?):
           _assignments[opens.id] = _UnreportedAssignment(op);
         case MessageDelivery(:final message):
