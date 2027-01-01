@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:agentic_session/agentic_session.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
+import 'package:conversation_store/src/conversation_catalog.dart';
 import 'package:conversation_store/src/migrations.dart';
 import 'package:crypto/crypto.dart';
 import 'package:intentions/intentions.dart';
@@ -13,7 +14,7 @@ part 'read_session.dart';
 part 'write_session.dart';
 
 /// Borrows a connection held under exclusive ownership of the saved ID.
-@dataSource
+@PartOf(ConversationCatalog)
 final class SqliteConversationStore implements ConversationStore {
   const SqliteConversationStore(this._database, this.id);
 

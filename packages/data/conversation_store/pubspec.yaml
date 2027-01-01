@@ -16,13 +16,11 @@ dependencies:
   crypto: ^3.0.6
   file:
   intentions:
-  path:
   raindrop: ^0.1.1
   raindrop_sqlite: ^0.1.1
   sqlite3: ^3.5.2
 
 dev_dependencies:
-  clock:
   mocktail:
   test:
   very_good_analysis:
