@@ -3,8 +3,11 @@ import 'dart:async';
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 import 'package:tool_protocol/tool_protocol.dart';
+import 'package:tools_use_case/src/records/tool_record_index.dart';
 import 'package:tools_use_case/src/routing/job_manager.dart';
 import 'package:tools_use_case/src/routing/job_reporter.dart';
+
+class _Records extends Mock implements ToolRecordIndex {}
 
 class _MockToolRequester extends Mock implements ToolRequester {}
 
@@ -51,7 +54,7 @@ void main() {
   ).captured.cast<JobRunningInBackground>();
 
   test('announces a job the moment it is taken up', () async {
-    final reporter = JobReporter(requester: requester);
+    final reporter = JobReporter(requester: requester, records: _Records());
     addTearDown(reporter.dispose);
 
     reporter.watch(_entry(_call, _DeferredJob()));
@@ -65,7 +68,7 @@ void main() {
   });
 
   test('announces each job once, in the order they were taken up', () async {
-    final reporter = JobReporter(requester: requester);
+    final reporter = JobReporter(requester: requester, records: _Records());
     addTearDown(reporter.dispose);
 
     reporter
@@ -81,7 +84,7 @@ void main() {
   });
 
   test('announces the job labeled as its row reads', () async {
-    final reporter = JobReporter(requester: requester);
+    final reporter = JobReporter(requester: requester, records: _Records());
     addTearDown(reporter.dispose);
 
     reporter.watch(
@@ -119,7 +122,7 @@ void main() {
   test(
     'reports a settled background job with remaining work for its agent',
     () async {
-      final reporter = JobReporter(requester: requester);
+      final reporter = JobReporter(requester: requester, records: _Records());
       addTearDown(reporter.dispose);
       final first = _DeferredJob();
       final second = _DeferredJob();
@@ -143,7 +146,7 @@ void main() {
   );
 
   test('reports a canceled job so its waiter is told', () async {
-    final reporter = JobReporter(requester: requester);
+    final reporter = JobReporter(requester: requester, records: _Records());
     addTearDown(reporter.dispose);
     final job = _DeferredJob();
 
@@ -157,7 +160,7 @@ void main() {
   });
 
   test('holds each background job under its agent until it settles', () async {
-    final reporter = JobReporter(requester: requester);
+    final reporter = JobReporter(requester: requester, records: _Records());
     addTearDown(reporter.dispose);
     final first = _DeferredJob();
     final second = _DeferredJob();
@@ -181,7 +184,7 @@ void main() {
   });
 
   test('drops every report once the reporter is disposed', () async {
-    final reporter = JobReporter(requester: requester);
+    final reporter = JobReporter(requester: requester, records: _Records());
     final job = _DeferredJob();
     reporter.watch(_entry(_call, job));
     await reporter.dispose();
@@ -196,8 +199,12 @@ void main() {
 JobEntry _entry(ToolCall call, Job job, {String agentId = 'agent'}) => JobEntry(
   call: call,
   definition: _definition,
-  conversationId: 'conversation',
-  agentId: agentId,
+  identity: ToolCallIdentity(
+    conversationId: 'conversation',
+    agentId: agentId,
+    responseId: 'r',
+    callId: call.id,
+  ),
   job: job,
 );
 

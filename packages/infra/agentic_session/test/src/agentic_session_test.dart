@@ -80,6 +80,46 @@ void main() {
   Future<Rewound> rewind() async =>
       await session.rewindTo(session.targets.last) as Rewound;
 
+  test('output rights follow live dispatch and selected evidence', () async {
+    final access = session.outputs;
+    final turn = await begin('run a command');
+    final row = _calls(['run', 'inspect']);
+    final calls = row.entry.toolCallBlocks.map((block) => block.toolCall);
+    expect(turn.dispatch(calls.first), isFalse);
+    await turn.seal([row]);
+    expect(access.lookup('p', 'run'), isNull);
+    expect(turn.dispatch(calls.first), isTrue);
+    expect(turn.dispatch(calls.first), isFalse);
+    expect(turn.dispatch(calls.last), isTrue);
+    final live = await access.watch('p', 'run').first;
+    expect(live!.identity.responseId, turn.responseId);
+    expect(live.readableBytes, isNull);
+    expect(access.lookup('other', 'run'), isNull);
+    final reader = access.lookup('p', 'inspect')!.identity;
+    expect(access.lookup('p', 'missing', reader: reader), isNull);
+    await turn.acknowledge(
+      _answer('run'),
+      artifact: 'output',
+      readableBytes: 200,
+    );
+    final result = access.lookup('p', 'run', reader: reader);
+    expect(result!.readableBytes, 200);
+    expect(result.identity, live.identity);
+    expect(result.evidenceId, isNot(live.evidenceId));
+    expect(access.lookup('p', 'run', reader: live.identity), isNull);
+    await turn.acknowledge(_answer('inspect'));
+    final read = session.selected.value.revision.operations
+        .whereType<CallEvidence>()
+        .last;
+    expect(read.dependencies, contains(result.evidenceId));
+    expect(access.newest.single, result);
+    await turn.join();
+    await turn.finish(HistoryOutcome.completed);
+    await rewind();
+    expect(access.newest, isEmpty);
+    expect(await access.watch('p', 'run').first, isNull);
+  });
+
   test('invalid input is inert and cannot reach the store', () async {
     for (final messages in [
       <MessageEntry>[],
@@ -495,6 +535,8 @@ void main() {
     final current =
         await session.rewindTo(target, confirmed: old) as RewindConfirmation;
     expect(current.work, {'replacement', 'other'});
+    expect(current.agents, 0);
+    expect(current.jobs, 2);
     session.release('other');
     final saving = Completer<CommitResult>();
     when(() => store.commit(any())).thenAnswer((_) => saving.future);

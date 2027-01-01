@@ -153,6 +153,83 @@ void main() {
     },
   );
 
+  test('withdrawal while encoding prevents image and fallback sends', () async {
+    final request = CompletionRequest(
+      model: 'vision',
+      messages: [
+        CompletionUserMessage.parts([PromptImage(Uint8List(1))]),
+      ],
+    );
+    final dialect = _ImageDialect();
+    when(
+      () => dialect.extensionsFor(request),
+    ).thenReturn(const OpenAiExtensions());
+    var active = true;
+    var checks = 0;
+    final transport = MockHttpClient();
+    final client = OpenAiCompletionClient(
+      baseUrl: baseUrl,
+      dialect: dialect,
+      clientFactory: () => transport,
+    );
+    for (var attempt = 0; attempt < 2; attempt++) {
+      final encoding = Completer<OpenAiImageResult>();
+      when(
+        () => dialect.encodeImages(request, any()),
+      ).thenAnswer((_) => encoding.future);
+      active = true;
+      final sent = client
+          .complete(
+            request,
+            permit: LaunchPermit(() {
+              checks++;
+              return active;
+            }),
+          )
+          .single;
+      await pumpEventQueue();
+      expect(checks, attempt);
+      active = false;
+      encoding.complete(OpenAiImageBody(utf8.encode('{}')));
+      expect(
+        ((await sent) as CompletionFailed).failure.kind,
+        CompletionFailureKind.cancelled,
+      );
+      verifyNever(() => transport.send(any()));
+      expect(checks, attempt + 1);
+    }
+  });
+
+  test(
+    'handoff consumes permission before sending and forbids replay',
+    () async {
+      final trace = <String>[];
+      final permit = LaunchPermit(() {
+        trace.add('authorized');
+        return true;
+      });
+      final client = OpenAiCompletionClient(
+        baseUrl: baseUrl,
+        clientFactory: () => MockClient((sent) async {
+          trace.add('sent');
+          expect(sent.followRedirects, isFalse);
+          return http.Response(_sse([_chunk(finishReason: 'stop')]), 200);
+        }),
+      );
+      final request = _requestFrom(_primary);
+      expect(
+        await client.complete(request, permit: permit).last,
+        isA<CompletionFinished>(),
+      );
+      final denied = await client.complete(request, permit: permit).single;
+      expect(
+        (denied as CompletionFailed).failure.kind,
+        CompletionFailureKind.cancelled,
+      );
+      expect(trace, ['authorized', 'sent']);
+    },
+  );
+
   test(
     'a structured body keeps plain text, SSE and cancellation semantics',
     () async {
@@ -1124,6 +1201,17 @@ void main() {
           ),
         ),
       ]);
+    });
+
+    test('a non-JSON error frame still terminates the stream', () async {
+      final client = clientFor(
+        respond: streamBody('event: error\ndata: plain text failure\n\n'),
+      );
+      final event = await client.complete(request).single;
+      expect(
+        (event as CompletionFailed).failure.kind,
+        CompletionFailureKind.server,
+      );
     });
 
     test('reports unparseable chunks as malformed responses', () async {

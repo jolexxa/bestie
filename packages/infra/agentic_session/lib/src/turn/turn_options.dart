@@ -1,13 +1,11 @@
 import 'package:agent_runtime_protocol/agent_runtime_protocol.dart';
 import 'package:dart_mappable/dart_mappable.dart';
-import 'package:intentions/intentions.dart';
 
 part 'turn_options.mapper.dart';
 
 /// What a session's turns run under: the prompt and the per-turn sampling and
 /// reasoning choices. Remembered from the last user turn so internally
 /// started turns (report delivery, on-demand compaction) run the same way.
-@model
 @MappableClass(
   generateMethods: GenerateMethods.equals | GenerateMethods.stringify,
 )
@@ -36,7 +34,9 @@ final class TurnOptions with TurnOptionsMappable {
   AgentConfig toAgentConfig({
     required double compactionRatio,
     required List<ToolDefinition> tools,
+    String? responseId,
   }) => AgentConfig(
+    responseId: responseId,
     systemPrompt: systemPrompt,
     sampling: sampling,
     reasoningMode: reasoningMode,

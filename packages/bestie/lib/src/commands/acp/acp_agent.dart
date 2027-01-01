@@ -14,9 +14,8 @@ import 'package:sandbox_use_case/sandbox_use_case.dart';
 
 @model
 final class AcpSessionPlan {
-  const AcpSessionPlan(this.directory, {this.history});
+  const AcpSessionPlan(this.directory);
   final String directory;
-  final AgentSessionData? history;
 }
 
 /// The application owns the session graph and its lifetime.
@@ -26,7 +25,7 @@ abstract interface class AcpSessions {
     AcpSessionPlan plan,
     List<McpServer> servers,
   );
-  Future<void> close();
+  Future<void> close({AcpSessionPlan? next});
   void disconnect();
 }
 
@@ -46,6 +45,7 @@ class AcpConversation {
 
   late final AcpUseCase _messages;
   StreamSubscription<ApprovalRequest?>? _permissions;
+  int? _prompt;
 
   Future<void> connect(acp.AppContext client, {required bool replay}) async {
     _messages = AcpUseCase(
@@ -53,7 +53,7 @@ class AcpConversation {
       allowUnsandboxedRequests: allowUnsandboxedRequests,
     );
     if (replay) await _messages.replay(agents.history);
-    _messages.listen(agents.turnEvents);
+    _messages.listen(agents.sequencedEvents);
     _permissions = sandbox.pendingApproval.listen((ask) {
       if (ask == null) {
         _messages.withdraw();
@@ -79,10 +79,18 @@ class AcpConversation {
   }
 
   Future<acp.PromptResponse> run(String message) async {
-    final ending = _messages.expectTurn();
+    final reserved = agents.prompt(message);
+    if (reserved is! PromptReserved) {
+      throw acp.RequestError(-32000, 'The agent is busy or unavailable.');
+    }
+    final sequence = _prompt = reserved.sequence;
+    final ending = _messages.expectTurn(sequence);
     try {
-      if (!await agents.prompt(message)) {
-        throw acp.RequestError(-32000, 'The agent is busy or unavailable.');
+      if (!await reserved.accepted) {
+        if (_prompt == null) {
+          return acp.PromptResponse(stopReason: acp.StopReason.cancelled);
+        }
+        throw acp.RequestError(-32000, 'Could not save the prompt.');
       }
       return switch (await ending) {
         TurnFinished() => acp.PromptResponse(
@@ -101,7 +109,8 @@ class AcpConversation {
         ),
       };
     } finally {
-      await _messages.abandonTurn();
+      _prompt = null;
+      _messages.abandonTurn(sequence);
     }
   }
 
@@ -110,8 +119,11 @@ class AcpConversation {
   }
 
   void cancel() {
+    final sequence = _prompt;
+    if (sequence == null) return;
+    _prompt = null;
     _withdraw();
-    agents.cancel();
+    agents.cancelPrompt(sequence);
   }
 
   Future<void> dispose() async {
@@ -266,7 +278,7 @@ class AcpAgent {
   ) async {
     final plan = await sessions.prepare(cwd, sessionId);
     _checkConnected();
-    await _close();
+    await _close(next: plan);
     _checkConnected();
     final session = await sessions.open(plan, servers);
     _checkConnected();
@@ -336,14 +348,16 @@ class AcpAgent {
     await _close();
   }
 
-  Future<void> _close() async {
+  Future<void> _close({AcpSessionPlan? next}) async {
     final session = _active;
     _active = null;
     try {
       await session?.dispose();
-    } finally {
+    } on Object {
       await sessions.close();
+      rethrow;
     }
+    await sessions.close(next: next);
   }
 }
 

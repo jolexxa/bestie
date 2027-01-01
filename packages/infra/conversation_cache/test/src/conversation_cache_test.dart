@@ -4,11 +4,10 @@ import 'package:conversation_cache/conversation_cache.dart';
 import 'package:test/test.dart';
 
 /// A cache of strings whose loads a test answers by hand.
-final class _Strings extends ConversationCache<String> {
+final class _Strings extends ConversationCache<String, String> {
   _Strings({
-    required super.conversation,
-    required super.conversations,
     required this.onDisk,
+    this.newest = const [],
     this.capacity = 2,
   });
 
@@ -19,7 +18,12 @@ final class _Strings extends ConversationCache<String> {
   final Map<String, Completer<String?>> pending = {};
 
   /// Keys to warm on entering a conversation, newest first.
-  List<String> newest = const [];
+  final List<String> newest;
+
+  final revoked = <String>{};
+
+  @override
+  bool authorized(String key) => !revoked.contains(key);
 
   /// How many times each key was loaded.
   final Map<String, int> loads = {};
@@ -45,8 +49,9 @@ final class _Strings extends ConversationCache<String> {
 }
 
 /// A cache with nothing to say when a value goes.
-final class _Lengths extends ConversationCache<int> {
-  _Lengths({required super.conversation, required super.conversations});
+final class _Lengths extends ConversationCache<String, int> {
+  @override
+  bool authorized(String key) => true;
 
   @override
   int get capacity => 1;
@@ -59,20 +64,14 @@ final class _Lengths extends ConversationCache<int> {
 }
 
 void main() {
-  late StreamController<String> conversations;
   late Map<String, String> onDisk;
 
   setUp(() {
-    conversations = StreamController<String>.broadcast();
     onDisk = {};
   });
 
-  tearDown(() => conversations.close());
-
   _Strings cacheWith({int capacity = 2}) {
     final cache = _Strings(
-      conversation: 'c-1',
-      conversations: conversations.stream,
       onDisk: onDisk,
       capacity: capacity,
     );
@@ -83,10 +82,7 @@ void main() {
   Future<void> settle() => Future<void>.delayed(Duration.zero);
 
   test('lets a value go without a word unless told otherwise', () async {
-    final cache = _Lengths(
-      conversation: 'c-1',
-      conversations: conversations.stream,
-    );
+    final cache = _Lengths();
     addTearDown(cache.dispose);
     await cache.fetch('ab');
     await cache.fetch('abc');
@@ -168,98 +164,42 @@ void main() {
     expect(cache.released, ['A', 'B']);
   });
 
-  test('warms the newest keys of the conversation it opens in', () async {
+  test('warms only the most recent keys, oldest first', () async {
     onDisk.addAll({'a': 'A', 'b': 'B', 'c': 'C'});
-    final cache = _Strings(
-      conversation: 'c-1',
-      conversations: conversations.stream,
-      onDisk: onDisk,
-    );
+    final cache = _Strings(onDisk: onDisk, newest: const ['c', 'b', 'a']);
     addTearDown(cache.dispose);
-    // Nothing is warmed before the subclass has said what is newest.
     await settle();
+    expect(cache.loads.keys, ['b', 'c']);
+    expect(cache.take('c'), 'C');
+  });
+
+  test('a warm hit requires the key to still be selected', () async {
+    final cache = cacheWith()..hold('a', 'A');
+    cache.revoked.add('a');
+    expect(cache.take('a'), isNull);
+    expect(await cache.fetch('a'), isNull);
     expect(cache.loads, isEmpty);
   });
 
-  test('entering a conversation lets the last go and warms the new', () async {
-    onDisk.addAll({'old': 'OLD', 'a': 'A', 'b': 'B', 'c': 'C'});
-    final cache = cacheWith();
-    await cache.fetch('old');
-    cache.newest = ['c', 'b', 'a'];
-
-    conversations.add('c-2');
-    await settle();
-    conversations.add('c-2');
-    await settle();
-
-    expect(cache.conversation, 'c-2');
-    expect(cache.released, ['OLD']);
-    expect(cache.take('old'), isNull);
-    // Oldest first, so the newest is the last to be let go of.
-    expect(cache.loads.keys, ['old', 'b', 'c']);
-    expect(cache.take('c'), 'C');
-    expect(cache.take('b'), 'B');
-  });
-
-  test('stops warming once the conversation moves on again', () async {
-    onDisk.addAll({'a': 'A', 'b': 'B'});
-    final cache = cacheWith();
-    cache.pending['a'] = Completer<String?>();
-    cache.newest = ['b', 'a'];
-
-    conversations.add('c-2');
-    await settle();
-    cache.newest = const [];
-    conversations.add('c-3');
-    await settle();
-    cache.pending['a']!.complete('A');
-    await settle();
-
-    expect(cache.loads['b'], isNull);
-    expect(cache.take('a'), 'A');
-  });
-
-  test('a load begun before the conversation moved on still lands', () async {
-    onDisk['a'] = 'A';
+  test('a displaced read never lands or publishes', () async {
     final cache = cacheWith();
     cache.pending['a'] = Completer<String?>();
     final landing = cache.fetch('a');
-
-    conversations.add('c-2');
-    await settle();
+    cache.revoked.add('a');
     cache.pending['a']!.complete('A');
-
-    expect(await landing, 'A');
-    expect(cache.take('a'), 'A');
-  });
-
-  test('releases a load that lands after it is disposed', () async {
-    onDisk['a'] = 'A';
-    final cache = cacheWith();
-    cache.pending['a'] = Completer<String?>();
-    final landing = cache.fetch('a');
-
-    await cache.dispose();
-    cache.pending['a']!.complete('A');
-
-    expect(await landing, 'A');
-    expect(cache.disposed, isTrue);
+    expect(await landing, isNull);
     expect(cache.released, ['A']);
     expect(cache.take('a'), isNull);
   });
 
-  test('disposing lets go of everything warm and stops following', () async {
-    onDisk['a'] = 'A';
-    final cache = cacheWith();
-    await cache.fetch('a');
-
+  test('disposal releases warm and late values and stops prewarming', () async {
+    onDisk.addAll({'a': 'A', 'b': 'B'});
+    final cache = _Strings(onDisk: onDisk, newest: const ['b', 'a'])
+      ..hold('c', 'C');
     await cache.dispose();
-    cache.newest = ['a'];
-    conversations.add('c-2');
     await settle();
-
-    expect(cache.released, ['A']);
-    expect(cache.conversation, 'c-1');
-    expect(cache.loads['a'], 1);
+    expect(cache.disposed, isTrue);
+    expect(cache.loads.keys, ['a']);
+    expect(cache.released, ['C', 'A']);
   });
 }

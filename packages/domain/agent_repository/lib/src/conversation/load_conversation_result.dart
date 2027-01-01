@@ -1,4 +1,3 @@
-import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:intentions/intentions.dart';
 
 /// Outcome of swapping a saved conversation into the primary session.
@@ -13,6 +12,11 @@ final class ConversationLoaded extends LoadConversationResult {
   const ConversationLoaded();
 }
 
+@model
+final class ConversationBusy extends LoadConversationResult {
+  const ConversationBusy();
+}
+
 /// The session ended or a later history edit replaced this request.
 @model
 final class ConversationSuperseded extends LoadConversationResult {
@@ -20,19 +24,7 @@ final class ConversationSuperseded extends LoadConversationResult {
 }
 
 @model
-sealed class RestoreConversationResult {
-  const RestoreConversationResult();
-}
-
-@model
-final class ConversationRestored extends RestoreConversationResult {
-  const ConversationRestored(this.history);
-  final AgentSessionData history;
-}
-
-@model
-sealed class ConversationLoadFailure extends LoadConversationResult
-    implements RestoreConversationResult {
+sealed class ConversationLoadFailure extends LoadConversationResult {
   const ConversationLoadFailure();
 }
 

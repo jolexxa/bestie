@@ -76,6 +76,36 @@ void main() {
       expect(records.single.body, _bytes('one'));
     });
 
+    test(
+      'retained pages and replays stop at the captured byte boundary',
+      () async {
+        const path = 'out/call';
+        final writer = await store.create(path)
+          ..append(_bytes('kept'), Uint8List(0), weight: 4);
+        await writer.flush();
+        final extent = await store.sizeOf(path);
+        writer.append(_bytes('hidden'), Uint8List(0), weight: 6);
+        await writer.close();
+
+        final prefix = (await store.open(path, readableBytes: extent))!;
+        expect(prefix.chars, 5);
+        expect((await prefix.read(0, 9)).single.body, _bytes('kept'));
+        await prefix.close();
+        final replay = await store.tail(
+          path,
+          rows: 3,
+          cols: 30,
+          scrollbackBytes: 4096,
+          readableBytes: extent,
+        );
+        expect(replay!.screen.snapshot().text.trim(), 'kept');
+        expect(replay.totalLines, 1);
+        final partial = (await store.open(path, readableBytes: extent! - 1))!;
+        expect(partial.records, 0);
+        await partial.close();
+      },
+    );
+
     test('is null when nothing is there', () async {
       expect(await store.open('out/missing'), isNull);
     });

@@ -3,6 +3,10 @@ import 'dart:ffi';
 import 'dart:io' show pid;
 
 import 'package:agent_repository/agent_repository.dart';
+import 'package:agent_runtime_protocol/agent_runtime_protocol.dart'
+    show AgentRuntimeRejectionReason;
+import 'package:agentic_session/agentic_session.dart'
+    show AgenticSession, SessionIdentity, SessionRestored;
 import 'package:agentic_terminal/agentic_terminal.dart';
 import 'package:agents_use_case/agents_use_case.dart';
 import 'package:app_terminal_environment_use_case/app_terminal_environment_use_case.dart';
@@ -39,6 +43,7 @@ import 'package:clock/clock.dart';
 import 'package:commands_use_case/commands_use_case.dart';
 import 'package:config_repository/config_repository.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
+import 'package:conversation_store/conversation_store.dart' as saved;
 import 'package:diagnostics/diagnostics.dart';
 import 'package:file/file.dart' show FileSystem;
 import 'package:file_hash_data_source/file_hash_data_source.dart';
@@ -71,6 +76,7 @@ import 'package:process_host/process_host.dart';
 import 'package:provider_models_store/provider_models_store.dart';
 import 'package:provider_repository/provider_repository.dart';
 import 'package:provider_use_case/provider_use_case.dart';
+import 'package:rxdart/rxdart.dart';
 import 'package:sandbox_grant_store/sandbox_grant_store.dart';
 import 'package:sandbox_linux/sandbox_linux.dart';
 import 'package:sandbox_macos/sandbox_macos.dart';
@@ -91,6 +97,7 @@ import 'package:tool_record_repository/tool_record_repository.dart';
 import 'package:tools_use_case/tools_use_case.dart';
 import 'package:ui_state_repository/ui_state_repository.dart';
 import 'package:ui_state_store/ui_state_store.dart';
+import 'package:uuid/uuid.dart';
 import 'package:win32_dart/win32_dart.dart'
     show
         Capabilities,
@@ -150,7 +157,14 @@ final class AppContext {
     required this.bundled,
     required this.clock,
     required this.clients,
-  }) : _audio = audio;
+    saved.ConversationCatalog? conversationCatalog,
+  }) : _audio = audio,
+       conversationCatalog =
+           conversationCatalog ??
+           saved.ConversationCatalog(
+             directory: platform.conversationsDir,
+             fileSystem: fileSystem,
+           );
 
   final OSPlatform platform;
 
@@ -158,9 +172,68 @@ final class AppContext {
     conversationsDir: platform.conversationsDir,
     path: fileSystem.path,
   );
-  late final conversationStore = ConversationStore(
+  final saved.ConversationCatalog conversationCatalog;
+  late final conversationImages = saved.ConversationImages(
     layout: conversationLayout,
     fileSystem: fileSystem,
+  );
+
+  final _pendingCleanup = <_SessionResources>{};
+  final _failedCloses = <saved.ConversationCloseFailed>{};
+
+  Future<bool> retryCleanup() async {
+    for (final resources in _pendingCleanup.toList()) {
+      if (await resources.close() is RuntimeBindingFailed) return false;
+      _pendingCleanup.remove(resources);
+    }
+    for (final failed in _failedCloses.toList()) {
+      if (failed.retry() is saved.ConversationCloseFailed) return false;
+      _failedCloses.remove(failed);
+    }
+    return true;
+  }
+
+  void releaseOpening(saved.ConversationOpened opening) {
+    if (opening.close() case final saved.ConversationCloseFailed failure) {
+      _failedCloses.add(failure);
+    }
+  }
+
+  Future<saved.OpenConversationResult> reserveConversation(
+    String directory,
+    String? id,
+  ) async {
+    if (!await retryCleanup()) return const saved.ConversationBusy();
+    final result = id != null
+        ? await conversationCatalog.open(id)
+        : await conversationCatalog.create(
+            SessionIdentity(
+              id: const Uuid().v7(),
+              workingDirectory: directory,
+              createdAt: clock.now(),
+            ),
+            primaryId: primaryAgentSessionId,
+            revisionId: const Uuid().v7(),
+          );
+    if (result case saved.ConversationUnavailable(cleanup: final failure?)) {
+      _failedCloses.add(failure);
+    }
+    return result;
+  }
+
+  ShellRepository shellRepository(String directory) => ShellRepository(
+    host: terminalHost,
+    history: ShellHistoryStore(
+      fileSystem: fileSystem,
+      workingDirectory: directory,
+    ),
+  );
+
+  ShellEnvironment shellEnvironment(String directory) => ShellEnvironment(
+    userland: shellUserland,
+    hostEnvironment: hostPlatform.environment,
+    homeDir: platform.homeDir,
+    workingDirectory: directory,
   );
 
   final OSPlatformRepository platformRepository;
@@ -278,21 +351,29 @@ final class AppContext {
 
   Future<void>? _closing;
   Future<void> dispose({bool leaveSharedModelRunning = false}) =>
-      _closing ??= releaseResources({
-        'OpenAI endpoints': openAiEndpointUseCase.dispose,
-        'OpenRouter': openRouterUseCase.dispose,
-        'Fireworks': fireworksUseCase.dispose,
-        'provider session': () => providerSession.dispose(
-          leaveSharedModelRunning: leaveSharedModelRunning,
-        ),
-        'local models': localModelsRepository.dispose,
-        'speech': speech.dispose,
-        'sound effects': effects.dispose,
-        'audio': _audio.dispose,
-        'downloads': downloads.dispose,
-        'HTTP client': httpClient.close,
-        'configuration': configUseCase.dispose,
-      });
+      _closing ??= _dispose(leaveSharedModelRunning: leaveSharedModelRunning);
+
+  Future<void> _dispose({required bool leaveSharedModelRunning}) async {
+    if (!await retryCleanup()) {
+      _closing = null;
+      throw StateError('Session cleanup is still pending.');
+    }
+    await releaseResources({
+      'OpenAI endpoints': openAiEndpointUseCase.dispose,
+      'OpenRouter': openRouterUseCase.dispose,
+      'Fireworks': fireworksUseCase.dispose,
+      'provider session': () => providerSession.dispose(
+        leaveSharedModelRunning: leaveSharedModelRunning,
+      ),
+      'local models': localModelsRepository.dispose,
+      'speech': speech.dispose,
+      'sound effects': effects.dispose,
+      'audio': _audio.dispose,
+      'downloads': downloads.dispose,
+      'HTTP client': httpClient.close,
+      'configuration': configUseCase.dispose,
+    });
+  }
 
   static Future<AppContext> initialize({
     required Platform hostPlatform,
@@ -301,6 +382,7 @@ final class AppContext {
     required bool bundled,
     required OSPlatformRepository platformRepository,
     bool readOnly = false,
+    saved.ConversationCatalog? conversationCatalog,
     Clock clock = const Clock(),
   }) async {
     final platform = platformRepository.platform;
@@ -567,6 +649,7 @@ final class AppContext {
       bundled: bundled,
       clock: clock,
       clients: clients,
+      conversationCatalog: conversationCatalog,
     );
   }
 }

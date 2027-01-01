@@ -1,9 +1,8 @@
 import 'package:agent_repository/src/agent/agent_repository.dart';
-import 'package:agent_repository/src/agent/agent_session.dart';
-import 'package:agent_repository/src/agent/follow_up_queue.dart';
 import 'package:agent_repository/src/agent/send_result.dart';
 import 'package:agent_repository/src/agent/session_role.dart';
 import 'package:agent_repository/src/agent/watch_event.dart';
+import 'package:agentic_session/agentic_session.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:intentions/intentions.dart';
 import 'package:tool_protocol/tool_protocol.dart';
@@ -46,16 +45,6 @@ final class WatchStale extends WatchResult {
 @model
 final class WatchDenied extends WatchResult {
   const WatchDenied();
-}
-
-/// Synchronous transitions let registration observe a consistent snapshot,
-/// even when a tool finishes before a transcript reader subscribes.
-abstract interface class TurnObserver {
-  void started(AgentSessionId id, Iterable<AgentSessionId> senders);
-  void received(AgentSessionId id, Iterable<AgentSessionId> senders);
-  void invoked(AgentSessionId id, ToolCall call);
-  void replied(AgentSessionId id, ToolCallResponse response);
-  void ended(AgentSessionId id, TurnEnded outcome);
 }
 
 final class _Target {
@@ -444,11 +433,6 @@ final class WatchRegistry implements TurnObserver {
     }
     _calls[primaryAgentSessionId]?.removeWhere((id, _) => removed.contains(id));
     _refreshTargets();
-  }
-
-  void reset() {
-    _calls.clear();
-    releaseRuntime();
   }
 
   /// Background jobs belong to the conversation across model changes.

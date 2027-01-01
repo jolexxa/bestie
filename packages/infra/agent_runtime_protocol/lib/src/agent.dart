@@ -52,7 +52,11 @@ abstract interface class SubmissionContext {
   /// [activeIds] identifies the history still visible to this submission.
   List<TranscriptEntry> pending(Iterable<TranscriptEntryId> activeIds);
 
-  void accept(List<TranscriptEntry> entries);
+  /// Register a single measurement or generation at transport handoff.
+  bool launch(List<TranscriptEntry> entries);
+
+  /// Acknowledge exactly the submitted optional batch before forwarding output.
+  Future<bool> accept(List<TranscriptEntry> entries);
 }
 
 /// A live agent handed back by [AgentRuntime.startPrimary] /

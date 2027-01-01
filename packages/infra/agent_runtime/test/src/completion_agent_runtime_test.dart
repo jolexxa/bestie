@@ -28,6 +28,8 @@ _MockContext _context([List<TranscriptEntry> entries = const []]) {
   registerFallbackValue(TranscriptEntryId.v7());
   registerFallbackValue(const <TranscriptEntryId>[]);
   when(() => context.pending(any())).thenReturn(const []);
+  when(() => context.launch(any())).thenReturn(true);
+  when(() => context.accept(any())).thenAnswer((_) async => true);
   when(
     () => context.admit(any()),
   ).thenAnswer((_) async => StepAdmitted(entries));
@@ -134,6 +136,7 @@ final class _Harness {
   final List<ContextPoolSnapshot> snapshots = [];
   final List<CompletionRequest> requests = [];
   final List<CancellationToken> tokens = [];
+  final List<LaunchPermit> permits = [];
 
   /// Serves the given streams to successive completions, in order.
   void serve(List<Stream<CompletionEvent>> streams) {
@@ -142,9 +145,22 @@ final class _Harness {
       () => client.complete(
         any(),
         cancellationToken: any(named: 'cancellationToken'),
+        permit: any(named: 'permit'),
       ),
     ).thenAnswer((invocation) {
       requests.add(invocation.positionalArguments.single as CompletionRequest);
+      final permit = invocation.namedArguments[#permit] as LaunchPermit;
+      permits.add(permit);
+      if (!permit.consume()) {
+        return Stream.value(
+          const CompletionFailed(
+            CompletionFailure(
+              kind: CompletionFailureKind.cancelled,
+              message: 'Permit refused.',
+            ),
+          ),
+        );
+      }
       tokens.add(
         invocation.namedArguments[#cancellationToken] as CancellationToken,
       );
@@ -280,15 +296,128 @@ void main() {
         expect(started.eventTypes, [
           AgentStarted,
           AgentStepStarted,
-          AgentUpdated,
           AgentTextDelta,
           AgentTextDelta,
           AgentCompleted,
         ]);
         final done = started.events.last as AgentCompleted;
-        expect(done.transcript.entries[1].id, extra.id);
+        expect(
+          done.transcript.entries.map((entry) => entry.id),
+          isNot(contains(extra.id)),
+        );
         expect(done.transcript.entries.last.role, Role.assistant);
         expect(base.entries, hasLength(1));
+      },
+    );
+
+    for (final stop in ['cancel', 'interrupt', 'refuse', 'error', 'accept']) {
+      test(
+        'preserves stream order during acknowledgment until $stop',
+        () async {
+          final waiting = Completer<bool>();
+          when(() => context.accept(any())).thenAnswer((_) => waiting.future);
+          final stream = StreamController<CompletionEvent>();
+          final harness = _Harness()..serve([stream.stream]);
+          final started = await harness.startPrimary();
+          await started.agent.run(base, context: context);
+          await pumpEventQueue();
+          stream
+            ..add(const CompletionTextDelta('first'))
+            ..add(const CompletionTextDelta('second'))
+            ..addError(StateError('stream error'));
+          final done = stream.close();
+          await pumpEventQueue();
+          expect(stream.isPaused, isTrue);
+          expect(started.eventTypes, [AgentStarted, AgentStepStarted]);
+          verify(() => context.accept([extra])).called(1);
+          switch (stop) {
+            case 'cancel':
+              await started.agent.cancel();
+              waiting.complete(true);
+            case 'interrupt':
+              await started.agent.interrupt();
+              waiting.complete(true);
+            case 'error':
+              waiting.completeError(StateError('failed save'));
+            case 'refuse':
+            case 'accept':
+              waiting.complete(stop == 'accept');
+          }
+          await done;
+          await pumpEventQueue();
+          expect(started.eventTypes, [
+            AgentStarted,
+            AgentStepStarted,
+            if (stop == 'accept') ...[
+              AgentTextDelta,
+              AgentTextDelta,
+            ],
+            switch (stop) {
+              'cancel' => AgentCancelled,
+              'interrupt' => AgentAtBreakpoint,
+              _ => AgentFailed,
+            },
+          ]);
+          expect(
+            started.events.whereType<AgentTextDelta>().map(
+              (delta) => delta.text,
+            ),
+            stop == 'accept' ? ['first', 'second'] : isEmpty,
+          );
+        },
+      );
+    }
+
+    test(
+      'a withdrawn measurement cannot dispatch or accept a candidate',
+      () async {
+        final measurer = _MockMeasurer();
+        final harness = _Harness(
+          planner: SubmissionPlanner(measurer: measurer),
+        );
+        when(() => context.launch(any())).thenReturn(false);
+        when(
+          () => measurer.measure(
+            any(),
+            cancellationToken: any(named: 'cancellationToken'),
+            permit: any(named: 'permit'),
+          ),
+        ).thenAnswer((call) async {
+          final permit = call.namedArguments[#permit] as LaunchPermit;
+          expect(permit.consume(), isFalse);
+          return const MeasurementUnavailable();
+        });
+        final started = await harness.startPrimary();
+        await started.agent.run(base, context: context);
+        await pumpEventQueue();
+        verify(() => context.launch([extra])).called(1);
+        verifyNever(() => context.accept(any()));
+        verifyZeroInteractions(harness.client);
+        expect(started.eventTypes.last, AgentCancelled);
+      },
+    );
+
+    test(
+      'a fresh permit is consumed for each required-only fallback',
+      () async {
+        final harness = _Harness()
+          ..serveReplies([
+            [full],
+          ]);
+        when(() => context.launch(any())).thenAnswer(
+          (call) => (call.positionalArguments.single as List).isNotEmpty,
+        );
+        final started = await harness.startPrimary();
+        await started.agent.run(base, context: context);
+        await pumpEventQueue();
+        verifyInOrder([
+          () => context.launch([extra]),
+          () => context.launch(const []),
+        ]);
+        expect(harness.permits.first, isNot(same(harness.permits.last)));
+        expect(harness.permits.last.refused, isTrue);
+        verifyNever(() => context.accept(any()));
+        expect(started.events.whereType<AgentTextDelta>(), isEmpty);
       },
     );
 
@@ -303,6 +432,7 @@ void main() {
           () => measurer.measure(
             any(),
             cancellationToken: any(named: 'cancellationToken'),
+            permit: any(named: 'permit'),
           ),
         ).thenAnswer((invocation) async {
           measured.add(
@@ -477,16 +607,21 @@ void main() {
     );
 
     test(
-      'compaction preserves an admitted notice in the open tool exchange',
+      'compaction and tool continuation reacquire optional context',
       () async {
         final old = userEntry('old');
         final question = userEntry('question');
         final windows = <List<TranscriptEntryId>>[];
+        final fresh = userEntry('current');
         when(() => context.pending(any())).thenAnswer((call) {
           final ids =
               call.positionalArguments.single as Iterable<TranscriptEntryId>;
           windows.add(ids.toList());
-          return ids.contains(extra.id) ? [] : [extra];
+          return switch (windows.length) {
+            1 => [extra],
+            2 => [],
+            _ => [fresh],
+          };
         });
         final harness = _Harness(vision: true)
           ..serveReplies([
@@ -518,20 +653,31 @@ void main() {
         await started.agent.submitCompactionPrompt(compactionContent);
         await pumpEventQueue();
         expect(windows, hasLength(2));
-        expect(windows.last, containsAll([old.id, question.id, extra.id]));
+        expect(windows.last, containsAll([old.id, question.id]));
+        expect(windows.last, isNot(contains(extra.id)));
         expect(started.eventTypes.last, AgentAtBreakpoint);
         await started.agent.submitToolResults(const []);
         await pumpEventQueue();
         expect(windows, hasLength(3));
         expect(windows.last, isNot(contains(old.id)));
-        expect(windows.last, containsAll([question.id, extra.id]));
+        expect(windows.last, contains(question.id));
+        expect(windows.last, isNot(contains(extra.id)));
+        for (final request in harness.requests.skip(1)) {
+          for (final message
+              in request.messages.whereType<CompletionUserMessage>()) {
+            expect(message.text, isNot(contains('extra')));
+          }
+        }
         expect(
           harness.requests.last.messages
               .whereType<CompletionUserMessage>()
-              .where((message) => message.text == 'extra'),
+              .where((message) => message.text == 'current'),
           hasLength(1),
         );
-        verify(() => context.accept([extra])).called(1);
+        verifyInOrder([
+          () => context.accept([extra]),
+          () => context.accept([fresh]),
+        ]);
         expect(started.completed, isTrue);
       },
     );
@@ -593,6 +739,7 @@ void main() {
             any(),
             contextWindow: 1000,
             cancellationToken: any(named: 'cancellationToken'),
+            permit: any(named: 'permit'),
             optionalEntries: [extra],
           ),
         ).thenAnswer((call) {
@@ -643,6 +790,7 @@ void main() {
           any(),
           contextWindow: 1000,
           cancellationToken: any(named: 'cancellationToken'),
+          permit: any(named: 'permit'),
           optionalEntries: [extra],
         ),
       ).thenThrow(StateError('private prompt'));
@@ -678,6 +826,7 @@ void main() {
           any(),
           contextWindow: 1000,
           cancellationToken: any(named: 'cancellationToken'),
+          permit: any(named: 'permit'),
           optionalEntries: [extra],
         ),
       ).thenAnswer((_) async => const SubmissionPlanningCancelled());

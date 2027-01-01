@@ -25,7 +25,10 @@ final class PlanSubmission extends AgentTurnWork {
 
 /// Acknowledge only the optional entries on the accepted attempt.
 final class SubmissionAccepted extends AgentTurnWork {
-  const SubmissionAccepted(this.entries);
+  const SubmissionAccepted(this.completionId, this.entries, this.first);
+
+  final int completionId;
+  final CompletionEvent first;
 
   final List<TranscriptEntry> entries;
 }
@@ -36,8 +39,10 @@ final class CompletionRequested extends AgentTurnWork {
   const CompletionRequested({
     required this.completionId,
     required this.request,
+    required this.entries,
   });
 
+  final List<TranscriptEntry> entries;
   final int completionId;
   final CompletionRequest request;
 }

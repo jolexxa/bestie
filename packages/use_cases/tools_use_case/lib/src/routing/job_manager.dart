@@ -11,15 +11,15 @@ final class JobEntry {
   const JobEntry({
     required this.call,
     required this.definition,
-    required this.conversationId,
-    required this.agentId,
+    required this.identity,
     required this.job,
   });
 
   final ToolCall call;
   final ToolDefinition definition;
-  final String conversationId;
-  final String agentId;
+  final ToolCallIdentity identity;
+  String get conversationId => identity.conversationId;
+  String get agentId => identity.agentId;
   final Job job;
 
   /// The notice that this job has left its call behind, labeled as its row

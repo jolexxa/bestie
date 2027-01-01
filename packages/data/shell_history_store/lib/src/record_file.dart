@@ -83,10 +83,10 @@ final class RecordFile {
 
   /// Opens the recording at [file] to read, rebuilding the index by scanning
   /// when its writer died before [finish] could leave one.
-  static Future<RecordFile> open(File file) async {
+  static Future<RecordFile> open(File file, {int? readableBytes}) async {
     final handle = await file.open();
     final record = RecordFile._(handle, file.absolute.path, finished: true);
-    await record._load();
+    await record._load(readableBytes);
     return record;
   }
 
@@ -189,7 +189,7 @@ final class RecordFile {
 
     var record = block * _stride;
     var before = _marks[block];
-    final forward = _Forward(_handle, _offsets[block]);
+    final forward = _Forward(_handle, _offsets[block], _flushed);
     while (record < _records) {
       final units = await forward.skip();
       if (units == null) break;
@@ -258,7 +258,7 @@ final class RecordFile {
 
   Future<List<ByteRecord>> _readFrom(int from, int count) async {
     final block = from ~/ _stride;
-    final forward = _Forward(_handle, _offsets[block]);
+    final forward = _Forward(_handle, _offsets[block], _flushed);
     for (var skip = from - block * _stride; skip > 0; skip--) {
       if (await forward.skip() == null) return const [];
     }
@@ -271,8 +271,9 @@ final class RecordFile {
     return records;
   }
 
-  Future<void> _load() async {
-    final length = await _handle.length();
+  Future<void> _load(int? readableBytes) async {
+    final actual = await _handle.length();
+    final length = readableBytes?.clamp(0, actual) ?? actual;
     _flushed = length;
     switch (await _footer(length)) {
       case _Tail.read:
@@ -333,9 +334,9 @@ final class RecordFile {
     _weight = 0;
     _stride = _defaultStride;
 
-    if (!_isMagic(await _at(0, _magic.length))) return;
+    if (length < _headerSize || !_isMagic(await _at(0, _magic.length))) return;
 
-    final forward = _Forward(_handle, _headerSize);
+    final forward = _Forward(_handle, _headerSize, length);
     while (forward.offset < length) {
       final at = forward.offset;
       final units = await forward.skip();
@@ -370,7 +371,9 @@ final class RecordFile {
 /// time so decoding a page of frames is a handful of reads rather than one per
 /// field.
 final class _Forward {
-  _Forward(this._handle, int at) : _next = at;
+  _Forward(this._handle, int at, this._limit) : _next = at;
+
+  final int _limit;
 
   final RandomAccessFile _handle;
 
@@ -449,7 +452,9 @@ final class _Forward {
     final loaded = _bytes.length - _cursor;
     if (loaded >= count) return true;
 
-    final want = count > _chunkSize ? count : _chunkSize;
+    final remaining = _limit - _next;
+    if (remaining < count - loaded) return false;
+    final want = math.min(remaining, math.max(count, _chunkSize));
     final grown = Uint8List(loaded + want)
       ..setRange(0, loaded, _bytes, _cursor);
     await _handle.setPosition(_next);

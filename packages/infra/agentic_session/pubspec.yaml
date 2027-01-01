@@ -16,7 +16,9 @@ dependencies:
   conversation_protocol:
     path: ../conversation_protocol
   dart_mappable:
-  logic_blocks:
+  meta:
+  prompt_builder:
+    path: ../prompt_builder
   rxdart:
   tool_protocol:
     path: ../tool_protocol
@@ -27,5 +29,6 @@ dev_dependencies:
   dart_mappable_builder:
   fake_async:
   mocktail:
+  path:
   test:
   very_good_analysis:

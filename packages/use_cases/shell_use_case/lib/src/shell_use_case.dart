@@ -1,7 +1,5 @@
 import 'dart:async';
 
-import 'package:agent_repository/agent_repository.dart';
-import 'package:command_protocol/command_protocol.dart';
 import 'package:config_repository/config_repository.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:intentions/intentions.dart';
@@ -27,10 +25,9 @@ const int concurrentAgentShells = 8;
 const int _agentShellRows = 24;
 const int _agentShellCols = 40;
 
-/// Opens and closes the shell sessions bestie runs, and answers the shell tools
-/// an agent calls.
+/// Runs and tracks agent commands for one open conversation.
 @useCase
-class ShellUseCase implements PreparingResponder, CommandContribution {
+class ShellUseCase implements PreparingResponder {
   ShellUseCase({
     required this.repository,
     required this.environment,
@@ -39,36 +36,17 @@ class ShellUseCase implements PreparingResponder, CommandContribution {
     required this.sandboxes,
     required this.approvals,
     required this.allowUnsandboxedRequests,
-    required this.primary,
+    required this.outputs,
     required this.layout,
   }) {
     _calls = ShellCallIndex(
       repository: repository,
-      primary: primary,
+      outputs: outputs,
       layout: layout,
       config: config,
       configKeys: configKeys,
     );
-    commands = List.unmodifiable([
-      Command(
-        id: 'shell.closeTerminal',
-        title: 'Close terminal session',
-        glyph: '⊠',
-        description: 'End the embedded shell and free its pane',
-        group: 'Terminal',
-        availability: _closeTerminalAvailability(),
-        body: CommandFlow(
-          next: _closeTerminalFlow,
-          invoke: _closeTerminalInvoke,
-        ),
-      ),
-    ]);
   }
-
-  @override
-  late final List<Command> commands;
-
-  static const _closeTerminalKey = ParamKey<String>('shellSessionId');
 
   /// Tracks every session this opens.
   final ShellRepository repository;
@@ -86,8 +64,7 @@ class ShellUseCase implements PreparingResponder, CommandContribution {
   final ApprovalRepository approvals;
   final bool allowUnsandboxedRequests;
 
-  /// The session whose conversation's shell calls stay warm.
-  final AgentSession primary;
+  final ToolOutputAccess outputs;
 
   /// Where each call's record lives.
   final ConversationLayout layout;
@@ -97,72 +74,12 @@ class ShellUseCase implements PreparingResponder, CommandContribution {
 
   int get _scrollbackBytes => configKeys.scrollbackBytes(config);
 
-  /// Snapshot of the shells the user drives, in the order they were opened.
-  List<ShellSessionSummary> get userShells => _onlyUser(repository.sessions);
-
-  /// Emits [userShells] each time the roster changes.
-  Stream<List<ShellSessionSummary>> get userShellsStream =>
-      repository.sessionsStream.map(_onlyUser);
-
-  /// The live session registered under [id], or null once it has been closed.
-  ShellSession? sessionFor(ShellSessionId id) => repository.sessionFor(id);
-
   /// What the call [toolCallId] of [agentId] has to show of its shell as it
   /// runs, ends, and is read back.
   Stream<ShellCallAttachment> watchShell(
     String toolCallId, {
     required String agentId,
   }) => _calls.watch(toolCallId, agentId: agentId);
-
-  List<ShellSessionSummary> _onlyUser(List<ShellSessionSummary> sessions) => [
-    for (final session in sessions)
-      if (session.kind == ShellSessionKind.interactive) session,
-  ];
-
-  /// Opens a shell the user drives.
-  ShellSession openUserShell({required int rows, required int cols}) =>
-      repository.open(
-        ShellSessionRequest.userShell(
-          environment: environment,
-          rows: rows,
-          cols: cols,
-          scrollbackBytes: _scrollbackBytes,
-        ),
-      );
-
-  /// Closes the session registered under [id].
-  Future<void> close(ShellSessionId id) => repository.close(id);
-
-  // ── Palette commands ──────────────────────────────────
-
-  Stream<Availability> _closeTerminalAvailability() => gatedAvailability(
-    () => userShells,
-    userShellsStream,
-    (sessions) => sessions.isEmpty
-        ? const Unavailable('no open terminal')
-        : const Available(),
-  );
-
-  Param? _closeTerminalFlow(Answers soFar) =>
-      soFar.maybe(_closeTerminalKey) == null
-      ? ChoiceParam<String>.fixed(
-          key: _closeTerminalKey,
-          label: 'Terminal',
-          options: [
-            for (final session in userShells)
-              Option(value: session.id, label: session.title),
-          ],
-        )
-      : null;
-
-  Future<CommandResult> _closeTerminalInvoke(Answers answers) async {
-    final id = answers.get(_closeTerminalKey);
-    if (sessionFor(id) == null) {
-      return const CommandRejected('terminal already closed');
-    }
-    await close(id);
-    return const CommandRan();
-  }
 
   // ── Tool surface ──────────────────────────────────────
 
@@ -192,20 +109,26 @@ class ShellUseCase implements PreparingResponder, CommandContribution {
     if (id.isEmpty) {
       return Job.failed('$bashReadName requires a non-empty "id".');
     }
-    final path = layout.toolOutput(
-      conversationId: invocation.conversationId,
-      agentId: invocation.agentId,
-      callId: id,
-    );
-    if (await repository.historyExtent(path) == null) {
+    final caller = invocation.identity;
+    final output = outputs.lookup(caller.agentId, id, reader: caller);
+    if (output == null ||
+        output.toolName != bashName ||
+        output.identity.conversationId != caller.conversationId ||
+        output.identity.agentId != caller.agentId ||
+        output.identity.callId != id ||
+        output.readableBytes == null && !_calls.active(output.identity)) {
       return Job.failed('No $bashName call "$id" here.');
     }
-
     final page = await repository.readHistory(
-      path,
+      layout.toolOutput(output.identity),
+      readableBytes: output.readableBytes,
       length: invocation.maxOutputChars,
       at: _whole(invocation.arguments['offset']) ?? 0,
     );
+    if (outputs.lookup(caller.agentId, id, reader: caller) != output ||
+        output.readableBytes == null && !_calls.active(output.identity)) {
+      return Job.failed('No $bashName call "$id" here.');
+    }
     return Job.done(page.read(id, maxChars: invocation.maxOutputChars));
   }
 

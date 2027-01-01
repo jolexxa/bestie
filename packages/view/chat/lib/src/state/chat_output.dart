@@ -1,5 +1,4 @@
-import 'package:agents_use_case/agents_use_case.dart'
-    show ConversationReplacement;
+import 'package:agent_repository/agent_repository.dart' show ComposerDraft;
 import 'package:bestie_chat_view/src/state/selection/selection_position.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:intentions/intentions.dart';
@@ -51,7 +50,8 @@ final class ItemClicked extends ChatOutput {
 /// flight.
 @model
 final class MessageAccepted extends ChatOutput {
-  const MessageAccepted(this.id, this.revision);
+  const MessageAccepted(this.id, this.revision, {this.draftId});
+  final String? draftId;
 
   final AgentSessionId id;
   final int revision;
@@ -75,12 +75,10 @@ final class DraftsRetained extends ChatOutput {
   final Set<AgentSessionId> ids;
 }
 
-/// The whole conversation was swapped out, and why.
 @model
-final class ConversationSwitched extends ChatOutput {
-  const ConversationSwitched(this.replacement);
-
-  final ConversationReplacement replacement;
+final class DraftSelected extends ChatOutput {
+  const DraftSelected(this.draft);
+  final ComposerDraft? draft;
 }
 
 /// The turn failed — carries error for display.

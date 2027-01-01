@@ -3,6 +3,50 @@ import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('verification updates one unread report in its arrival slot', () {
+    final revision = _root.append(
+      id: 'verified',
+      operations: [
+        _report('unknown', unknown: true),
+        _report('other', call: 'other'),
+        _report('peer', sender: 'peer'),
+        _report('duplicate', unknown: true),
+        _report('verified'),
+        _report('already verified'),
+      ],
+    );
+    expect(revision.waiting('primary').map((item) => item.id), [
+      'verified',
+      'other',
+      'peer',
+    ]);
+    expect(revision.waiting('peer'), isEmpty);
+  });
+
+  test('verification after admission stays evidence without redelivery', () {
+    final revision = _root.append(
+      id: 'later',
+      operations: [
+        _report('unknown', unknown: true),
+        PositionChanged(
+          id: 'input',
+          agentId: 'primary',
+          previousId: null,
+          admission: Admission(
+            preRevisionId: 'before',
+            consumed: {'unknown'},
+          ),
+        ),
+        _report('verified'),
+      ],
+    );
+    expect(revision.waiting('primary'), isEmpty);
+    final reports = revision.operations.whereType<ReportDelivery>();
+    expect(reports.map((item) => item.id), ['unknown', 'verified']);
+    expect(reports.first.report.unknown, isTrue);
+    expect(reports.last.report.succeeded, isTrue);
+  });
+
   test('retry reuses input, never the response or the earlier target', () {
     final original = PositionChanged(
       id: 'admit',
@@ -236,4 +280,24 @@ RewindPlan? _plan(
   openId: openId,
   revisionId: 'revision-${revision.version + 1}',
   newId: () => 'interrupted-${revision.version}',
+);
+
+ReportDelivery _report(
+  String id, {
+  bool unknown = false,
+  String call = 'job',
+  String sender = 'primary',
+}) => ReportDelivery(
+  id: id,
+  agentId: sender,
+  recipientId: 'primary',
+  producerId: 'origin-$id',
+  report: DeliveredJobReport(
+    callId: call,
+    toolName: 'shell',
+    succeeded: !unknown,
+    unknown: unknown,
+    body: unknown ? 'No recorded result' : 'done',
+    outstanding: 0,
+  ),
 );

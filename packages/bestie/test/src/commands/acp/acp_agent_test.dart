@@ -101,10 +101,18 @@ void main() {
     when(() => sandbox.pendingApproval).thenAnswer((_) => asks.stream);
     events = StreamController<TurnEvent>.broadcast();
     when(() => agents.conversationId).thenReturn('chat');
-    when(() => agents.turnEvents).thenAnswer((_) => events.stream);
-    when(() => agents.prompt('hello')).thenAnswer((_) async => true);
-    when(agents.cancel).thenAnswer((_) => events.add(const TurnStopped()));
-    when(sessions.close).thenAnswer((_) async {});
+    when(() => agents.sequencedEvents).thenAnswer(
+      (_) => events.stream.map((event) => SessionTurnEvent(1, event)),
+    );
+    when(
+      () => agents.prompt('hello'),
+    ).thenAnswer((_) => PromptReserved(1, Future.value(true)));
+    when(
+      () => agents.cancelPrompt(1),
+    ).thenAnswer((_) => events.add(const TurnStopped()));
+    when(
+      () => sessions.close(next: any(named: 'next')),
+    ).thenAnswer((_) async {});
     when(
       () => sessions.prepare(any(), any()),
     ).thenAnswer((_) async => AcpSessionPlan(cwd));
@@ -151,7 +159,7 @@ void main() {
       verifyNever(() => agents.prompt(any()));
       when(
         () => agents.prompt('note <file:///note>'),
-      ).thenAnswer((_) async => false);
+      ).thenReturn(const PromptRejected());
       send(6, 'session/prompt', {
         'sessionId': 'chat',
         'prompt': [
@@ -162,6 +170,58 @@ void main() {
       verify(() => agents.prompt('note <file:///note>')).called(1);
     },
   );
+
+  test('a failed prompt write cannot end a later prompt on retry', () async {
+    final incoming = StreamController<SessionTurnEvent>.broadcast();
+    addTearDown(incoming.close);
+    when(() => agents.sequencedEvents).thenAnswer((_) => incoming.stream);
+    final admission = Completer<bool>();
+    when(
+      () => agents.prompt('hello'),
+    ).thenReturn(PromptReserved(7, admission.future));
+    await start();
+    prompt(3);
+    await pumpEventQueue();
+    incoming
+      ..add(const SessionTurnEvent(6, TurnText('background')))
+      ..add(const SessionTurnEvent(6, TurnFinished()));
+    expect(jsonEncode(await read()), contains('background'));
+    admission.complete(false);
+    final failed = await read();
+    expect(failed['id'], 3);
+    expect(failed['error'], containsPair('message', contains('save')));
+    when(
+      () => agents.prompt('hello'),
+    ).thenAnswer((_) => PromptReserved(8, Future.value(true)));
+    prompt(4);
+    await pumpEventQueue();
+    incoming
+      ..add(const SessionTurnEvent(7, TurnFinished()))
+      ..add(const SessionTurnEvent(9, TurnFinished()))
+      ..add(const SessionTurnEvent(8, TurnStopped()));
+    final response = await read();
+    expect(response['id'], 4);
+    expect(response['result'], containsPair('stopReason', 'cancelled'));
+    send(null, 'session/cancel', {'sessionId': 'chat'});
+    await pumpEventQueue();
+    verifyNever(() => agents.cancelPrompt(any()));
+  });
+
+  test('cancellation targets only the pending admission', () async {
+    final admission = Completer<bool>();
+    when(
+      () => agents.prompt('hello'),
+    ).thenReturn(PromptReserved(47, admission.future));
+    await start();
+    prompt(3);
+    await pumpEventQueue();
+    send(null, 'session/cancel', {'sessionId': 'chat'});
+    send(null, 'session/cancel', {'sessionId': 'chat'});
+    await pumpEventQueue();
+    verify(() => agents.cancelPrompt(47)).called(1);
+    admission.complete(false);
+    expect((await read())['result'], containsPair('stopReason', 'cancelled'));
+  });
 
   test('reports a failed inference and accepts a subsequent turn', () async {
     await start();
@@ -189,7 +249,7 @@ void main() {
     await start();
     prompt(3);
     await pumpEventQueue();
-    when(agents.cancel).thenReturn(null);
+    when(() => agents.cancelPrompt(1)).thenReturn(null);
     await events.close();
     expect(await read(), contains('error'));
   });
@@ -326,13 +386,71 @@ void main() {
     },
   );
 
+  test(
+    'same-ID load uses new directory and MCP, then replays the final head once',
+    () async {
+      await start();
+      clearInteractions(sessions);
+      final target = Uri.base.resolve('other').toFilePath();
+      final plan = AcpSessionPlan(target);
+      final reopened = _Agents();
+      when(() => reopened.conversationId).thenReturn('chat');
+      when(
+        () => reopened.sequencedEvents,
+      ).thenAnswer((_) => const Stream.empty());
+      when(
+        () => sessions.prepare(target, 'chat'),
+      ).thenAnswer((_) async => plan);
+      when(() => sessions.close(next: plan)).thenAnswer((_) async {
+        when(() => reopened.history).thenReturn([
+          TranscriptEntry(
+            id: TranscriptEntryId.v7(),
+            role: Role.assistant,
+            blocks: [
+              TranscriptParagraphBlock(
+                id: TranscriptBlockId.v7(),
+                text: 'drained',
+              ),
+            ],
+          ),
+        ]);
+      });
+      when(
+        () => sessions.open(plan, any()),
+      ).thenAnswer((_) async => AcpConversation(reopened, sandbox));
+      send(3, 'session/load', {
+        'sessionId': 'chat',
+        'cwd': target,
+        'mcpServers': [
+          {
+            'name': 'new-tools',
+            'command': 'notes',
+            'args': <String>[],
+            'env': <Object>[],
+          },
+        ],
+      });
+      expect(jsonEncode(await read()), contains('drained'));
+      expect((await read())['id'], 3);
+      verify(() => reopened.history).called(1);
+      verifyNever(() => agents.history);
+      final servers =
+          verify(() => sessions.open(plan, captureAny())).captured.single
+              as List<McpServer>;
+      expect(servers.single.name, 'new-tools');
+      expect(events.hasListener, isFalse);
+    },
+  );
+
   test('replacing a mixed session drops the old event subscription', () async {
     await start();
     final nextAgents = _Agents();
     final nextEvents = StreamController<TurnEvent>.broadcast();
     addTearDown(nextEvents.close);
     when(() => nextAgents.conversationId).thenReturn('second');
-    when(() => nextAgents.turnEvents).thenAnswer((_) => nextEvents.stream);
+    when(() => nextAgents.sequencedEvents).thenAnswer(
+      (_) => nextEvents.stream.map((event) => SessionTurnEvent(1, event)),
+    );
     when(
       () => sessions.open(any(), any()),
     ).thenAnswer((_) async => AcpConversation(nextAgents, sandbox));
@@ -378,7 +496,7 @@ void main() {
       'mcpServers': <Object>[],
     });
     expect(await read(), contains('error'));
-    verify(sessions.close).called(1);
+    verify(() => sessions.close(next: any(named: 'next'))).called(1);
     prompt(4);
     await pumpEventQueue();
     events.add(const TurnFinished());
@@ -689,7 +807,7 @@ void main() {
     await input.close();
     await connection.closed;
     await agent.dispose();
-    verifyInOrder([agents.cancel, sessions.close]);
+    verifyInOrder([() => agents.cancelPrompt(1), sessions.close]);
     await pumpEventQueue();
     expect(events.hasListener, isFalse);
     expect(asks.hasListener, isFalse);
@@ -710,7 +828,8 @@ void main() {
     plan.complete(AcpSessionPlan(cwd));
     await stopping;
     verifyNever(() => sessions.open(any(), any()));
-    verifyInOrder([agents.cancel, sessions.close]);
+    verifyNever(() => agents.cancelPrompt(any()));
+    verify(sessions.close).called(1);
     expect(events.hasListener, isFalse);
     expect(asks.hasListener, isFalse);
   });
@@ -729,7 +848,7 @@ void main() {
     final lateAgents = _Agents();
     opening.complete(AcpConversation(lateAgents, sandbox));
     await stopping;
-    verifyNever(() => lateAgents.turnEvents);
+    verifyNever(() => lateAgents.sequencedEvents);
     verifyInOrder([sessions.disconnect, sessions.close]);
     expect(asks.hasListener, isFalse);
   });
@@ -756,7 +875,7 @@ void main() {
     final rejected = await read();
     expect(rejected['id'], 4);
     expect(rejected, contains('error'));
-    verify(sessions.close).called(1);
+    verify(() => sessions.close(next: any(named: 'next'))).called(1);
     events.add(const TurnFinished());
     expect((await read())['id'], 3);
   });
@@ -786,7 +905,7 @@ void main() {
       });
       expect(await read(), contains('error'));
     }
-    verify(sessions.close).called(1);
+    verify(() => sessions.close(next: any(named: 'next'))).called(1);
     send(4, 'session/new', {
       'cwd': cwd,
       'mcpServers': [

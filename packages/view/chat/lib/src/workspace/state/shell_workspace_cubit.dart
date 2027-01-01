@@ -16,7 +16,7 @@ import 'package:shell_use_case/shell_use_case.dart';
 @PartOf(ShellWorkspaceCubit)
 final class ShellWorkspaceLogic extends LogicBlock<ShellWorkspaceState> {
   ShellWorkspaceLogic({
-    required ShellUseCase shell,
+    required WorkspaceShellUseCase shell,
     required AppUseCase app,
     required bool split,
   }) {
@@ -42,7 +42,7 @@ final class ShellWorkspaceLogic extends LogicBlock<ShellWorkspaceState> {
 
   @override
   void onStart() {
-    final shell = get<ShellUseCase>();
+    final shell = get<WorkspaceShellUseCase>();
     get<ShellWorkspaceData>().shells = shell.userShells;
     _rosterSub = shell.userShellsStream.listen(
       (shells) => input(RosterUpdated(shells)),

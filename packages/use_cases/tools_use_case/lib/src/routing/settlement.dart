@@ -52,7 +52,14 @@ final class ToolSettlements {
         if (outcome is ImageJobSucceeded && response is ToolCallSucceeded) {
           response = await _withSnapshot(request, outcome);
         }
-        if (request.settle(response)) _records.settled(request, response);
+        final bytes =
+            request.call.name == 'bash' ||
+                response.contribution is RecordContribution
+            ? await _records.extent(request.identity)
+            : null;
+        if (request.settle(response, readableBytes: bytes)) {
+          _records.settled(request, response);
+        }
       case _Handoff(:final handoff):
         final response = _bounded(
           request,
@@ -63,7 +70,11 @@ final class ToolSettlements {
             elapsedMs: request.elapsedMs,
           ),
         );
-        if (request.settle(response) && response is ToolCallInBackground) {
+        final bytes = request.call.name == 'bash'
+            ? await _records.extent(request.identity)
+            : null;
+        if (request.settle(response, readableBytes: bytes) &&
+            response is ToolCallInBackground) {
           _reporter.watch(entry);
         } else {
           entry.job.stop();

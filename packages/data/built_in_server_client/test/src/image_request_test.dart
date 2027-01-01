@@ -113,6 +113,58 @@ void main() {
     expect(post.bodyBytes, sent.last.bodyBytes);
   });
 
+  test(
+    'image measurement rechecks its own permit after serialization',
+    () async {
+      final trace = <String>[];
+      final counter = BuiltInPromptMeasurer(
+        endpoint: MeasurementEndpoint(
+          const BuiltInServerAttached(ownerToken: 'owner', port: 8000, pid: 1),
+        ),
+        dialect: BestieServerDialect(ready: _ready),
+        clientFactory: () => MockClient((post) async {
+          trace.add('sent');
+          return http.Response(
+            jsonEncode({
+              bestiePromptTokensField: 123,
+              bestieEffectiveLimitField: 256,
+            }),
+            200,
+          );
+        }),
+        timeout: const Duration(seconds: 3),
+      );
+      var authorized = true;
+      final revoked = LaunchPermit(() {
+        trace.add('check');
+        return authorized;
+      });
+      final count = counter.measure(
+        request,
+        cancellationToken: CancellationToken.none,
+        permit: revoked,
+      );
+      authorized = false;
+      expect(await count, isA<MeasurementUnavailable>());
+      expect(trace, ['check']);
+      expect(revoked.refused, isTrue);
+      final fresh = LaunchPermit(() {
+        trace.add('fresh');
+        return true;
+      });
+      expect(
+        await counter.measure(
+          request,
+          cancellationToken: CancellationToken.none,
+          permit: fresh,
+        ),
+        isA<ExactTokenCount>(),
+      );
+      expect(fresh.consume(), isFalse);
+      expect(trace, ['check', 'fresh', 'sent']);
+    },
+  );
+
   test('encodes user images but rejects a body over the wire budget', () async {
     final dialect = BestieServerDialect(ready: _ready);
     final input = CompletionRequest(

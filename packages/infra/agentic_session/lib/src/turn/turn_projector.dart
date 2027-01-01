@@ -1,4 +1,3 @@
-import 'package:agent_repository/src/agent/agent_session.dart';
 import 'package:agent_runtime_protocol/agent_runtime_protocol.dart'
     show
         AgentAtBreakpoint,
@@ -40,31 +39,26 @@ import 'package:agent_runtime_protocol/agent_runtime_protocol.dart'
         TranscriptToolCallBlock,
         TranscriptToolCallResponseBlock;
 import 'package:conversation_protocol/conversation_protocol.dart';
-import 'package:intentions/intentions.dart';
 import 'package:tool_protocol/tool_protocol.dart' show JobProgress;
 
 /// Outcome of feeding one [AgentRuntimeEvent] to a [TurnProjector].
-@model
 sealed class TurnProjection {
   const TurnProjection();
 }
 
 /// The active turn advanced; the repository should re-emit state.
-@model
 final class TurnProgressed extends TurnProjection {
   const TurnProgressed([this.output]);
   final TurnEvent? output;
 }
 
 /// A tool call surfaced from the model's stream.
-@model
 final class TurnToolCallEmitted extends TurnProjection {
   const TurnToolCallEmitted(this.toolCall);
   final ToolCall toolCall;
 }
 
 /// The agent paused for tool results and follow-up messages.
-@model
 final class TurnAtBreakpoint extends TurnProjection {
   const TurnAtBreakpoint(this.agent, this.toolCalls);
   final AgentHandle agent;
@@ -72,26 +66,22 @@ final class TurnAtBreakpoint extends TurnProjection {
 }
 
 /// The agent's compaction is paused waiting for summarizer prompt content.
-@model
 final class TurnNeedsCompactionPrompt extends TurnProjection {
   const TurnNeedsCompactionPrompt(this.agent);
   final AgentHandle agent;
 }
 
 /// The turn finished successfully; commit and persist.
-@model
 final class TurnCompletedProjection extends TurnProjection {
   const TurnCompletedProjection();
 }
 
 /// The turn was cancelled; commit the partial turn and idle.
-@model
 final class TurnCancelledProjection extends TurnProjection {
   const TurnCancelledProjection();
 }
 
 /// The turn failed; surface [reason]/[message] and idle.
-@model
 final class TurnFailedProjection extends TurnProjection {
   const TurnFailedProjection(this.reason, this.message);
   final AgentRunFailureReason reason;
@@ -100,7 +90,6 @@ final class TurnFailedProjection extends TurnProjection {
 
 /// An in-isolate compaction pass produced a rolling [summary], folding
 /// [tokensBefore] tokens of prefix into rolling memory.
-@model
 final class CompactionCommitted extends TurnProjection {
   const CompactionCommitted(this.summary, this.tokensBefore);
   final String summary;
@@ -108,14 +97,12 @@ final class CompactionCommitted extends TurnProjection {
 }
 
 /// The event has no bearing on chat state.
-@model
 final class TurnProjectionIgnored extends TurnProjection {
   const TurnProjectionIgnored();
 }
 
 /// Projects the unfinished part of one turn. Committed entries stay in the
 /// journal, even when the runtime sends a complete transcript.
-@PartOf(AgentSession)
 final class TurnProjector {
   TurnProjector({required this.responseId, required this.committedLength});
 

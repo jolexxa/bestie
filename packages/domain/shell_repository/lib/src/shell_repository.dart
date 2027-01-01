@@ -67,7 +67,12 @@ class ShellRepository {
     String path, {
     required int length,
     int at = 0,
-  }) => _reading(path, (reader) => reader.window(at: at, length: length));
+    int? readableBytes,
+  }) => _reading(
+    path,
+    readableBytes,
+    (reader) => reader.window(at: at, length: length),
+  );
 
   /// How many bytes the record at [path] takes on disk, or null when nothing
   /// was recorded there.
@@ -79,10 +84,14 @@ class ShellRepository {
     required int scrollbackBytes,
     int rows = 24,
     int cols = 80,
+    int? readableBytes,
   }) async {
-    if (_liveHistoryAt(path) != null) return const NoReplay();
+    if (readableBytes == null && _liveHistoryAt(path) != null) {
+      return const NoReplay();
+    }
     return switch (await _store.tail(
       path,
+      readableBytes: readableBytes,
       rows: rows,
       cols: cols,
       scrollbackBytes: scrollbackBytes,
@@ -103,11 +112,12 @@ class ShellRepository {
   /// one records it, else a stored one opened and closed for the read.
   Future<T> _reading<T>(
     String path,
+    int? readableBytes,
     Future<T> Function(ShellHistoryReader reader) read,
   ) async {
-    final live = _liveHistoryAt(path);
+    final live = readableBytes == null ? _liveHistoryAt(path) : null;
     if (live != null) return read(live);
-    final record = await _store.open(path);
+    final record = await _store.open(path, readableBytes: readableBytes);
     final reader = record == null
         ? ShellEmptyHistory(_store.pathOf(path))
         : ShellStoredHistory(record);

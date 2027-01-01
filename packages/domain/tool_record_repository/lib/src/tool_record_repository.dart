@@ -13,5 +13,6 @@ class ToolRecordRepository {
   Future<int?> sizeOf(String path) => _outputs.sizeOf(path);
 
   /// The whole record at [path], or null when there is none.
-  Future<String?> textOf(String path) => _outputs.textOf(path);
+  Future<String?> textOf(String path, {required int readableBytes}) =>
+      _outputs.textOf(path, readableBytes: readableBytes);
 }

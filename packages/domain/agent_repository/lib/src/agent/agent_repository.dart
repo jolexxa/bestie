@@ -1,33 +1,26 @@
 import 'dart:async';
 
 import 'package:agent_repository/src/agent/agent_configuration.dart';
-import 'package:agent_repository/src/agent/agent_session.dart';
 import 'package:agent_repository/src/agent/agent_stop_result.dart';
 import 'package:agent_repository/src/agent/agent_watch.dart';
-import 'package:agent_repository/src/agent/follow_up_queue.dart';
-import 'package:agent_repository/src/agent/model_notification_queue.dart';
 import 'package:agent_repository/src/agent/runtime_binding.dart';
 import 'package:agent_repository/src/agent/send_result.dart';
 import 'package:agent_repository/src/agent/session_role.dart';
 import 'package:agent_repository/src/agent/subagent_read.dart';
 import 'package:agent_repository/src/agent/subagent_roster.dart';
 import 'package:agent_repository/src/agent/subagent_start_result.dart';
-import 'package:agent_repository/src/conversation/agent_journal.dart';
 import 'package:agent_repository/src/conversation/clear_conversations_result.dart';
-import 'package:agent_repository/src/conversation/conversation_id.dart';
-import 'package:agent_repository/src/conversation/conversation_store.dart';
-import 'package:agent_repository/src/conversation/load_conversation_result.dart';
-import 'package:agent_repository/src/conversation/rewind_result.dart';
-import 'package:agent_repository/src/turn/pending_tool_calls.dart';
-import 'package:agent_repository/src/turn/turn_options.dart';
 import 'package:agent_runtime_protocol/agent_runtime_protocol.dart';
+import 'package:agentic_session/agentic_session.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
+import 'package:conversation_store/conversation_store.dart';
 import 'package:diagnostics/diagnostics.dart';
 import 'package:intentions/intentions.dart';
 import 'package:prompt_builder/prompt_builder.dart';
 import 'package:prompt_content_protocol/prompt_content_protocol.dart';
 import 'package:rxdart/rxdart.dart';
 import 'package:tool_protocol/tool_protocol.dart';
+import 'package:uuid/uuid.dart';
 
 export 'package:agent_repository/src/agent/session_role.dart'
     show SessionCapabilities;
@@ -41,29 +34,32 @@ class AgentRepository implements ToolRequester {
   AgentRepository({
     required ToolDefinitions toolDefinitions,
     required ToolDefinitions subagentToolDefinitions,
-    required ConversationStore conversationStore,
+    required AgenticSession session,
+    required ConversationImages images,
+    required ConversationCatalog catalog,
     required ConversationLayout layout,
     required SubagentSystemPromptBuilder subagentSystemPromptBuilder,
     required CompactionPromptContentBuilder compactionPromptContentBuilder,
     required AgentConfiguration configuration,
     required this.workingDirectory,
-    AgentSessionData? history,
   }) : _configuration = configuration,
        _primaryCatalog = toolDefinitions,
        _helperCatalog = subagentToolDefinitions,
-       _conversationStore = conversationStore,
+       _history = session,
+       _images = images,
+       _catalog = catalog,
        _layout = layout,
        _subagentSystemPromptBuilder = subagentSystemPromptBuilder,
        _compactionPromptContentBuilder = compactionPromptContentBuilder {
     _setCapabilities(false);
-    final journal = history == null
-        ? _freshPrimaryJournal()
-        : AgentJournal.fromSessionData(history, store: conversationStore);
-    _primary = PrimaryMember(_session(journal));
+    _primary = PrimaryMember(_session(session.primaryId));
     _primaryActivity = primary.activityChanges.listen(
       (_) => _refreshModelSwitch(),
     );
-    _workerActivity = _roster.workChanges.listen((_) => _refreshModelSwitch());
+    _workerActivity = _roster.workChanges.listen((_) {
+      primary.updateWorkers(_roster.runningOf(primary.id));
+      _refreshModelSwitch();
+    });
   }
 
   final _context = <String, ModelContextUpdate>{};
@@ -83,12 +79,13 @@ class AgentRepository implements ToolRequester {
     }
   }
 
-  AgentSession _session(AgentJournal journal) => AgentSession(
-    id: journal.agentId,
+  AgentSession _session(String agentId) => AgentSession(
+    id: agentId,
     compactionRatio: _configuration.compactionRatio,
     maxOutputChars: _configuration.maxToolCallCharacters,
-    journal: journal,
-    tools: _pendingToolCallsFor(journal),
+    session: _history,
+    snapshots: _images.reader(conversationId),
+    tools: _pendingToolCallsFor(agentId),
     observer: _watches,
   );
 
@@ -103,22 +100,41 @@ class AgentRepository implements ToolRequester {
   final ToolDefinitions _helperCatalog;
   late ToolDefinitions _subagentToolDefinitions;
 
-  final ConversationStore _conversationStore;
+  final AgenticSession _history;
+  final ConversationImages _images;
+  final ConversationCatalog _catalog;
+  ToolOutputAccess get outputs => _history.outputs;
+  String get conversationId => _history.id;
+  String get openId => _history.openId;
+  final _workers = <String, String>{};
+  final _jobs = <String, String>{};
+
+  String? _reserve(String agentId, {String? assignmentId}) {
+    final operation = _history.selected.value.revision.positions[agentId]?.id;
+    final work = LiveReservation(
+      id: const Uuid().v7(),
+      assignmentId: assignmentId,
+      dependencies: {?operation},
+    );
+    return _history.register(work) ? work.id : null;
+  }
+
+  void _releaseWork(String? work) {
+    if (work != null) _history.release(work);
+  }
 
   /// Where every session's files land.
   final ConversationLayout _layout;
 
   ValueStream<ToolDefinitions> get availableTools => _availableTools.stream;
 
-  /// Mints the pending-call holder for a session, filing
-  /// its output where [journal] lives.
   PendingToolCalls _pendingToolCallsFor(
-    AgentJournal journal,
+    String agentId,
   ) => PendingToolCalls(
     requests: _requests.sink,
     layout: _layout,
-    conversationId: journal.conversationId,
-    agentId: journal.agentId,
+    conversationId: conversationId,
+    agentId: agentId,
   );
 
   /// Single-subscription rather than broadcast: it takes one listener, and
@@ -271,7 +287,9 @@ class AgentRepository implements ToolRequester {
         session.transcript.conversationId != job.conversationId) {
       return;
     }
-    session.followUps.acceptSource(job.callId);
+    final reservation = _reserve(job.agentId);
+    if (reservation == null) return;
+    _jobs[job.callId] = reservation;
     _watches.background(job);
     session.noteRunningInBackground(job);
   }
@@ -282,6 +300,7 @@ class AgentRepository implements ToolRequester {
   void deliverReport(JobReport report) {
     final session = _jobOwner(report.agentId);
     if (primary.transcript.conversationId != report.conversationId) return;
+    _releaseWork(_jobs.remove(report.callId));
     _watches.report(report);
     if (session == null ||
         session.transcript.conversationId != report.conversationId) {
@@ -299,7 +318,7 @@ class AgentRepository implements ToolRequester {
     final worker = _roster[report.agentId];
     if (worker != null && !worker.acceptsMessages) {
       // The report still belongs to this worker, but cannot restart it.
-      session.followUps.add(delivery);
+      session.deliver(delivery, wake: false);
       return;
     }
     session.deliver(delivery);
@@ -506,44 +525,12 @@ class AgentRepository implements ToolRequester {
     await primary.detach(awaitCancellation: true);
   }
 
-  /// Every saved conversation, in no particular order.
-  Future<List<ConversationSummary>> conversations() =>
-      _conversationStore.summaries();
-
-  /// Reads a primary history before replacing any session resources.
-  static Future<RestoreConversationResult> restore(
-    ConversationStore store,
-    String id, {
-    AgentRepository? active,
-  }) async {
-    if (!ConversationId.isValid(id)) {
-      return const InvalidConversationId();
-    }
-    try {
-      if (active != null && active.primary.transcript.conversationId == id) {
-        await active.primary.journal.flush();
-      }
-      final data = await store.load(id, agentId: primaryAgentSessionId);
-      if (data == null) return const ConversationNotFound();
-      if (data.conversationId != id || data.agentId != primaryAgentSessionId) {
-        return const ConversationUnreadable();
-      }
-      return ConversationRestored(data);
-    } on Object {
-      return const ConversationUnreadable();
-    }
-  }
-
-  Future<void> _history = Future.value();
-
-  /// Loads run in request order. An immediate clear or rewind supersedes
-  /// every load already queued, including one still reading from disk.
-  int _historyRevision = 0;
-
-  Future<T> _withHistory<T>(Future<T> Function() operation) {
-    final result = _history.then((_) => operation());
-    _history = result.then((_) {}, onError: (Object _) {});
-    return result;
+  Future<List<ConversationSummary>> conversations() async {
+    final listing = await _catalog.list();
+    return [
+      _history.selected.value.summary,
+      ...listing.summaries.where((row) => row.id != conversationId),
+    ];
   }
 
   bool _ownsRequest(ToolCallRequest request) =>
@@ -555,126 +542,81 @@ class AgentRepository implements ToolRequester {
   Future<AcceptImageResult> acceptImage(
     ToolCallRequest request,
     PromptImage image,
-  ) => _withHistory(() async {
+  ) async {
     if (!_ownsRequest(request)) return const ImageRequestExpired();
-    final result = await _conversationStore.saveImage(
+    final result = await _images.saveImage(
       request.conversationId,
       image,
     );
     return _ownsRequest(request) ? result : const ImageRequestExpired();
-  });
-
-  Future<ClearConversationsResult> clearOtherConversations() {
-    final keep = primary.transcript.conversationId;
-    return _withHistory(() async {
-      if (primary.transcript.conversationId != keep) {
-        return const ClearConversationsFailed(
-          'The current conversation changed.',
-        );
-      }
-      return _conversationStore.deleteOthers(keep: keep);
-    });
   }
 
-  /// Swaps the saved conversation [id] into the primary session.
-  Future<LoadConversationResult> load(String id) {
-    final revision = _historyRevision;
-    return _withHistory(() => _load(id, revision));
+  Future<ClearConversationsResult> clearOtherConversations() async {
+    final result = await _catalog.clearAll(activeId: conversationId);
+    if (result.failure != null || result.issues.isNotEmpty) {
+      return const ClearConversationsFailed(
+        'Some conversations are in use or unavailable.',
+      );
+    }
+    return const ConversationsCleared();
   }
 
-  Future<LoadConversationResult> _load(String id, int revision) async {
-    if (_disposed || revision != _historyRevision) {
-      return const ConversationSuperseded();
-    }
-    final restored = await restore(_conversationStore, id, active: this);
-    if (_disposed || revision != _historyRevision) {
-      return const ConversationSuperseded();
-    }
-    switch (restored) {
-      case final ConversationLoadFailure failure:
-        return failure;
-      case ConversationRestored(:final history):
-        _loadIntoPrimary(
-          AgentJournal.fromSessionData(history, store: _conversationStore),
-        );
-        return const ConversationLoaded();
-    }
+  PromptResult prompt(String message, TurnOptions options) =>
+      primary.prompt(message, options);
+  Future<bool> submit(String message, TurnOptions options, {String? draftId}) =>
+      primary.submitInput(message, options, draftId: draftId);
+  String? takeDraft(AgentSessionId id) => sessionFor(id)?.followUps.takeDraft();
+  void cancelPrompt(int sequence) => primary.cancelPrompt(sequence);
+  Stream<SessionTurnEvent> get sequencedEvents => primary.sequencedEvents;
+
+  ValueStream<bool> get needsSave => _history.needsSave;
+  Future<bool> retrySave() => _history.retryPending();
+
+  List<RewindTarget> get rewindTargets => _history.targets.toList();
+  Stream<ComposerDraft?> get drafts => _history.selected
+      .map(ComposerDraft.fromSelection)
+      .distinct((previous, next) => previous?.id == next?.id);
+  ComposerDraft? get draft =>
+      ComposerDraft.fromSelection(_history.selected.value);
+
+  Future<bool> discardDraft(String id) async {
+    if (await _history.discardDraft(id) is! Committed) return false;
+    primary.selectionChanged();
+    return true;
   }
 
-  /// Reset the current session to a fresh, empty conversation.
-  void clear() {
-    _historyRevision++;
-    _loadIntoPrimary(_freshPrimaryJournal());
-  }
-
-  /// What cutting the primary's history back to just before the user message
-  /// [entryId] would take with it right now; null unless it opened a turn.
-  RewindPreview? previewRewind(String entryId) =>
-      primary.journal.previewRewind(entryId);
-
-  /// Check and cut in one step so new work always needs fresh consent.
-  RewindResult rewindTo(String entryId, {RewindConfirmation? confirmed}) {
-    if (_disposed || primary.conversationPhase != ConversationPhase.idle) {
-      return const RewindUnavailable();
-    }
-    final cut = previewRewind(entryId);
-    if (cut == null) return const RewindTargetNotFound();
-    final journal = primary.journal;
-    final removed = cut.toolCallIds.toSet();
-    final impact = RewindConfirmation(
-      entryId: entryId,
-      conversationId: journal.conversationId,
-      workers: _roster.activeWorkerIds.intersection(removed),
-      jobs: _watches.jobsInCut(removed),
-    );
-    if (impact.stopsWork && !(confirmed?.covers(impact) ?? false)) {
-      return impact;
-    }
-
-    _historyRevision++;
-    journal.truncateBefore(entryId);
+  Future<RewindResult> rewindTo(
+    RewindTarget target, {
+    RewindConfirmation? confirmed,
+  }) async {
+    if (_disposed || primary.busy) return const RewindUnavailable();
+    final before = _history.selected.value.revision;
+    final result = await _history.rewindTo(target, confirmed: confirmed);
+    if (result is! Rewound) return result;
+    final after = _history.selected.value.revision;
+    final retained = {
+      for (final step in after.operations.whereType<PositionChanged>()) step.id,
+    };
+    final removed = <String>{
+      for (final step in before.operations.whereType<PositionChanged>())
+        if (!retained.contains(step.id)) ...step.calls,
+      for (final worker in _workers.entries)
+        if (result.revoked.contains(worker.value)) worker.key,
+    };
+    final abandoned = _watches.jobsInCut(removed);
     _watches.rewind(removed);
     _roster.forgetWhenSettled(removed);
-    primary.loadJournal(journal, _pendingToolCallsFor(journal), cut: cut);
-    _history = Future.wait([
-      _history,
-      journal.flush(),
-      _roster.clearSettled(),
-    ]).then((_) {});
-
-    final abandoned = {...impact.jobs, primaryAgentSessionId: removed};
+    primary.selectionChanged();
     for (final owner in abandoned.entries) {
-      if (owner.value.isEmpty) continue;
       _abandoned.add(
         ToolCallsAbandoned(
-          conversationId: journal.conversationId,
+          conversationId: conversationId,
           agentId: owner.key,
           callIds: owner.value.toList(),
         ),
       );
     }
-    return Rewound(message: cut.message);
-  }
-
-  AgentJournal _freshPrimaryJournal() => AgentJournal.fresh(
-    agentId: primaryAgentSessionId,
-    workingDirectory: workingDirectory,
-    store: _conversationStore,
-  );
-
-  void _loadIntoPrimary(AgentJournal journal) {
-    _watches.reset();
-    final calls = _roster.clearCalls(closeVoice());
-    _roster.cancelStarts();
-    final previous = primary.journal;
-    final settled = _roster.abandonAll();
-    primary.loadJournal(journal, _pendingToolCallsFor(journal));
-    _history = Future.wait([
-      _history,
-      previous.flush(),
-      settled,
-      calls,
-    ]).then((_) {});
+    return result;
   }
 
   // ── Persistent participant ─────────────────────────────
@@ -803,7 +745,7 @@ class AgentRepository implements ToolRequester {
     try {
       await Future.wait<void>([?releasing, _releaseParticipant(active)]);
       participant.session.addNotice('Call ended.');
-      await participant.session.journal.flush();
+      await _history.settled;
     } finally {
       _roster.ended(participant);
     }
@@ -872,6 +814,11 @@ class AgentRepository implements ToolRequester {
         'No model is loaded; cannot start an agent.',
       );
     }
+    final reservation = _reserve(parent, assignmentId: id);
+    if (reservation == null) {
+      return const SubagentRejected('Session is changing.');
+    }
+    _workers[id] = reservation;
     final start = _roster.reserve(id, parent, name);
     try {
       return switch (await runtime.startSubagent(
@@ -880,7 +827,9 @@ class AgentRepository implements ToolRequester {
       )) {
         final StartSubagentRejected rejected => _failedStart(runtime, rejected),
         StartSubagentStarted(:final agent)
-            when start.stopped || _isStale(runtime) =>
+            when start.stopped ||
+                !_history.authorized(reservation) ||
+                _isStale(runtime) =>
           await _discardLateStart(runtime, agent),
         StartSubagentStarted(:final agent) => _enrol(
           TaskWorker(
@@ -900,6 +849,7 @@ class AgentRepository implements ToolRequester {
       };
     } finally {
       _roster.finishStart(start);
+      if (_roster[id] == null) _releaseWork(_workers.remove(id));
     }
   }
 
@@ -927,18 +877,12 @@ class AgentRepository implements ToolRequester {
     required TurnOptions options,
     required ToolDefinitions tools,
   }) {
-    final journal = AgentJournal.fresh(
-      conversationId: primary.transcript.conversationId,
-      agentId: id,
-      workingDirectory: primary.transcript.workingDirectory,
-      store: _conversationStore,
-    );
-    return _session(journal)..attach(
+    return _session(id)..attach(
       agent,
       options: options,
       toolDefinitions: tools,
       compactionPromptContentBuilder: _compactionPromptContentBuilder,
-      runningSubagents: () => _roster.runningOf(id),
+      runningSubagents: _roster.runningOf(id),
     );
   }
 
@@ -950,7 +894,7 @@ class AgentRepository implements ToolRequester {
     required String prompt,
   }) {
     _context.values.forEach(sub.session.updateContext);
-    primary.followUps.acceptSource(sub.id);
+
     _roster.add(sub);
     _watches.workerStarted(sub.id, sub.name);
     unawaited(
@@ -959,7 +903,10 @@ class AgentRepository implements ToolRequester {
         agent: agent,
         runtime: runtime,
         prompt: prompt,
-      ).whenComplete(() => _roster.released(sub)),
+      ).whenComplete(() {
+        _releaseWork(_workers.remove(sub.id));
+        _roster.released(sub);
+      }),
     );
     return SubagentStarted(sub.id);
   }
@@ -997,28 +944,11 @@ class AgentRepository implements ToolRequester {
       case WorkerSettled(entries: final committed):
         entries = committed;
       case WorkerArchived():
-        final conversation = primary.transcript.conversationId;
-        final generation = _watches.generation;
-        final history = await _conversationStore.load(
-          conversation,
-          agentId: id,
-        );
-        if (_disposed ||
-            generation != _watches.generation ||
-            _roster[id] != null) {
-          return const SubagentReadCursorLost();
-        }
-        if (history == null) {
-          if (_watches.workerJobs(id) == null) {
-            return const SubagentReadUnknown();
-          }
-          entries = const [];
-        } else if (history.conversationId != conversation ||
-            history.agentId != id) {
+        final history = _history.history(id);
+        if (history == null && _watches.workerJobs(id) == null) {
           return const SubagentReadUnknown();
-        } else {
-          entries = history.entries;
         }
+        entries = history?.entries ?? const [];
     }
 
     final view = wholeTranscript
@@ -1111,15 +1041,42 @@ class AgentRepository implements ToolRequester {
   Future<RuntimeBinding>? _closing;
   Future<RuntimeBinding> dispose() => _closing ??= _dispose();
 
+  // Cancellation can require another durable write. A blocked write leaves the
+  // release in progress, so a retry must wait for the same leases to settle.
+  Future<RuntimeBinding>? _releasing;
+  Future<RuntimeBinding> _releaseOnClose() async {
+    try {
+      await _binding;
+      return await _release();
+    } finally {
+      _releasing = null;
+    }
+  }
+
   Future<RuntimeBinding> _dispose() async {
     _disposed = true;
     _refreshModelSwitch();
-    await _history;
-    await _binding;
-    final result = await _release();
+    await _history.settled;
+    if (_history.hasOutstandingWrites && !await retrySave()) {
+      _closing = null;
+      return const RuntimeBindingFailed(AgentRuntimeRejectionReason.busy);
+    }
+    final release = _releasing ??= _releaseOnClose();
+    final result = await Rx.merge<RuntimeBinding>([
+      release.asStream(),
+      needsSave
+          .where((blocked) => blocked)
+          .map(
+            (_) => const RuntimeBindingFailed(AgentRuntimeRejectionReason.busy),
+          ),
+    ]).first;
     if (result is RuntimeBindingFailed) {
       _closing = null;
       return result;
+    }
+    if (!await _history.close()) {
+      _closing = null;
+      return const RuntimeBindingFailed(AgentRuntimeRejectionReason.busy);
     }
     await _primaryActivity.cancel();
     await _workerActivity.cancel();
@@ -1207,7 +1164,7 @@ class AgentRepository implements ToolRequester {
           options: _primaryOptions(),
           toolDefinitions: _toolDefinitions,
           compactionPromptContentBuilder: _compactionPromptContentBuilder,
-          runningSubagents: () => _roster.runningOf(primaryAgentSessionId),
+          runningSubagents: _roster.runningOf(primaryAgentSessionId),
         );
         return const RuntimeBound();
       case StartPrimaryRejected(:final reason, :final pendingRelease):
@@ -1278,4 +1235,20 @@ final class _Connected extends _Call {
 
 final class _Closing extends _Call {
   final done = Completer<void>();
+}
+
+@model
+final class ComposerDraft {
+  const ComposerDraft(this.id, this.text);
+  final String id;
+  final String text;
+
+  static ComposerDraft? fromSelection(SessionRestored selected) {
+    final draft = selected.draft;
+    if (draft == null) return null;
+    final messages = draft.original.entries
+        .map((entry) => selected.entries[entry.id])
+        .whereType<MessageEntry>();
+    return ComposerDraft(draft.id, AgentSession.originalText(messages));
+  }
 }

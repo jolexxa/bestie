@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:agent_repository/agent_repository.dart'
-    show FollowUpQueueState, RewindConfirmation, Rewound;
+    show FollowUpQueueState, RewindConfirmation, RewindTarget, Rewound;
 import 'package:agents_use_case/agents_use_case.dart';
 import 'package:bestie_chat_view/src/state/agents_zone/agents_zone.dart';
 import 'package:bestie_chat_view/src/state/chat_cubit.dart';
@@ -74,6 +74,11 @@ sealed class ChatState extends StateLogic<ChatState> {
       }
       return toSelf();
     });
+    on<DraftChanged>((input) {
+      output(DraftSelected(input.draft));
+      output(const StateUpdated());
+      return toSelf();
+    });
     on<SubmissionResolved>(_onSubmissionResolved);
     on<ZoneJobsUpdated>((input) => _driveZone(ZoneJobsChanged(input.jobs)));
     on<ZoneStop>(_onZoneStop);
@@ -126,19 +131,31 @@ sealed class ChatState extends StateLogic<ChatState> {
 
   Transition _submit(Submit request) {
     final id = viewedSessionId;
-    if (request.message.isEmpty || readonly || !useCase.canSubmit) {
+    if (request.message.trim().isEmpty || readonly || !useCase.canSubmit) {
       return toSelf();
     }
-    async(useCase.submit(message: request.message, to: id)).input(
-      (accepted) =>
-          SubmissionResolved(id, request.revision, accepted: accepted),
+    async(
+      useCase.submit(
+        message: request.message,
+        to: id,
+        draftId: request.draftId,
+      ),
+    ).input(
+      (accepted) => SubmissionResolved(
+        id,
+        request.revision,
+        accepted: accepted,
+        draftId: request.draftId,
+      ),
     );
     return toSelf();
   }
 
   Transition _onSubmissionResolved(SubmissionResolved result) {
     if (!result.accepted) return toSelf();
-    output(MessageAccepted(result.id, result.revision));
+    output(
+      MessageAccepted(result.id, result.revision, draftId: result.draftId),
+    );
     if (result.id != viewedSessionId || rewinding) return toSelf();
     if (result.id == primaryAgentSessionId && this is ReadyState) {
       useCase.clearSettledSubagents();
@@ -239,9 +256,16 @@ sealed class ChatState extends StateLogic<ChatState> {
 
   /// Timeline indices of the messages a rewind may cut back to: the prompt
   /// that opened each turn.
-  List<int> get rewindTargetIndices => [
-    for (final turn in timeline.turns) ?turn.promptIndex,
-  ];
+  ComposerDraft? get draft => useCase.draft;
+
+  List<int> get rewindTargetIndices {
+    final ids = {for (final target in useCase.rewindTargets) target.entryId};
+    return [
+      for (final turn in timeline.turns)
+        if (turn.promptIndex case final index?)
+          if (ids.contains(timeline.items[index].id)) index,
+    ];
+  }
 
   // ── Local state ───────────────────────────────────────
 
@@ -577,33 +601,16 @@ final class InitializingState extends ChatState {
   ChatPhase get phase => ChatPhase.loading;
 }
 
-/// Shared handling for states that let the whole conversation be swapped
-/// out. Asking for a clear only reaches the use case; the view-side reset
-/// waits for the use case to announce the replacement, so a swap started
-/// elsewhere (the palette, say) resets the surface the same way.
 base mixin ConversationSwitching on ChatState {
   Transition onClear(Clear _) {
     async(useCase.clear());
     return toSelf();
   }
 
-  /// A replaced history is the primary's, so the view returns there.
-  Transition onConversationReplaced(ConversationReplaced input) {
-    data.escapeArmedAt = null;
-    _zone.input(const ExitZone());
-    useCase.viewSession(primaryAgentSessionId);
-    _selection.input(const ResetSelection());
-    _inspector.input(const ResetInspector());
-    output(const StateUpdated());
-    output(ConversationSwitched(input.replacement));
-    return to<ReadyState>();
-  }
-
   Timer? _pendingStop;
 
   void listenForConversationSwitches() {
     on<Clear>(onClear);
-    on<ConversationReplaced>(onConversationReplaced);
     on<EscapePressed>(onEscapePressed);
     on<EnterRewind>(onEnterRewind);
     onExit(() {
@@ -685,23 +692,21 @@ final class ReadyState extends InitializedChatState with ConversationSwitching {
   }
 }
 
-/// The user is picking an earlier message of their own to cut the history
-/// back to. The cut itself lands as a replaced conversation, which is what
-/// carries this state back to [ReadyState].
 @model
 final class RewindingState extends InitializedChatState
     with ConversationSwitching {
   RewindingState() {
     on<Clear>(onClear);
-    on<ConversationReplaced>(onConversationReplaced);
     on<RewindMoveUp>((_) => _step(toward: -1));
     on<RewindMoveDown>((_) => _step(toward: 1));
     on<ConfirmRewind>(
       (_) => _confirm(effectiveSelectedIndex, composer.confirmation),
     );
     on<CancelRewind>(_onCancel);
+    on<RewindResolved>(_resolved);
     on<ProviderStatusChanged>(_stayWhileProviderReady);
     onExit(() {
+      _pending = null;
       data.cursorBeforeRewind = null;
       composer = const RewindingComposer();
     });
@@ -738,6 +743,7 @@ final class RewindingState extends InitializedChatState
   }
 
   Transition _pick(int index, [RewindConfirmation? warning]) {
+    if (_pending != null) return toSelf();
     composer = RewindingComposer(warning);
     _select(index);
     output(CursorMoved(_selection.value.position));
@@ -745,20 +751,50 @@ final class RewindingState extends InitializedChatState
     return toSelf();
   }
 
+  RewindTarget? _pending;
+
   Transition _confirm(int index, [RewindConfirmation? confirmed]) {
+    if (_pending != null) return toSelf();
     if (!capabilities.canRewind) return to<ReadyState>();
-    final timeline = this.timeline;
-    if (index < 0 || index >= timeline.length) return toSelf();
-    if (!timeline.opensTurn(index)) return toSelf();
+    if (index < 0 || index >= timeline.length || !timeline.opensTurn(index)) {
+      return toSelf();
+    }
     final id = timeline.items[index].id;
-    return switch (useCase.rewindTo(id, confirmed: confirmed)) {
-      final RewindConfirmation warning => _pick(index, warning),
-      Rewound() => toSelf(),
-      _ => to<ReadyState>(),
-    };
+    final target =
+        confirmed?.target ??
+        useCase.rewindTargets
+            .where((target) => target.entryId == id)
+            .firstOrNull;
+    if (target == null) return to<ReadyState>();
+    _pending = target;
+    async(useCase.rewindTo(target, confirmed: confirmed)).input(
+      (result) => RewindResolved(target, result),
+    );
+    return toSelf();
+  }
+
+  Transition _resolved(RewindResolved input) {
+    if (!identical(input.target, _pending)) return toSelf();
+    _pending = null;
+    if (input.result case final RewindConfirmation warning) {
+      final index = timeline.items.indexWhere(
+        (item) => item.id == input.target.entryId,
+      );
+      return index < 0 ? to<ReadyState>() : _pick(index, warning);
+    }
+    if (input.result is Rewound) {
+      _selection.input(const ResetSelection());
+      _inspector.input(const ResetInspector());
+      _followTail();
+    } else {
+      output(const TurnErrorLog('Could not rewind this message.'));
+    }
+    output(const StateUpdated());
+    return to<ReadyState>();
   }
 
   Transition _onCancel(CancelRewind _) {
+    if (_pending != null) return toSelf();
     final previous = data.cursorBeforeRewind;
     if (previous != null) _select(previous.itemIndex);
     output(CursorMoved(_selection.value.position));
@@ -940,7 +976,7 @@ final class ChatLogic extends LogicBlock<ChatState> {
   StreamSubscription<String>? _voiceSub;
   StreamSubscription<ProviderStatus>? _providerSub;
   StreamSubscription<ConversationState>? _conversationSub;
-  StreamSubscription<ConversationReplacement>? _replacementSub;
+  StreamSubscription<ComposerDraft?>? _draftSub;
   StreamSubscription<void>? _rewindRequestSub;
   StreamSubscription<String>? _reasoningModeSub;
   StreamSubscription<List<SubagentSummary>>? _subagentsSub;
@@ -991,8 +1027,8 @@ final class ChatLogic extends LogicBlock<ChatState> {
     _conversationSub = useCase.conversationStream.listen(
       (state) => input(ConversationStateChanged(state)),
     );
-    _replacementSub = useCase.conversationReplacements.listen(
-      (replacement) => input(ConversationReplaced(replacement)),
+    _draftSub = useCase.drafts.listen(
+      (draft) => input(DraftChanged(draft)),
     );
     _rewindRequestSub = useCase.rewindRequests.listen(
       (_) => input(const EnterRewind()),
@@ -1047,7 +1083,7 @@ final class ChatLogic extends LogicBlock<ChatState> {
     _writeAccessSub = null;
     unawaited(_providerSub?.cancel());
     unawaited(_conversationSub?.cancel());
-    unawaited(_replacementSub?.cancel());
+    unawaited(_draftSub?.cancel());
     unawaited(_rewindRequestSub?.cancel());
     unawaited(_reasoningModeSub?.cancel());
     unawaited(_subagentsSub?.cancel());
@@ -1065,7 +1101,7 @@ final class ChatLogic extends LogicBlock<ChatState> {
     _followUpsSub = null;
     _providerSub = null;
     _conversationSub = null;
-    _replacementSub = null;
+    _draftSub = null;
     _rewindRequestSub = null;
     _reasoningModeSub = null;
     _subagentsSub = null;

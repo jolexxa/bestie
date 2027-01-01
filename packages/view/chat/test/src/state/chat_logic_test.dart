@@ -35,12 +35,18 @@ import 'package:test/test.dart';
 import 'package:tool_protocol/tool_protocol.dart';
 import 'package:tools_use_case/tools_use_case.dart';
 
+import '../../helpers/rewind.dart';
+
+final RewindTarget _first = target('m1');
+final RewindTarget _second = target('m2');
+
 class _MockAgentsUseCase extends Mock implements AgentsUseCase {
   _MockAgentsUseCase() {
     when(() => capabilitiesOf(any())).thenReturn(SessionCapabilities.observer);
     when(
       () => capabilitiesOf(primaryAgentSessionId),
     ).thenReturn(SessionCapabilities.primary);
+    when(() => rewindTargets).thenReturn([_first, _second]);
     when(() => voiceChanges).thenAnswer((_) => const Stream.empty());
   }
 }
@@ -151,6 +157,7 @@ final _epoch = DateTime.utc(2026);
 void main() {
   setUpAll(() {
     registerFallbackValue(_FakeAgentRuntime());
+    registerFallbackValue(_first);
   });
 
   group('ReadyState.phase', () {
@@ -523,6 +530,15 @@ void main() {
         expect(zoneLogic.value, isA<ZoneIdle>());
       });
 
+      test('offers only the selected history’s valid prompt targets', () {
+        when(() => useCase.rewindTargets).thenReturn([_first]);
+        expect(state.rewindTargetIndices, [0]);
+        state.handleInput(const EnterRewind());
+        expect(selectionLogic.value.position.itemIndex, 0);
+        when(() => useCase.rewindTargets).thenReturn([]);
+        expect(state.handleInput(const EnterRewind()).stateType, ReadyState);
+      });
+
       test('is refused while a subagent is viewed', () {
         when(() => useCase.viewedSessionId).thenReturn('subagent:x');
 
@@ -573,8 +589,9 @@ void main() {
         state = RewindingState();
         ctx = contextFor(state);
         selectionLogic.input(const SelectItem(2));
-        when(() => useCase.rewindTo(any())).thenReturn(
-          const Rewound(message: 'again'),
+        when(() => useCase.rewindTo(any())).thenAnswer(
+          (invocation) async =>
+              rewound(invocation.positionalArguments.single as RewindTarget),
         );
       });
 
@@ -633,7 +650,7 @@ void main() {
         final t = state.handleInput(const ConfirmRewind());
 
         expect(t.stateType, RewindingState);
-        verify(() => useCase.rewindTo('m2')).called(1);
+        verify(() => useCase.rewindTo(_second)).called(1);
       });
 
       test('a participant selection exits rewind before the next key', () {
@@ -700,24 +717,24 @@ void main() {
         verifyNever(() => useCase.rewindTo(any()));
       });
 
-      test('clicking a message twice cannot confirm stopping a worker', () {
-        const warning = RewindConfirmation(
-          entryId: 'm1',
-          conversationId: '101',
-          workers: {'call'},
-        );
-        when(() => useCase.rewindTo('m1')).thenReturn(warning);
-        state
-          ..handleInput(const SelectTimelineItem(0))
-          ..handleInput(const SelectTimelineItem(0));
-        expect(state.composer.confirmation, same(warning));
-        verifyNever(() => useCase.rewindTo('m1', confirmed: warning));
-      });
+      test(
+        'clicking a message twice cannot confirm stopping a worker',
+        () async {
+          final warning = RewindConfirmation(_first, {'call'});
+          when(() => useCase.rewindTo(_first)).thenAnswer((_) async => warning);
+          state.handleInput(const SelectTimelineItem(0));
+          await pumpEventQueue();
+          state.handleInput(ctx.inputs.whereType<RewindResolved>().single);
+          expect(state.composer.confirmation, same(warning));
+          state.handleInput(const SelectTimelineItem(0));
+          verifyNever(() => useCase.rewindTo(_first, confirmed: warning));
+        },
+      );
 
       test('a click cuts back to the clicked message', () {
         state.handleInput(const SelectTimelineItem(0));
 
-        verify(() => useCase.rewindTo('m1')).called(1);
+        verify(() => useCase.rewindTo(_first)).called(1);
       });
 
       test('a click on any other row does nothing', () {
@@ -727,16 +744,66 @@ void main() {
         expect(ctx.outputs, isEmpty);
       });
 
-      test('the replaced conversation carries it back to ReadyState', () {
-        final t = state.handleInput(
-          const ConversationReplaced(RewoundToMessage(message: 'again')),
-        );
-
-        expect(t.stateType, ReadyState);
+      test('pending rewind cannot be duplicated or retargeted', () async {
+        final pending = Completer<RewindResult>();
+        when(() => useCase.rewindTo(_second)).thenAnswer((_) => pending.future);
+        state
+          ..handleInput(const ConfirmRewind())
+          ..handleInput(const ConfirmRewind())
+          ..handleInput(const RewindMoveUp());
         expect(
-          ctx.outputs.whereType<ConversationSwitched>().single.replacement,
-          isA<RewoundToMessage>().having((r) => r.message, 'message', 'again'),
+          state.handleInput(const CancelRewind()).stateType,
+          RewindingState,
         );
+        expect(selectionLogic.value.position.itemIndex, 2);
+        verify(() => useCase.rewindTo(_second)).called(1);
+        expect(ctx.inputs.whereType<RewindResolved>(), isEmpty);
+
+        final stale = target(_second.entryId);
+        final ignored = state.handleInput(
+          RewindResolved(stale, rewound(stale)),
+        );
+        expect(ignored.stateType, RewindingState);
+        expect(ctx.outputs, isEmpty);
+
+        pending.complete(rewound(_second));
+        await pumpEventQueue();
+        final result = ctx.inputs.whereType<RewindResolved>().single;
+        expect(state.handleInput(result).stateType, ReadyState);
+        expect(ctx.outputs.whereType<StateUpdated>(), isNotEmpty);
+        expect(ctx.outputs.whereType<DraftSelected>(), isEmpty);
+      });
+
+      test('a stale target never reaches the repository', () {
+        when(() => useCase.rewindTargets).thenReturn([_first]);
+        expect(state.handleInput(const ConfirmRewind()).stateType, ReadyState);
+        verifyNever(() => useCase.rewindTo(any()));
+      });
+
+      test(
+        'a refused rewind reports failure without changing the draft',
+        () async {
+          when(
+            () => useCase.rewindTo(_second),
+          ).thenAnswer((_) async => const RewindUnavailable());
+          state.handleInput(const ConfirmRewind());
+          await pumpEventQueue();
+          final result = ctx.inputs.whereType<RewindResolved>().single;
+          expect(state.handleInput(result).stateType, ReadyState);
+          expect(ctx.outputs.whereType<TurnErrorLog>(), hasLength(1));
+          expect(ctx.outputs.whereType<DraftSelected>(), isEmpty);
+        },
+      );
+
+      test('a late warning cannot select an entry that disappeared', () async {
+        final warning = RewindConfirmation(_second, {'job'});
+        when(() => useCase.rewindTo(_second)).thenAnswer((_) async => warning);
+        state.handleInput(const ConfirmRewind());
+        when(() => useCase.conversationStateOf(any())).thenReturn(_idleState());
+        await pumpEventQueue();
+        final result = ctx.inputs.whereType<RewindResolved>().single;
+        expect(state.handleInput(result).stateType, ReadyState);
+        verifyNever(() => useCase.rewindTo(_second, confirmed: warning));
       });
 
       test('CancelRewind puts the cursor back and returns to ReadyState', () {
@@ -1391,26 +1458,6 @@ void main() {
       expect(t.stateType, InitializingState);
     });
 
-    test('a replaced conversation lands in ReadyState', () {
-      final inspectorLogic = InspectorLogic()
-        ..start()
-        ..input(TimelineReshaped(ConversationTimeline.of(_twoMessages())));
-      ctx
-        ..set<SelectionLogic>(SelectionLogic()..start())
-        ..set<InspectorLogic>(inspectorLogic)
-        ..set<AgentsZoneLogic>(AgentsZoneLogic()..start());
-      when(() => useCase.viewSession(any())).thenReturn(null);
-
-      final t = state.handleInput(const ConversationReplaced(StartedFresh()));
-
-      expect(t.stateType, ReadyState);
-      expect(inspectorLogic.value, isA<EmptyState>());
-      expect(
-        ctx.outputs.whereType<ConversationSwitched>().single.replacement,
-        isA<StartedFresh>(),
-      );
-    });
-
     test('ProviderStatusChanged(connecting) routes to ConnectingState', () {
       final t = state.handleInput(const ProviderStatusChanged(_connecting));
       expect(t.stateType, ConnectingState);
@@ -1881,47 +1928,26 @@ void main() {
     });
 
     test('Clear asks the use case and waits for the replacement', () {
-      when(useCase.clear).thenAnswer((_) async {});
+      when(useCase.clear).thenAnswer((_) async => const ConversationLoaded());
       selectionLogic.input(const MoveUp());
 
       final t = state.handleInput(const Clear());
 
       expect(t.stateType, ReadyState);
       verify(useCase.clear).called(1);
-      expect(ctx.outputs.whereType<ConversationSwitched>(), isEmpty);
+      expect(ctx.outputs.whereType<DraftSelected>(), isEmpty);
       expect(selectionLogic.value, isA<Observed>());
     });
 
-    test('ConversationReplaced resets the selection, returns the view to '
-        'the primary and announces why', () {
-      final zoneLogic = AgentsZoneLogic()
-        ..start()
-        ..input(
-          const ZoneRosterChanged([
-            WorkerSummary(
-              id: 'subagent:a',
-              name: AgentName('A'),
-              status: WorkerStatus.running,
-            ),
-          ]),
-        )
-        ..input(const EnterZone())
-        ..input(const ZoneMoveDown());
-      addTearDown(zoneLogic.dispose);
-      ctx.set<AgentsZoneLogic>(zoneLogic);
-      when(() => useCase.viewSession(any())).thenReturn(null);
+    test('a committed draft changes the editor without changing focus', () {
+      const draft = ComposerDraft('saved', 'edit me');
       selectionLogic.input(const MoveUp());
-
-      final t = state.handleInput(
-        const ConversationReplaced(LoadedFromDisk()),
-      );
-
+      final selection = selectionLogic.value.position;
+      final t = state.handleInput(const DraftChanged(draft));
       expect(t.stateType, ReadyState);
-      expect(zoneLogic.value, isA<ZoneIdle>());
-      verify(() => useCase.viewSession(primaryAgentSessionId)).called(1);
-      expect(selectionLogic.value, isA<Unobserved>());
-      final switched = ctx.outputs.whereType<ConversationSwitched>().single;
-      expect(switched.replacement, isA<LoadedFromDisk>());
+      expect(selectionLogic.value.position, selection);
+      verifyNever(() => useCase.viewSession(any()));
+      expect(ctx.outputs.whereType<DraftSelected>().single.draft, same(draft));
       expect(ctx.outputs.whereType<StateUpdated>(), isNotEmpty);
     });
 
@@ -2085,7 +2111,7 @@ void main() {
         () => useCase.subagentSummariesStream,
       ).thenAnswer((_) => const Stream.empty());
       when(
-        () => useCase.conversationReplacements,
+        () => useCase.drafts,
       ).thenAnswer((_) => const Stream.empty());
       when(
         () => useCase.rewindRequests,
@@ -2776,15 +2802,15 @@ void main() {
       expect(logic.value.selectionPosition.itemIndex, 0);
     });
 
-    test('forwards a replacement from the use case into the machine', () async {
-      final replacements = StreamController<ConversationReplacement>();
+    test('forwards draft selection and discard into the editor', () async {
+      final replacements = StreamController<ComposerDraft?>();
       addTearDown(replacements.close);
       when(() => provider.status).thenReturn(_ready());
       when(() => useCase.viewedSessionId).thenReturn(primaryAgentSessionId);
       when(() => useCase.conversationStateOf(any())).thenReturn(_idleState());
       when(() => useCase.conversationState).thenReturn(_idleState());
       when(
-        () => useCase.conversationReplacements,
+        () => useCase.drafts,
       ).thenAnswer((_) => replacements.stream);
 
       final logic =
@@ -2801,16 +2827,18 @@ void main() {
           ..stop()
           ..dispose(),
       );
-      final switched = <ConversationSwitched>[];
-      final binding = logic.bind()
-        ..onOutput<ConversationSwitched>(switched.add);
+      final switched = <DraftSelected>[];
+      final binding = logic.bind()..onOutput<DraftSelected>(switched.add);
       addTearDown(binding.dispose);
 
-      replacements.add(const LoadedFromDisk());
+      const draft = ComposerDraft('selected', 'edit');
+      replacements
+        ..add(draft)
+        ..add(null);
       await Future<void>.delayed(Duration.zero);
 
       expect(logic.value, isA<ReadyState>());
-      expect(switched.single.replacement, isA<LoadedFromDisk>());
+      expect(switched.map((event) => event.draft), [draft, null]);
     });
 
     test('a palette request from the use case enters rewind', () async {

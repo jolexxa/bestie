@@ -17,7 +17,7 @@ import 'package:terminal_screen/terminal_screen.dart' as ts;
 import 'package:test/test.dart';
 import 'package:vt_parser/vt_parser.dart';
 
-class _MockShellUseCase extends Mock implements ShellUseCase {}
+class _Shells extends Mock implements WorkspaceShellUseCase {}
 
 class _MockAppUseCase extends Mock implements AppUseCase {}
 
@@ -146,7 +146,7 @@ class _Shell {
     });
   }
 
-  final useCase = _MockShellUseCase();
+  final useCase = _Shells();
   final app = _MockAppUseCase();
   final _host = _MockTerminalHost();
 
@@ -180,7 +180,7 @@ class _Shell {
 Future<void> settle() => Future<void>.delayed(Duration.zero);
 
 Component _providers(_Shell shell, Component child) =>
-    RepositoryProvider<ShellUseCase>.value(
+    RepositoryProvider<WorkspaceShellUseCase>.value(
       value: shell.useCase,
       child: RepositoryProvider<OSPlatformRepository>.value(
         value: _MockOSPlatformRepository(),

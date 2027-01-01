@@ -34,7 +34,7 @@ sealed class ShellWorkspaceState extends StateLogic<ShellWorkspaceState> {
   }
 
   ShellWorkspaceData get data => get<ShellWorkspaceData>();
-  ShellUseCase get shell => get<ShellUseCase>();
+  WorkspaceShellUseCase get shell => get<WorkspaceShellUseCase>();
   AppUseCase get app => get<AppUseCase>();
 
   /// The open user shells, one tab each.

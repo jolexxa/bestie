@@ -252,9 +252,12 @@ Future<void> _liveConfig(
     final cache = Directory('${extra.path}/cache/new');
     final job = await session.respond(
       ToolCallInvocation(
-        agentId: 'primary',
-        conversationId: 'test',
-        callId: 'cache',
+        identity: const ToolCallIdentity(
+          conversationId: 'test',
+          agentId: 'primary',
+          responseId: 'r',
+          callId: 'cache',
+        ),
         toolName: requestWriteAccessName,
         outputPath: '${home.path}/out',
         maxOutputChars: 1000,

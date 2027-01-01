@@ -10,6 +10,8 @@ environment:
 dependencies:
   acp_repository:
     path: ../../domain/acp_repository
+  agent_repository:
+    path: ../../domain/agent_repository
   conversation_protocol:
     path: ../../infra/conversation_protocol
   intentions: ^0.1.0

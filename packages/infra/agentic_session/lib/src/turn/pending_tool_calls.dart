@@ -1,12 +1,9 @@
 import 'dart:async';
 
-import 'package:agent_repository/src/agent/agent_repository.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
-import 'package:intentions/intentions.dart';
 import 'package:tool_protocol/tool_protocol.dart';
 
 /// The tool calls one conversation is waiting on an answer for.
-@PartOf(AgentRepository)
 class PendingToolCalls {
   PendingToolCalls({
     required Sink<ToolCallRequest> requests,
@@ -31,6 +28,9 @@ class PendingToolCalls {
   /// the barrier looks them up long after they arrive.
   final Map<String, Future<ToolCallResponse>> _answers = {};
 
+  final _artifacts = <String, ToolCallRequest>{};
+  ToolCallRequest? artifact(String id) => _artifacts[id];
+
   final _generation = <String, Completer<void>>{};
 
   /// Calls still awaiting their terminal response, by tool call id.
@@ -41,11 +41,15 @@ class PendingToolCalls {
 
   /// Clears turn-scoped state. Work that outlived its turn deliberately
   /// survives.
-  void reset() => _answers.clear();
+  void reset() {
+    _answers.clear();
+    _artifacts.clear();
+  }
 
   /// Asks for [call] to be answered in no more than [maxOutputChars].
   void start(
     ToolCall call, {
+    required String responseId,
     required ToolDefinitions definitions,
     required int maxOutputChars,
     void Function(JobProgress)? onProgress,
@@ -65,24 +69,27 @@ class PendingToolCalls {
     }
 
     final barrier = _generation[call.id] = Completer<void>();
+    final identity = ToolCallIdentity(
+      conversationId: _conversationId,
+      agentId: _agentId,
+      responseId: responseId,
+      callId: call.id,
+    );
     final request = ToolCallRequest(
       call,
       definition: definition,
       generationEnded: barrier.future,
       onProgress: onProgress,
-      conversationId: _conversationId,
-      agentId: _agentId,
-      outputPath: _layout.toolOutput(
-        conversationId: _conversationId,
-        agentId: _agentId,
-        callId: call.id,
-      ),
+      identity: identity,
+      outputPath: _layout.toolOutput(identity),
       maxOutputChars: maxOutputChars,
     );
     _live[call.id] = request;
     _answers[call.id] = _answerFor(request);
     _requests.add(request);
   }
+
+  Future<ToolCallResponse> answer(String callId) => _answers[callId]!;
 
   /// Awaits the answers for [order], in that order, and returns them.
   Future<List<ToolCallResponse>> join(
@@ -134,6 +141,7 @@ class PendingToolCalls {
   Future<ToolCallResponse> _answerFor(ToolCallRequest request) async {
     final response = await request.response;
     if (owns(request)) _live.remove(request.call.id);
+    if (request.readableBytes != null) _artifacts[request.call.id] = request;
     return response;
   }
 }

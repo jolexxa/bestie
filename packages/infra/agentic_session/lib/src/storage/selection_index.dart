@@ -8,6 +8,7 @@ final class _SelectionIndex {
   }
   final _operations = <String, HistoryOperation>{};
   final _results = <String, CallEvidence>{};
+  final _reports = <String, ReportDelivery>{};
   final _calls = <String>{};
   final _consumed = <String>{};
 
@@ -20,7 +21,9 @@ final class _SelectionIndex {
           if (admission != null) _consumed.addAll(admission.consumed);
         case CallEvidence(:final callId):
           _results[callId] = op;
-        case Delivery() || HistoryEffect():
+        case ReportDelivery(:final report):
+          _reports[report.callId] = op;
+        case MessageDelivery() || HistoryEffect():
           break;
       }
     }

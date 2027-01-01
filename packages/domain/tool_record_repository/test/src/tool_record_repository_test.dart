@@ -22,9 +22,12 @@ void main() {
 
   test('reads a record through the store', () async {
     when(
-      () => outputs.textOf('/out/call-1'),
+      () => outputs.textOf('/out/call-1', readableBytes: 12),
     ).thenAnswer((_) async => 'twelve bytes');
 
-    expect(await repository.textOf('/out/call-1'), 'twelve bytes');
+    expect(
+      await repository.textOf('/out/call-1', readableBytes: 12),
+      'twelve bytes',
+    );
   });
 }

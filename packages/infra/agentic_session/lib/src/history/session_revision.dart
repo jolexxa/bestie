@@ -124,15 +124,32 @@ final class SessionRevision {
   /// Delivery order is independent of any recipient's transcript.
   Iterable<Delivery> waiting(String agentId) {
     final pending = <String, Delivery>{};
+    final receipts = <String, Map<String, String>>{};
+    final consumed = <String>{};
     for (final operation in operations) {
-      if (operation is Delivery && operation.recipientId == agentId) {
+      if (operation case PositionChanged(admission: final admission?)) {
+        consumed.addAll(admission.consumed);
+      }
+      if (operation is! Delivery || operation.recipientId != agentId) continue;
+      if (operation is ReportDelivery) {
+        final byCall = receipts[operation.agentId] ??= {};
+        final slot = byCall.putIfAbsent(
+          operation.report.callId,
+          () => operation.id,
+        );
+        final previous = pending[slot];
+        if (previous is ReportDelivery &&
+            (consumed.contains(previous.id) ||
+                !previous.report.unknown ||
+                operation.report.unknown)) {
+          continue;
+        }
+        pending[slot] = operation;
+      } else {
         pending[operation.id] = operation;
       }
-      if (operation case PositionChanged(admission: final admission?)) {
-        admission.consumed.forEach(pending.remove);
-      }
     }
-    return pending.values;
+    return pending.values.where((item) => !consumed.contains(item.id));
   }
 }
 

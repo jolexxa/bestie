@@ -21,7 +21,7 @@ final class ToolRouter {
     required ToolRecordIndex records,
     this.gpu,
   }) : _responders = responders,
-       _reporter = JobReporter(requester: requester) {
+       _reporter = JobReporter(requester: requester, records: records) {
     _settlements = ToolSettlements(
       requester: requester,
       records: records,
@@ -79,9 +79,7 @@ final class ToolRouter {
     StagedJob? staged;
     try {
       final invocation = ToolCallInvocation(
-        conversationId: request.conversationId,
-        agentId: request.agentId,
-        callId: request.call.id,
+        identity: request.identity,
         toolName: request.call.name,
         outputPath: request.outputPath,
         maxOutputChars: request.maxOutputChars,
@@ -111,8 +109,7 @@ final class ToolRouter {
       final entry = JobEntry(
         call: request.call,
         definition: request.definition,
-        conversationId: request.conversationId,
-        agentId: request.agentId,
+        identity: request.identity,
         job: job,
       );
       if (job.outcome == null) _jobs.add(entry);

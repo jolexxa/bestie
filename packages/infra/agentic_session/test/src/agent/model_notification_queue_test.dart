@@ -1,5 +1,5 @@
-import 'package:agent_repository/src/agent/model_notification_queue.dart';
 import 'package:agent_runtime_protocol/agent_runtime_protocol.dart';
+import 'package:agentic_session/agentic_session.dart';
 import 'package:clock/clock.dart';
 import 'package:test/test.dart';
 
@@ -28,6 +28,22 @@ void main() {
     publish(null);
     expect(queue.pending(visible), isEmpty);
   });
+
+  test(
+    'a withdrawal invalidates generation and its required-only fallback',
+    () {
+      queue.update(const ModelContextUpdate('permission', 1, 'allowed'));
+      final offered = queue.pending(const []);
+      expect(queue.isCurrent(offered), isTrue);
+      expect(queue.isCurrent(const []), isTrue);
+      queue.update(const ModelContextUpdate('permission', 2, null));
+      expect(queue.isCurrent(offered), isFalse);
+      expect(queue.isCurrent(const []), isFalse);
+      expect(queue.pending(const []), isEmpty);
+      expect(queue.isCurrent(offered), isFalse);
+      expect(queue.isCurrent(const []), isTrue);
+    },
+  );
 
   test('a stale acceptance cannot consume a reissued observation', () {
     queue.update(const ModelContextUpdate('sandbox', 1, 'ready'));

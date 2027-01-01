@@ -16,9 +16,12 @@ void main() {
     );
     store = ToolOutputStore(fileSystem: fileSystem, layout: layout);
     record = layout.toolOutput(
-      conversationId: 'c-1',
-      agentId: 'sub-1',
-      callId: 'call-9',
+      const ToolCallIdentity(
+        conversationId: 'c-1',
+        agentId: 'sub-1',
+        responseId: 'r',
+        callId: 'call-9',
+      ),
     );
   });
 
@@ -28,19 +31,42 @@ void main() {
       ..writeAsStringSync('héllo');
 
     expect(await store.sizeOf(record), 6);
-    expect(await store.textOf(record), 'héllo');
+    expect(await store.textOf(record, readableBytes: 6), 'héllo');
+  });
+
+  test('reads the captured extent and rejects truncated utf8', () async {
+    fileSystem.file(record)
+      ..createSync(recursive: true)
+      ..writeAsStringSync('héllo late content');
+    expect(await store.textOf(record, readableBytes: 6), 'héllo');
+    expect(await store.textOf(record, readableBytes: 2), isNull);
+    expect(await store.textOf(record, readableBytes: 99), isNull);
+    expect(await store.textOf(record, readableBytes: -1), isNull);
   });
 
   test('has nothing for a call that left nothing', () async {
     expect(await store.sizeOf(record), isNull);
-    expect(await store.textOf(record), isNull);
+    expect(await store.textOf(record, readableBytes: 6), isNull);
   });
 
   test('has nothing for a directory', () async {
     fileSystem.directory(record).createSync(recursive: true);
 
     expect(await store.sizeOf(record), isNull);
-    expect(await store.textOf(record), isNull);
+    expect(await store.textOf(record, readableBytes: 6), isNull);
+  });
+
+  test('rejects links to records and linked parent directories', () async {
+    fileSystem.file('/elsewhere/output')
+      ..createSync(recursive: true)
+      ..writeAsStringSync('secret');
+    fileSystem.link(record).createSync('/elsewhere/output', recursive: true);
+    expect(await store.sizeOf(record), isNull);
+    fileSystem.file(record).parent.deleteSync(recursive: true);
+    fileSystem
+        .link(fileSystem.file(record).parent.path)
+        .createSync('/elsewhere');
+    expect(await store.textOf(record, readableBytes: 6), isNull);
   });
 
   test('reads nothing outside the conversations', () async {
@@ -49,6 +75,6 @@ void main() {
       ..writeAsStringSync('nope');
 
     expect(await store.sizeOf('/secret'), isNull);
-    expect(await store.textOf('/secret'), isNull);
+    expect(await store.textOf('/secret', readableBytes: 6), isNull);
   });
 }

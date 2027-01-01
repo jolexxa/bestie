@@ -29,6 +29,7 @@ extension SessionTurns on AgenticSession {
   Future<BeginTurnResult> beginTurn({
     required String agentId,
     List<MessageEntry> messages = const [],
+    List<AgentMessage> notices = const [],
     String? draftId,
     String? assignmentId,
     Set<String> dependencies = const {},
@@ -64,7 +65,7 @@ extension SessionTurns on AgenticSession {
         resolvingDraft: draftId,
       );
     } else {
-      final batch = turn._inputs(messages, includeWaiting: !compact);
+      final batch = turn._inputs(messages, notices, includeWaiting: !compact);
       if (!compact && batch.entries.isEmpty) return const TurnUnavailable();
       result = await turn._advance(
         batch.entries,
@@ -152,28 +153,57 @@ final class Turn {
       _position?.responseId == responseId &&
       _position?.outcome == null;
 
-  _Batch _inputs(List<MessageEntry> messages, {required bool includeWaiting}) {
+  _Batch _inputs(
+    List<MessageEntry> messages,
+    List<AgentMessage> notices, {
+    required bool includeWaiting,
+  }) {
     final deliveries = includeWaiting
         ? _revision.waiting(agentId).toList()
         : const <Delivery>[];
-    final entries = <ConversationEntry>[
-      for (final delivery in deliveries)
-        switch (delivery) {
-          MessageDelivery(:final message) => AgentMessageEntry(
-            id: _session._newId(),
-            timestamp: clock.now(),
-            responseId: 0,
-            messages: [message],
-          ),
-          ReportDelivery(:final report) => JobReportEntry(
-            id: _session._newId(),
-            timestamp: clock.now(),
-            responseId: 0,
-            reports: [report],
-          ),
-        },
-      ...messages,
-    ];
+    final entries = <ConversationEntry>[];
+    for (final delivery in deliveries) {
+      final last = entries.lastOrNull;
+      switch (delivery) {
+        case MessageDelivery(:final message):
+          if (last is AgentMessageEntry) {
+            entries.last = last.copyWith(messages: [...last.messages, message]);
+          } else {
+            entries.add(
+              AgentMessageEntry(
+                id: _session._newId(),
+                timestamp: clock.now(),
+                responseId: 0,
+                messages: [message],
+              ),
+            );
+          }
+        case ReportDelivery(:final report):
+          if (last is JobReportEntry) {
+            entries.last = last.copyWith(reports: [...last.reports, report]);
+          } else {
+            entries.add(
+              JobReportEntry(
+                id: _session._newId(),
+                timestamp: clock.now(),
+                responseId: 0,
+                reports: [report],
+              ),
+            );
+          }
+      }
+    }
+    if (includeWaiting && notices.isNotEmpty) {
+      entries.add(
+        AgentMessageEntry(
+          id: _session._newId(),
+          timestamp: clock.now(),
+          responseId: 0,
+          messages: notices,
+        ),
+      );
+    }
+    entries.addAll(messages);
     return _Batch(
       entries,
       Admission(
@@ -184,11 +214,14 @@ final class Turn {
     );
   }
 
-  Future<CommitResult> admit(List<MessageEntry> steering) {
+  Future<CommitResult> admit(
+    List<MessageEntry> steering, {
+    List<AgentMessage> notices = const [],
+  }) {
     if (!current || _step.calls.isNotEmpty || steering.any(_invalidMessage)) {
       return Future.value(const WriteConflict());
     }
-    final batch = _inputs(steering, includeWaiting: !retry);
+    final batch = _inputs(steering, notices, includeWaiting: !retry);
     if (batch.entries.isEmpty) return Future.value(const Committed());
     return _advance(batch.entries, admission: batch.admission);
   }
@@ -216,6 +249,8 @@ final class Turn {
     );
   }
 
+  bool dispatch(ToolCall call) => _session._outputs.started(this, call);
+
   Future<CommitResult> acknowledge(
     ToolCallResponse response, {
     Set<String> dependencies = const {},
@@ -235,23 +270,54 @@ final class Turn {
     )) {
       return Future.value(const WriteConflict());
     }
-    return _session._writer.append(
-      id: _session._newId(),
-      operations: [
-        CallEvidence(
+    return _session._writer
+        .append(
           id: _session._newId(),
-          agentId: agentId,
-          stepId: step.id,
-          response: response,
-          artifact: artifact,
-          readableBytes: readableBytes,
-          dependencies: dependencies,
-        ),
-      ],
-    );
+          operations: [
+            CallEvidence(
+              id: _session._newId(),
+              agentId: agentId,
+              stepId: step.id,
+              response: response,
+              artifact: artifact,
+              readableBytes: readableBytes,
+              dependencies: {
+                ...dependencies,
+                ..._session._outputs.observed(response.callId),
+              },
+            ),
+          ],
+        )
+        .whenComplete(() => _session._outputs.ended(response.callId));
   }
 
   PositionChanged get _step => _session._writer.step(_position!.id!);
+
+  List<ConversationEntry> get lastEntries => [
+    for (final row in _step.entries) _session.selected.value.entries[row.id]!,
+  ];
+  String get stepId => _step.id;
+  bool get pendingCalls => current && _step.calls.isNotEmpty;
+
+  Future<CommitResult> interruptCalls() async {
+    if (!pendingCalls) return const Committed();
+    final calls = lastEntries
+        .whereType<MessageEntry>()
+        .expand((entry) => entry.entry.toolCallBlocks)
+        .map((block) => block.toolCall);
+    for (final call in calls) {
+      if (_session._writer.result(call.id) != null) continue;
+      final result = await acknowledge(
+        ToolCallCanceled(
+          callId: call.id,
+          toolName: call.name,
+          message: 'The tool call was interrupted.',
+        ),
+      );
+      if (result is! Committed) return result;
+    }
+    return join();
+  }
 
   Future<CommitResult> join() {
     if (!current) return Future.value(const WriteConflict());

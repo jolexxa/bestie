@@ -3,103 +3,70 @@ import 'dart:async';
 import 'package:lru_cache/lru_cache.dart';
 import 'package:meta/meta.dart';
 
-/// The newest values of the conversation being looked at, loaded once however
-/// many ask and kept warm until the primary moves to another conversation,
-/// when the newest of that one are warmed in their place.
-abstract class ConversationCache<T> {
-  /// Opens in [conversation] and follows [conversations] as the primary
-  /// moves, warming the newest keys of each on the way in.
-  ConversationCache({
-    required String conversation,
-    required Stream<String> conversations,
-  }) : _conversation = conversation {
-    _conversations = conversations.listen(_enter);
-    unawaited(_prewarm(conversation));
+/// A cache scoped to one open conversation. Keys identify the exact evidence
+/// and readable extent, so a new result never reuses a displaced read.
+abstract class ConversationCache<K, T> {
+  ConversationCache() {
+    unawaited(_prewarm());
   }
 
-  /// Values by key, most recently looked at last.
-  late final LruCache<String, T> _warm = LruCache(
+  late final LruCache<K, T> _warm = LruCache(
     capacity: capacity,
     release: release,
   );
 
-  /// Loads in flight by key, shared by everyone asking for one.
-  final Map<String, Future<T?>> _loading = {};
-
-  String _conversation;
-
-  late final StreamSubscription<String> _conversations;
-
+  final Map<K, Future<T?>> _loading = {};
   bool _disposed = false;
 
-  /// How many values to keep warm, read afresh each time it matters.
   int get capacity;
-
-  /// The keys worth warming on entering the conversation, newest first.
-  List<String> newestKeys();
-
-  /// Loads the value under [key] cold, or null when there is none.
-  Future<T?> load(String key);
-
-  /// Lets go of a value no longer held.
+  Iterable<K> newestKeys();
+  Future<T?> load(K key);
   void release(T value) {}
-
-  /// The conversation whose values are addressable.
-  String get conversation => _conversation;
-
+  bool authorized(K key);
   bool get disposed => _disposed;
 
-  /// The value under [key] if it is warm, now the most recently used.
-  T? take(String key) => _warm.take(key);
+  bool current(K key) => !_disposed && authorized(key);
 
-  /// The value under [key], loaded once however many ask and held when it
-  /// lands unless this was disposed in the meantime.
-  Future<T?> fetch(String key) => _loading.putIfAbsent(key, () => _load(key));
+  T? take(K key) => current(key) ? _warm.take(key) : null;
 
-  Future<T?> _load(String key) async {
-    final value = await load(key);
-    unawaited(_loading.remove(key));
-    if (value == null) return null;
-    if (_disposed) {
-      release(value);
-    } else {
-      hold(key, value);
+  /// Concurrent reads of the same evidence share one load.
+  Future<T?> fetch(K key) {
+    if (!current(key)) return Future.value();
+    return _loading.putIfAbsent(key, () => _load(key));
+  }
+
+  Future<T?> _load(K key) async {
+    try {
+      final value = await load(key);
+      if (value == null || !hold(key, value)) return null;
+      return value;
+    } finally {
+      unawaited(_loading.remove(key));
     }
-    return value;
   }
 
-  /// Holds [value] under [key] as the most recently used, keeping no more
-  /// than the capacity.
-  void hold(String key, T value) => _warm
-    ..capacity = capacity
-    ..put(key, value);
-
-  /// Makes [id]'s values the addressable ones, letting the last
-  /// conversation's go and warming as many of this one's newest as are kept.
-  void _enter(String id) {
-    if (_conversation == id) return;
-    _conversation = id;
+  bool hold(K key, T value) {
+    if (!current(key)) {
+      release(value);
+      return false;
+    }
     _warm
-      ..clear()
-      ..capacity = capacity;
-    unawaited(_prewarm(id));
+      ..capacity = capacity
+      ..put(key, value);
+    return true;
   }
 
-  /// Loads the newest keys oldest first, so the newest ends up the most
-  /// recently used, and stops once the conversation moves on.
-  Future<void> _prewarm(String conversation) async {
-    final newest = newestKeys().take(_warm.capacity).toList();
+  Future<void> _prewarm() async {
+    final newest = newestKeys().take(capacity).toList();
     for (final key in newest.reversed) {
-      if (_disposed || conversation != _conversation) return;
+      if (_disposed) return;
       await fetch(key);
     }
   }
 
-  /// Stops following the primary and lets go of everything warm.
   @mustCallSuper
   Future<void> dispose() async {
     _disposed = true;
-    await _conversations.cancel();
     _warm.clear();
   }
 }

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:agentic_session/src/history/session_revision.dart';
 import 'package:agentic_session/src/storage/conversation_store.dart';
 import 'package:clock/clock.dart';
@@ -18,6 +20,10 @@ final class SessionWriter {
   final SessionIdentity session;
   final BehaviorSubject<SessionRestored> _selected;
   _SelectionIndex _index;
+  final _recovery = <String, Completer<CommitResult>>{};
+  final _blocked = BehaviorSubject<bool>.seeded(false);
+  ValueStream<bool> get blocked => _blocked.stream;
+
   final _failed = <String, SessionChange>{};
   SessionChange? _uncertain;
   Future<void> _tail = Future.value();
@@ -26,6 +32,7 @@ final class SessionWriter {
   bool contains(String operationId) =>
       _index._operations.containsKey(operationId);
   PositionChanged step(String id) => _index._operations[id]! as PositionChanged;
+  ReportDelivery? report(String callId) => _index._reports[callId];
   CallEvidence? result(String callId) => _index._results[callId];
   Set<String> get failedWriteIds => Set.unmodifiable(_failed.keys);
   Future<void> get settled => _tail;
@@ -36,6 +43,68 @@ final class SessionWriter {
   bool reserved(String agentId) => _failed.values.any(
     (change) => change.revision.changes.any((op) => op.agentId == agentId),
   );
+
+  Future<CommitResult> annotate({
+    required String id,
+    required String operationId,
+    required String agentId,
+    required ConversationEntry row,
+  }) => _order(() async {
+    final state = selected.value;
+    final position = state.revision.positions[agentId];
+    if (position == null ||
+        position.responseId != null && position.outcome == null ||
+        reserved(agentId) ||
+        state.draft != null && agentId == state.revision.primaryId) {
+      return const WriteConflict();
+    }
+    final last = state.entries[position.headId];
+    if (row is ModelChangeEntry &&
+        !row.resumed &&
+        last is ModelChangeEntry &&
+        !last.resumed &&
+        last.modelId == row.modelId &&
+        last.contextSize == row.contextSize &&
+        last.provider == row.provider &&
+        last.displayName == row.displayName) {
+      return const Committed();
+    }
+    return _save(
+      SessionChange(
+        session: session,
+        updatedAt: clock.now(),
+        draft: state.draft,
+        entries: [row],
+        revision: state.revision.append(
+          id: id,
+          operations: [
+            PositionChanged(
+              id: operationId,
+              agentId: agentId,
+              previousId: position.id,
+              outcome: position.outcome,
+              entries: [HistoryEntry(id: row.id, parentId: position.headId)],
+            ),
+          ],
+        ),
+      ),
+    );
+  });
+
+  Future<CommitResult> waitForReceipt(
+    String agentId,
+    CommitResult result,
+  ) async {
+    if (result is! RolledBack && result is! CommitUnknown) return result;
+    for (final change in [..._failed.values, ?_uncertain]) {
+      if (change.revision.changes.any((op) => op.agentId == agentId)) {
+        return _recovery
+            .putIfAbsent(change.revision.id, Completer<CommitResult>.new)
+            .future;
+      }
+    }
+    return result;
+  }
 
   Future<CommitResult> append({
     required String id,
@@ -137,6 +206,7 @@ final class SessionWriter {
   Future<void> dispose() async {
     await _tail;
     await _selected.close();
+    await _blocked.close();
   }
 
   Future<CommitResult> _order(Future<CommitResult> Function() operation) {
@@ -174,6 +244,12 @@ final class SessionWriter {
         _uncertain = change;
       case WriteConflict():
         break;
+    }
+    if (_blocked.value != hasOutstandingWrites) {
+      _blocked.add(hasOutstandingWrites);
+    }
+    if (result is! CommitUnknown && !_failed.containsKey(revision.id)) {
+      _recovery.remove(revision.id)?.complete(result);
     }
   }
 

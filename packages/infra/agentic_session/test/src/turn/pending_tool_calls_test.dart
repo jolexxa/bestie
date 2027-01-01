@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:agent_repository/src/turn/pending_tool_calls.dart';
+import 'package:agentic_session/src/turn/pending_tool_calls.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
@@ -49,6 +49,7 @@ void main() {
 
       pending.start(
         call,
+        responseId: 'response',
         definitions: ToolDefinitions([_definition]),
         maxOutputChars: 4000,
       );
@@ -57,9 +58,10 @@ void main() {
       expect(request.call, call);
       expect(request.conversationId, 'conversation');
       expect(request.agentId, 'agent');
+      expect(request.identity.responseId, 'response');
       expect(
         request.outputPath,
-        '/conversations/conversation/agent/tools/call',
+        '/conversations/conversation/agents/agent/response/tools/call/output',
       );
       request.settle(
         const ToolCallSucceeded(
@@ -67,8 +69,13 @@ void main() {
           toolName: 'search',
           content: 'ok',
         ),
+        readableBytes: 2,
       );
+      expect((await pending.answer(call.id)).modelText, 'ok');
       expect((await pending.join([call])).single.modelText, 'ok');
+      expect(pending.artifact(call.id), same(request));
+      pending.reset();
+      expect(pending.artifact(call.id), isNull);
     },
   );
 
@@ -79,6 +86,7 @@ void main() {
       final next = requests.stream.first;
       pending.start(
         call,
+        responseId: 'response',
         definitions: ToolDefinitions([_definition]),
         maxOutputChars: 4000,
       );
@@ -89,10 +97,12 @@ void main() {
         ..reset()
         ..start(
           call,
+          responseId: 'next-response',
           definitions: ToolDefinitions([_definition]),
           maxOutputChars: 4000,
         );
       final current = await replacement;
+      expect(current.outputPath, isNot(old.outputPath));
       expect(pending.owns(old), isFalse);
       expect(pending.owns(current), isTrue);
       pending.abortTurn();
@@ -105,6 +115,7 @@ void main() {
 
     pending.start(
       call,
+      responseId: 'response',
       definitions: ToolDefinitions([_definition]),
       maxOutputChars: 4000,
     );
@@ -118,6 +129,7 @@ void main() {
     final next = requests.stream.first;
     pending.start(
       call,
+      responseId: 'response',
       definitions: ToolDefinitions([_definition]),
       maxOutputChars: 4000,
     );
@@ -133,6 +145,7 @@ void main() {
     final next = requests.stream.first;
     pending.start(
       call,
+      responseId: 'response',
       definitions: ToolDefinitions([_definition]),
       maxOutputChars: 4000,
     );
@@ -159,6 +172,7 @@ void main() {
       final aborted = Completer<void>();
       pending.start(
         call,
+        responseId: 'response',
         definitions: ToolDefinitions([_definition]),
         maxOutputChars: 4000,
       );

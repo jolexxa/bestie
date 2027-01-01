@@ -1,6 +1,5 @@
 import 'dart:collection';
 
-import 'package:agent_repository/src/turn/turn_projector.dart';
 import 'package:agent_runtime_protocol/agent_runtime_protocol.dart'
     show
         AgentAtBreakpoint,
@@ -33,6 +32,7 @@ import 'package:agent_runtime_protocol/agent_runtime_protocol.dart'
         TranscriptReasoningBlock,
         TranscriptToolCallBlock,
         TranscriptToolCallResponseBlock;
+import 'package:agentic_session/agentic_session.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:test/test.dart';
 

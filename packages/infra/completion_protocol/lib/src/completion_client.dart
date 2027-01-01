@@ -1,4 +1,5 @@
 import 'package:cancellation/cancellation.dart';
+import 'package:completion_protocol/src/launch_permit.dart';
 import 'package:completion_protocol/src/models/completion_event.dart';
 import 'package:completion_protocol/src/models/completion_request.dart';
 
@@ -10,6 +11,7 @@ abstract interface class CompletionClient {
   /// [CompletionFailed] event and then the stream closes.
   Stream<CompletionEvent> complete(
     CompletionRequest request, {
+    LaunchPermit? permit,
     CancellationToken cancellationToken = CancellationToken.none,
   });
 }

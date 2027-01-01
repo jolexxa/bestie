@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:agent_repository/agent_repository.dart';
 import 'package:config_repository/config_repository.dart';
 import 'package:conversation_cache/conversation_cache.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
@@ -13,56 +12,51 @@ import 'package:shell_use_case/src/shell_tools.dart';
 import 'package:shell_use_case/src/shell_use_case.dart';
 import 'package:tool_protocol/tool_protocol.dart';
 
-/// Maps each agent shell to the tool call that ran it, and keeps what the
-/// newest settled calls left on their terminals warm for as long as the
-/// primary stays in its conversation.
+/// Live shells and selected recordings for one open session.
 @PartOf(ShellUseCase)
-final class ShellCallIndex extends ConversationCache<RecordedShell> {
+final class ShellCallIndex
+    extends ConversationCache<ToolOutput, RecordedShell> {
   ShellCallIndex({
     required ShellRepository repository,
-    required AgentSession primary,
+    required ToolOutputAccess outputs,
     required ConversationLayout layout,
     required ConfigKeyResolver config,
     required ShellConfigKeys configKeys,
   }) : _repository = repository,
-       _primary = primary,
+       _outputs = outputs,
        _layout = layout,
        _config = config,
-       _configKeys = configKeys,
-       super(
-         conversation: primary.transcript.conversationId,
-         conversations: primary.stream
-             .map((_) => primary.transcript.conversationId)
-             .distinct(),
-       );
+       _configKeys = configKeys;
 
   final ShellRepository _repository;
-  final AgentSession _primary;
+  final ToolOutputAccess _outputs;
   final ConversationLayout _layout;
   final ConfigKeyResolver _config;
   final ShellConfigKeys _configKeys;
 
-  /// The live shell each unfinished call runs in.
-  final _live = BehaviorSubject<Map<String, SingleUseShell>>.seeded(const {});
+  final _live = BehaviorSubject<Map<ToolCallIdentity, SingleUseShell>>.seeded(
+    const {},
+  );
 
   @override
   int get capacity => _config.resolve(_configKeys.inspectorHistory.global);
 
   @override
-  List<String> newestKeys() => [
-    for (final callId in _primary.transcript.toolCallIds(toolName: bashName))
-      if (!_live.value.containsKey(callId))
-        _layout.toolOutput(
-          conversationId: conversation,
-          agentId: primaryAgentSessionId,
-          callId: callId,
-        ),
-  ];
+  Iterable<ToolOutput> newestKeys() => _outputs.newest.where(
+    (key) => key.toolName == bashName && key.readableBytes != null,
+  );
 
   @override
-  Future<RecordedShell?> load(String key) async =>
+  bool authorized(ToolOutput key) =>
+      key.toolName == bashName &&
+      key.readableBytes != null &&
+      _outputs.lookup(key.identity.agentId, key.identity.callId) == key;
+
+  @override
+  Future<RecordedShell?> load(ToolOutput key) async =>
       switch (await _repository.recordedShellFor(
-        key,
+        _layout.toolOutput(key.identity),
+        readableBytes: key.readableBytes,
         scrollbackBytes: _configKeys.scrollbackBytes(_config),
       )) {
         ReplayReady(:final shell) => shell,
@@ -72,71 +66,77 @@ final class ShellCallIndex extends ConversationCache<RecordedShell> {
   @override
   void release(RecordedShell value) => unawaited(value.dispose());
 
-  /// Remembers that [invocation] is running in [session], and takes what it
-  /// leaves on its terminal the moment it settles.
   void attach(ToolCallInvocation invocation, SingleUseShell session) {
-    final callId = invocation.callId;
-    _live.add({..._live.value, callId: session});
-    unawaited(session.ended.then((end) => _settle(invocation, end)));
+    final identity = invocation.identity;
+    _live.add({..._live.value, identity: session});
+    unawaited(session.ended.then((end) => _settle(identity, end)));
   }
 
-  /// Holds the replay before the live shell is let go of, so a watcher moving
-  /// from one to the other finds it warm and never sees a gap.
-  void _settle(ToolCallInvocation invocation, SingleUseShellEnd end) {
-    if (disposed) return;
-    final replay = end.replay;
-    if (replay != null) {
-      if (invocation.conversationId == conversation) {
-        hold(invocation.outputPath, replay);
+  Future<void> _settle(ToolCallIdentity identity, SingleUseShellEnd end) async {
+    if (end.replay case final replay?) {
+      final key = _outputs.lookup(identity.agentId, identity.callId);
+      if (key == null ||
+          key.identity != identity ||
+          !current(key) ||
+          await _repository.historyExtent(_layout.toolOutput(identity)) !=
+              key.readableBytes) {
+        release(replay);
       } else {
-        unawaited(replay.dispose());
+        hold(key, replay);
       }
     }
-    _live.add({..._live.value}..remove(invocation.callId));
+    if (!disposed) _live.add({..._live.value}..remove(identity));
   }
 
-  /// What the call [callId] of [agentId] has to show of its shell as it runs,
-  /// ends, and is read back.
+  bool active(ToolCallIdentity identity) =>
+      !disposed && _live.value.containsKey(identity);
+
   Stream<ShellCallAttachment> watch(
     String callId, {
     required String agentId,
-  }) => _live
-      .map((shells) => shells[callId])
-      .distinct(identical)
-      .switchMap((session) => _attachmentsFor(callId, agentId, session));
+  }) => Rx.combineLatest2(
+    _outputs.watch(agentId, callId),
+    _live,
+    (_, shells) {
+      final key = _outputs.lookup(agentId, callId);
+      if (key == null ||
+          key.toolName != bashName ||
+          key.readableBytes == null && !shells.containsKey(key.identity)) {
+        return null;
+      }
+      return key;
+    },
+  ).distinct().switchMap(_attachments);
 
-  Stream<ShellCallAttachment> _attachmentsFor(
-    String callId,
-    String agentId,
-    SingleUseShell? session,
-  ) async* {
-    if (session != null) {
-      yield ShellCallLive(session);
+  Stream<ShellCallAttachment> _attachments(ToolOutput? key) async* {
+    if (key == null) {
+      yield const ShellCallNone();
       return;
     }
-    final path = _layout.toolOutput(
-      conversationId: conversation,
-      agentId: agentId,
-      callId: callId,
-    );
-    final warm = take(path);
+    final id = key.identity;
+    if (key.readableBytes == null &&
+        active(id) &&
+        _outputs.lookup(id.agentId, id.callId) == key) {
+      yield ShellCallLive(_live.value[id]!);
+      return;
+    }
+    if (!current(key)) {
+      yield const ShellCallNone();
+      return;
+    }
+    final warm = take(key);
     if (warm != null) {
       yield ShellCallReplay(warm);
       return;
     }
-    final bytes = await _repository.historyExtent(path);
-    if (bytes == null) {
-      yield const ShellCallNone();
-      return;
-    }
-    // The chrome goes up before the parse, which runs off the main isolate
-    // and lands warm whether or not the watcher is still there.
-    yield ShellCallReading(bytes: bytes);
-    yield* fetch(path).then(_attachmentOf).asStream();
-  }
 
-  static ShellCallAttachment _attachmentOf(RecordedShell? shell) =>
-      shell == null ? const ShellCallNone() : ShellCallReplay(shell);
+    yield ShellCallReading(bytes: key.readableBytes!);
+    yield* fetch(key).asStream().map(
+      (replay) => replay == null || !current(key)
+          ? const ShellCallNone()
+          : ShellCallReplay(replay),
+    );
+  }
 
   @override
   Future<void> dispose() async {

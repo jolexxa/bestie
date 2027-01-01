@@ -89,7 +89,7 @@ ChatLogic _logic({FollowUpQueueState followUps = FollowUpQueueState.empty}) {
     () => useCase.subagentSummariesStream,
   ).thenAnswer((_) => const Stream.empty());
   when(
-    () => useCase.conversationReplacements,
+    () => useCase.drafts,
   ).thenAnswer((_) => const Stream.empty());
   when(() => useCase.rewindRequests).thenAnswer((_) => const Stream.empty());
   when(() => useCase.reasoningMode).thenAnswer((_) => _seeded('auto'));

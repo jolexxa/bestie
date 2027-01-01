@@ -2,7 +2,10 @@ import 'dart:async';
 import 'dart:ffi';
 
 import 'package:acp_dart/acp_dart.dart' as acp;
+import 'package:agent_repository/agent_repository.dart';
 import 'package:agent_runtime_protocol/agent_runtime_protocol.dart';
+import 'package:agentic_session/agentic_session.dart' as history;
+import 'package:agentic_terminal/agentic_terminal.dart';
 import 'package:app_terminal_environment_use_case/app_terminal_environment_use_case.dart';
 import 'package:asset_download_repository/asset_download_repository.dart';
 import 'package:audio_runtime/audio_runtime.dart';
@@ -14,6 +17,7 @@ import 'package:bestie_platform_abstractions/bestie_platform_abstractions.dart';
 import 'package:built_in_server_repository/built_in_server_repository.dart';
 import 'package:config_repository/config_repository.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
+import 'package:conversation_store/conversation_store.dart' as saved;
 import 'package:file/memory.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -32,6 +36,63 @@ import 'package:sandbox_repository/sandbox_repository.dart';
 import 'package:sound_effects_repository/sound_effects_repository.dart';
 import 'package:speech_repository/speech_repository.dart';
 import 'package:test/test.dart';
+
+class _Catalog extends Mock implements saved.ConversationCatalog {}
+
+class _Opening extends Mock implements saved.ConversationOpened {}
+
+class _Store extends Mock implements history.ConversationStore {}
+
+class _TerminalHost extends Mock implements TerminalHost {}
+
+class _Editor extends Mock implements AgentTerminal {}
+
+class _Screen extends Mock implements Screen {}
+
+history.SessionIdentity _identity(String id) => history.SessionIdentity(
+  id: id,
+  workingDirectory: '/work',
+  createdAt: DateTime.utc(2026),
+);
+
+final _root = history.SessionRevision(
+  id: 'root',
+  version: 0,
+  primaryId: primaryAgentSessionId,
+  operations: const [],
+);
+
+_Opening _opening(
+  history.SessionIdentity identity, {
+  history.RewindDraft? draft,
+}) {
+  final opening = _Opening();
+  final store = _Store();
+  var head = history.SessionRestored(
+    session: identity,
+    revision: _root,
+    updatedAt: identity.createdAt,
+    entries: const {},
+    draft: draft,
+  );
+  when(() => opening.restored).thenReturn(head);
+  when(() => opening.store).thenReturn(store);
+  when(opening.close).thenReturn(const saved.ConversationClosed());
+  when(store.read).thenAnswer((_) async => head);
+  when(() => store.commit(any())).thenAnswer((invocation) async {
+    final change =
+        invocation.positionalArguments.single as history.SessionChange;
+    head = history.SessionRestored(
+      session: change.session,
+      revision: change.revision,
+      updatedAt: change.updatedAt,
+      entries: {...head.entries, ...change.entries},
+      draft: change.draft,
+    );
+    return const history.Committed();
+  });
+  return opening;
+}
 
 class _Providers extends Mock implements ProviderRepository {}
 
@@ -61,7 +122,38 @@ void main() {
   late LocalAudioRuntime audio;
   late Future<void> audioStartup;
   late int audioStarts;
+  late _Catalog catalog;
+  late List<_Opening> created;
+  setUpAll(() {
+    final identity = _identity('fallback');
+    registerFallbackValue(identity);
+    registerFallbackValue(
+      history.SessionChange(
+        session: identity,
+        revision: _root,
+        updatedAt: identity.createdAt,
+      ),
+    );
+  });
   setUp(() {
+    catalog = _Catalog();
+    created = [];
+    when(
+      () => catalog.open(any()),
+    ).thenAnswer((_) async => const saved.ConversationAbsent());
+    when(
+      () => catalog.create(
+        any(),
+        primaryId: any(named: 'primaryId'),
+        revisionId: any(named: 'revisionId'),
+      ),
+    ).thenAnswer((invocation) async {
+      final identity =
+          invocation.positionalArguments.single as history.SessionIdentity;
+      final opening = _opening(identity);
+      created.add(opening);
+      return opening;
+    });
     audioStartup = Future<void>.value();
     audioStarts = 0;
     audio = LocalAudioRuntime(
@@ -111,11 +203,13 @@ void main() {
     abi: Abi.linuxX64,
     bundled: true,
     platformRepository: platform,
+    conversationCatalog: catalog,
   );
 
   Future<AppContext> withServer(
     _Server server, {
     ProviderRepository? providers,
+    TerminalHost? terminalHost,
   }) async {
     final runtime = await boot();
     final library = _Library();
@@ -157,7 +251,8 @@ void main() {
     final app = AppContext(
       platform: runtime.platform,
       platformRepository: runtime.platformRepository,
-      terminalHost: runtime.terminalHost,
+      terminalHost: terminalHost ?? runtime.terminalHost,
+      conversationCatalog: catalog,
       shellUserland: runtime.shellUserland,
       httpClient: runtime.httpClient,
       builtInServerRepository: server,
@@ -257,14 +352,28 @@ void main() {
         ),
       ),
     );
-    final conversation = await host.open(plan, []);
+    verify(created.single.close).called(1);
+    final initial = await host.open(await host.prepare('/work', null), []);
+    final locked = created.last;
+    files.directory('/other').createSync();
+    final next = await host.prepare('/other', initial.id);
+    await host.close(next: next);
+    verifyNever(locked.close);
+    final conversation = await host.open(next, []);
+    expect(conversation.id, initial.id);
+    expect(conversation.agents, isNot(same(initial.agents)));
+    expect(conversation.sandbox, isNot(same(initial.sandbox)));
+    verifyNever(() => catalog.open(initial.id));
+    final store = locked.store;
+    verify(store.read).called(greaterThanOrEqualTo(2));
     expect(conversation.id, isNotEmpty);
     expect(conversation.sandbox.grantScope, GrantScope.session);
     final config =
         verify(
               () => runtime.startPrimary(config: captureAny(named: 'config')),
-            ).captured.single
+            ).captured.last
             as AgentConfig;
+    expect(config.systemPrompt, contains('/other'));
     expect(config.tools.map((t) => t.name), contains('view_image'));
     expect(config.systemPrompt, contains(model.qualified));
     registerFallbackValue(
@@ -290,12 +399,14 @@ void main() {
       ),
       isTrue,
     );
+    await pumpEventQueue();
     final pending = context.pending(const []);
     expect(
       (pending.single.blocks.single as TranscriptParagraphBlock).text,
       contains('sandbox is disabled'),
     );
-    context.accept(pending);
+    expect(context.launch(pending), isTrue);
+    expect(await context.accept(pending), isTrue);
     expect(context.pending([pending.single.id]), isEmpty);
     when(() => runtime.disposeAgent(agent)).thenAnswer(
       (_) async => const DisposeAgentRejected(
@@ -303,12 +414,15 @@ void main() {
       ),
     );
     await expectLater(host.close(), throwsA(isA<acp.RequestError>()));
+    verifyNever(locked.close);
     verify(() => runtime.disposeAgent(agent)).called(greaterThanOrEqualTo(1));
     when(
       () => runtime.disposeAgent(agent),
     ).thenAnswer((_) async => const DisposeAgentDisposed());
     await host.close();
+    verify(locked.close).called(1);
     expect(context.pending(const []), isEmpty);
+    expect(context.launch(const []), isFalse);
     verify(() => runtime.disposeAgent(agent)).called(1);
     when(
       () => runtime.startPrimary(config: any(named: 'config')),
@@ -317,7 +431,7 @@ void main() {
           const StartPrimaryRejected(reason: AgentRuntimeRejectionReason.busy),
     );
     await expectLater(
-      host.open(plan, []),
+      host.open(await host.prepare('/work', null), []),
       throwsA(
         isA<acp.RequestError>().having(
           (e) => e.message,
@@ -388,6 +502,125 @@ void main() {
     );
   });
 
+  test(
+    'TUI swaps conversations while a live workspace editor survives',
+    () async {
+      final terminal = _Terminal();
+      when(() => terminal.commands).thenReturn([]);
+      when(terminal.dispose).thenAnswer((_) async {});
+      when(terminal.restore).thenAnswer((_) async {});
+      final editor = _Editor();
+      final screen = _Screen();
+      when(() => editor.screen).thenReturn(screen);
+      when(() => editor.screenChanges).thenAnswer((_) => const Stream.empty());
+      when(
+        () => editor.exit,
+      ).thenAnswer((_) => Completer<ProcessExit>().future);
+      when(() => editor.pid).thenAnswer((_) async => 42);
+      when(editor.close).thenAnswer((_) async {});
+      final host = _TerminalHost();
+      when(
+        () => host.spawn(
+          superviseTree: true,
+          workingDirectory: '/work',
+          executable: any(named: 'executable'),
+          arguments: any(named: 'arguments'),
+          environment: any(named: 'environment'),
+          launchMode: ShellLaunchMode.interactive,
+          rows: 24,
+          cols: 80,
+          scrollbackBytes: any(named: 'scrollbackBytes'),
+          forwardHostResize: false,
+        ),
+      ).thenAnswer((_) async => TerminalSpawnSucceeded(editor));
+      final app = await withServer(_Server(), terminalHost: host);
+      final tui = (await TuiContext.open(app, terminal))!;
+      addTearDown(tui.dispose);
+      final tab = tui.workspace.openUserShell(rows: 24, cols: 80);
+      await pumpEventQueue();
+      expect(tab.screen, same(screen));
+      final before = tui.sessions.value as TuiSession;
+      final original = created.single;
+      final id = before.session.agentRepository.conversationId;
+      expect(await tui.load(before.openId, id), isA<ConversationLoaded>());
+      verifyNever(() => catalog.open(id));
+      expect(
+        await tui.load(before.openId, 'missing'),
+        isA<ConversationNotFound>(),
+      );
+      when(
+        () => catalog.open('busy'),
+      ).thenAnswer((_) async => const saved.ConversationBusy());
+      expect(await tui.load(before.openId, 'busy'), isA<ConversationBusy>());
+      when(
+        () => catalog.open('damaged'),
+      ).thenAnswer((_) async => const saved.ConversationUnavailable('corrupt'));
+      expect(
+        await tui.load(before.openId, 'damaged'),
+        isA<ConversationUnreadable>(),
+      );
+      expect(tui.sessions.value, same(before));
+      verifyNever(original.close);
+
+      final loaded = _opening(_identity('saved'));
+      when(() => catalog.open('saved')).thenAnswer((_) async => loaded);
+      final load = tui.load(before.openId, 'saved');
+      final stale = tui.clear(before.openId);
+      expect(await load, isA<ConversationLoaded>());
+      expect(await stale, isA<ConversationSuperseded>());
+      final after = tui.sessions.value as TuiSession;
+      expect(after.session.agentRepository.conversationId, 'saved');
+      expect(after.openId, isNot(before.openId));
+      expect(after.providerUseCase, isNot(same(before.providerUseCase)));
+      expect(after.commandsUseCase, isNot(same(before.commandsUseCase)));
+      verify(original.close).called(1);
+      expect(tui.workspace.sessionFor(tab.id), same(tab));
+      await pumpEventQueue();
+
+      when(
+        () => terminal.commands,
+      ).thenThrow(StateError('commands unavailable'));
+      expect(await tui.clear(after.openId), isA<ConversationUnreadable>());
+      final failure = tui.sessions.value as TuiUnavailable;
+      verify(loaded.close).called(1);
+      final failed = created.last;
+      verify(failed.close).called(1);
+      expect(tui.workspace.sessionFor(tab.id), same(tab));
+      when(() => terminal.commands).thenReturn([]);
+      expect(await tui.retry(failure), isA<ConversationLoaded>());
+      expect(await tui.retry(failure), isA<ConversationSuperseded>());
+      final fresh = tui.sessions.value as TuiSession;
+      expect(fresh.session.agentRepository.conversationId, isNot('saved'));
+      expect(tui.workspace.sessionFor(tab.id), same(tab));
+      expect(tab.screen, same(screen));
+      verifyNever(editor.close);
+      await tui.dispose();
+      verify(editor.close).called(1);
+    },
+  );
+
+  test('exit releases a pending reservation without binding it', () async {
+    final terminal = _Terminal();
+    when(() => terminal.commands).thenReturn([]);
+    when(terminal.dispose).thenAnswer((_) async {});
+    when(terminal.restore).thenAnswer((_) async {});
+    final app = await withServer(_Server());
+    final tui = (await TuiContext.open(app, terminal))!;
+    final graph = tui.sessions.value as TuiSession;
+    final pending = Completer<saved.ConversationOpened>();
+    when(() => catalog.open('late')).thenAnswer((_) => pending.future);
+    final load = tui.load(graph.openId, 'late');
+    await pumpEventQueue();
+    final close = tui.dispose();
+    expect(tui.dispose(), same(close));
+    final late = _opening(_identity('late'));
+    pending.complete(late);
+    expect(await load, isA<ConversationSuperseded>());
+    expect(await close, isA<RuntimeDetached>());
+    final initial = created.single;
+    verifyInOrder([late.close, initial.close, terminal.restore]);
+  });
+
   test('the TUI releases its session before restoring the terminal', () async {
     final terminal = _Terminal();
     final server = _Server();
@@ -396,9 +629,10 @@ void main() {
     when(terminal.restore).thenAnswer((_) async {});
     final app = await withServer(server);
     final tui = await TuiContext.open(app, terminal);
-    expect(tui!.session.workingDirectory, '/work');
+    final graph = tui!.sessions.value as TuiSession;
+    expect(graph.session.workingDirectory, '/work');
     expect(
-      tui.session.agentsUseCase.availableTools.value.definitionFor('bash'),
+      graph.session.agentsUseCase.availableTools.value.definitionFor('bash'),
       isNotNull,
     );
     await tui.dispose();
@@ -502,23 +736,37 @@ void main() {
       final app = await boot();
       addTearDown(app.dispose);
       final host = AcpHost(app, null);
-      final data = AgentSessionData(
-        conversationId: '123',
-        agentId: 'primary',
-        workingDirectory: '/work',
-        createdAt: DateTime.utc(2026),
-        updatedAt: DateTime.utc(2026),
-        entries: const [],
+      final loaded = _opening(_identity('saved'));
+      when(() => catalog.open('saved')).thenAnswer((_) async => loaded);
+      expect((await host.prepare('/work', 'saved')).directory, '/work');
+      await host.close();
+      verify(loaded.close).called(1);
+
+      final draft = _opening(
+        _identity('draft'),
+        draft: history.RewindDraft(
+          id: 'draft',
+          original: history.PositionChanged(
+            id: 'position',
+            agentId: primaryAgentSessionId,
+            previousId: null,
+          ),
+        ),
       );
-      await app.conversationStore.save(data);
-      expect((await host.prepare('/work', '123')).history, data);
-      files
-          .file('/data/conversations/123/primary/session.json')
-          .writeAsStringSync('{');
-      await expectLater(
-        host.prepare('/work', '123'),
-        throwsA(isA<acp.RequestError>()),
-      );
+      when(() => catalog.open('draft')).thenAnswer((_) async => draft);
+      when(
+        () => catalog.open('busy'),
+      ).thenAnswer((_) async => const saved.ConversationBusy());
+      when(
+        () => catalog.open('damaged'),
+      ).thenAnswer((_) async => const saved.ConversationUnavailable('damaged'));
+      for (final id in ['draft', 'busy', 'damaged']) {
+        await expectLater(
+          host.prepare('/work', id),
+          throwsA(isA<acp.RequestError>()),
+        );
+      }
+      verify(draft.close).called(1);
     },
   );
 

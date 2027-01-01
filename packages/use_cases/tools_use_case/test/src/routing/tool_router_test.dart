@@ -295,9 +295,12 @@ void main() {
     final plan = _Plan();
     registerFallbackValue(
       const ToolCallInvocation(
-        agentId: 'a',
-        callId: 'c',
-        conversationId: 'chat',
+        identity: ToolCallIdentity(
+          conversationId: 'chat',
+          agentId: 'a',
+          responseId: 'r',
+          callId: 'c',
+        ),
         toolName: 'search',
         arguments: {},
         maxOutputChars: 1,
@@ -506,8 +509,12 @@ void main() {
           onSuccess: 'Searched',
           onError: 'Search failed',
         ),
-        conversationId: 'conversation-1',
-        agentId: 'agent-1',
+        identity: const ToolCallIdentity(
+          conversationId: 'conversation-1',
+          agentId: 'agent-1',
+          responseId: 'r',
+          callId: 'call-1',
+        ),
         outputPath: 'outputs/conversation-1/agent-1/tools/call-1',
         maxOutputChars: defaultMaxToolCallCharacters,
       );
@@ -633,6 +640,74 @@ void main() {
       expect(report.outcome, isA<JobSucceeded>());
     });
   });
+
+  test(
+    'captures the output extent separately at handoff and settlement',
+    () async {
+      final requests = StreamController<ToolCallRequest>();
+      final requester = _requesterFor(requests);
+      final records = _MockToolRecordIndex();
+      final job = _DeferredJob()..handoff('pending');
+      final request = _request(name: 'bash');
+      var extent = 17;
+      when(
+        () => records.extent(request.identity),
+      ).thenAnswer((_) async => extent);
+      final router = ToolRouter(
+        requester: requester,
+        records: records,
+        responders: {
+          'bash': _Responder((invocation) async {
+            expect(invocation.identity, same(request.identity));
+            return job;
+          }),
+        },
+      );
+      addTearDown(() async {
+        await requests.close();
+        await router.dispose();
+      });
+      requests.add(request);
+      expect(await request.response, isA<ToolCallInBackground>());
+      expect(request.readableBytes, 17);
+      extent = 61;
+      job.complete(const JobSucceeded('done'));
+      await _pump();
+      final report =
+          verify(() => requester.deliverReport(captureAny())).captured.single
+              as JobReport;
+      expect(report.readableBytes, 61);
+      expect(request.readableBytes, 17);
+    },
+  );
+
+  test(
+    'records the exact terminal extent before releasing a foreground request',
+    () async {
+      final requests = StreamController<ToolCallRequest>();
+      final records = _MockToolRecordIndex();
+      final request = _request(name: 'bash');
+      final measure = Completer<int?>();
+      when(
+        () => records.extent(request.identity),
+      ).thenAnswer((_) => measure.future);
+      final router = ToolRouter(
+        requester: _requesterFor(requests),
+        records: records,
+        responders: {'bash': _Responder((_) async => Job.done('done'))},
+      );
+      addTearDown(() async {
+        await requests.close();
+        await router.dispose();
+      });
+      requests.add(request);
+      await _pump();
+      expect(request.isSettled, isFalse);
+      measure.complete(44);
+      expect(await request.response, isA<ToolCallSucceeded>());
+      expect(request.readableBytes, 44);
+    },
+  );
 
   test('holds the same call id of two conversations apart', () async {
     final requests = StreamController<ToolCallRequest>();
@@ -1083,18 +1158,23 @@ _MockToolRequester _requesterFor(
 }
 
 ToolCallRequest _request({
+  String name = 'search',
   Future<void>? barrier,
   void Function(JobProgress)? onProgress,
   String id = 'call-1',
   String conversationId = 'conversation-1',
   int maxOutputChars = defaultMaxToolCallCharacters,
 }) => ToolCallRequest(
-  ToolCallDefault(id: id, name: 'search', arguments: const {}),
+  ToolCallDefault(id: id, name: name, arguments: const {}),
   onProgress: onProgress,
   generationEnded: barrier,
   definition: _definition,
-  conversationId: conversationId,
-  agentId: 'agent-1',
+  identity: ToolCallIdentity(
+    conversationId: conversationId,
+    agentId: 'agent-1',
+    responseId: 'r',
+    callId: id,
+  ),
   outputPath: 'outputs/$conversationId/agent-1/tools/$id',
   maxOutputChars: maxOutputChars,
 );

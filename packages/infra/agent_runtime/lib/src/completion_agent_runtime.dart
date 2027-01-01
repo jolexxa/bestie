@@ -469,21 +469,25 @@ final class CompletionAgentRuntime implements AgentRuntime, AgentRuntimeHost {
           // Image recovery rebuilds the same step with required content only.
           final retry = plannedStep == work.stepId;
           plannedStep = work.stepId;
+          final entries = retry || context == null
+              ? const <TranscriptEntry>[]
+              : context.pending(
+                  logic.value.data.transcript.activeWindow.map((e) => e.id),
+                );
           final result = await planner.plan(
             work.request,
             contextWindow: contextWindow,
             cancellationToken: token,
-            optionalEntries: retry || context == null
-                ? const []
-                : context.pending(
-                    logic.value.data.transcript.activeWindow.map((e) => e.id),
-                  ),
+            optionalEntries: entries,
+            permit: LaunchPermit(() => context?.launch(entries) ?? true),
           );
           return SubmissionPlanned(result);
         }),
       )
-      ..onOutput<SubmissionAccepted>((work) => context!.accept(work.entries))
-      ..onOutput<CompletionRequested>((work) => _startStream(turn, work))
+      ..onOutput<SubmissionAccepted>((work) => turn.acknowledge(work, context!))
+      ..onOutput<CompletionRequested>(
+        (work) => _startStream(turn, work, context),
+      )
       ..onOutput<UsageChanged>((work) {
         record.usage = work.usage;
         _emitPool();
@@ -495,10 +499,18 @@ final class CompletionAgentRuntime implements AgentRuntime, AgentRuntimeHost {
       ..input(const StepRequested());
   }
 
-  void _startStream(_Turn turn, CompletionRequested work) {
+  void _startStream(
+    _Turn turn,
+    CompletionRequested work,
+    SubmissionContext? context,
+  ) {
     final token = turn.beginWork();
     turn.subscription = client
-        .complete(work.request, cancellationToken: token)
+        .complete(
+          work.request,
+          cancellationToken: token,
+          permit: LaunchPermit(() => context?.launch(work.entries) ?? true),
+        )
         .listen(
           (event) => turn.logic.input(
             CompletionEventReceived(
@@ -627,6 +639,24 @@ final class _Turn {
       return;
     }
     if (!token.isCancellationRequested) logic.input<T>(result);
+  }
+
+  Future<void> acknowledge(
+    SubmissionAccepted work,
+    SubmissionContext context,
+  ) async {
+    final stream = subscription!..pause();
+    var saved = false;
+    try {
+      saved = await context.accept(work.entries);
+    } on Object {
+      // Failed acknowledgments terminate this attempt without replay.
+    }
+    if (!identical(stream, subscription)) return;
+    logic.input(
+      SubmissionAcknowledged(work.completionId, work.first, saved: saved),
+    );
+    if (saved) stream.resume();
   }
 
   void abortWork() {

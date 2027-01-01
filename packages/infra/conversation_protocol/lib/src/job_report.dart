@@ -8,7 +8,8 @@ part 'job_report.mapper.dart';
 enum DeliveredJobStatus {
   succeeded('success'),
   failed('failure'),
-  cancelled('cancelled');
+  cancelled('cancelled'),
+  unknown('unknown');
 
   const DeliveredJobStatus(this.label);
   final String label;
@@ -24,11 +25,15 @@ final class DeliveredJobReport with DeliveredJobReportMappable {
     required bool succeeded,
     required this.body,
     required this.outstanding,
+    this.readableBytes,
     bool cancelled = false,
+    bool unknown = false,
     this.contribution,
     this.labelTemplate = '',
     this.labelArguments = const {},
-  }) : status = cancelled
+  }) : status = unknown
+           ? DeliveredJobStatus.unknown
+           : cancelled
            ? DeliveredJobStatus.cancelled
            : succeeded
            ? DeliveredJobStatus.succeeded
@@ -60,6 +65,7 @@ final class DeliveredJobReport with DeliveredJobReportMappable {
       },
       contribution: report.outcome.contribution,
       outstanding: report.outstanding,
+      readableBytes: report.readableBytes,
       labelTemplate: template,
       labelArguments: labelArgumentsFor(template, report.arguments),
     );
@@ -72,6 +78,7 @@ final class DeliveredJobReport with DeliveredJobReportMappable {
   /// Preserve the journal fields used by older clients.
   bool get succeeded => status == DeliveredJobStatus.succeeded;
   bool get cancelled => status == DeliveredJobStatus.cancelled;
+  bool get unknown => status == DeliveredJobStatus.unknown;
 
   final String body;
 
@@ -79,6 +86,7 @@ final class DeliveredJobReport with DeliveredJobReportMappable {
   final Contribution? contribution;
 
   final int outstanding;
+  final int? readableBytes;
 
   /// Label template for this report, or empty when its tool declares none.
   final String labelTemplate;

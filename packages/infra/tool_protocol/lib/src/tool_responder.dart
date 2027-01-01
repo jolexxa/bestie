@@ -1,4 +1,5 @@
 import 'package:tool_protocol/src/models/job.dart';
+import 'package:tool_protocol/src/models/tool_call_identity.dart';
 import 'package:tool_protocol/src/tool_definitions.dart';
 
 /// Feature-level owner of the jobs started by its tool vocabulary.
@@ -17,18 +18,17 @@ abstract interface class GpuToolResponder implements ToolResponder {
 /// Immutable context for one responder invocation.
 final class ToolCallInvocation {
   const ToolCallInvocation({
-    required this.conversationId,
-    required this.agentId,
-    required this.callId,
+    required this.identity,
     required this.toolName,
     required this.outputPath,
     required this.maxOutputChars,
     required this.arguments,
   });
 
-  final String conversationId;
-  final String agentId;
-  final String callId;
+  final ToolCallIdentity identity;
+  String get conversationId => identity.conversationId;
+  String get agentId => identity.agentId;
+  String get callId => identity.callId;
   final String toolName;
   final String outputPath;
 
@@ -38,9 +38,7 @@ final class ToolCallInvocation {
   final Map<String, Object?> arguments;
 
   ToolCallInvocation withPath(String path) => ToolCallInvocation(
-    conversationId: conversationId,
-    agentId: agentId,
-    callId: callId,
+    identity: identity,
     toolName: toolName,
     outputPath: outputPath,
     maxOutputChars: maxOutputChars,

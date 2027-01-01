@@ -75,6 +75,7 @@ final class BuiltInPromptMeasurer implements PromptMeasurer {
   Future<PromptMeasurement> measure(
     CompletionRequest request, {
     required CancellationToken cancellationToken,
+    LaunchPermit? permit,
   }) async {
     if (_endpoint._unsupported || cancellationToken.isCancellationRequested) {
       return const MeasurementUnavailable();
@@ -102,6 +103,11 @@ final class BuiltInPromptMeasurer implements PromptMeasurer {
         );
       }
       client = _clientFactory();
+      if (cancellationToken.isCancellationRequested ||
+          deadline.token.isCancellationRequested ||
+          !(permit?.consume() ?? true)) {
+        return const MeasurementUnavailable();
+      }
       final response = await Future.any([
         client.send(post).then(http.Response.fromStream),
         abort.then<http.Response?>((_) => null),

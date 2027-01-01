@@ -4,6 +4,7 @@ library;
 import 'dart:async';
 
 import 'package:acp_repository/acp_repository.dart';
+import 'package:agent_repository/agent_repository.dart' show SessionTurnEvent;
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:intentions/intentions.dart';
 import 'package:sandbox_repository/sandbox_repository.dart';
@@ -21,9 +22,8 @@ class AcpUseCase {
   final bool _allowUnsandboxedRequests;
   _Permission? _permission;
   Future<void> _writes = Future.value();
-  StreamSubscription<TurnEvent>? _subscription;
-  Stream<TurnEnded>? _endings;
-  StreamIterator<TurnEnded>? _turn;
+  StreamSubscription<SessionTurnEvent>? _subscription;
+  _Response? _response;
 
   Future<void> replay(Iterable<TranscriptEntry> history) async {
     for (final entry in history) {
@@ -46,33 +46,44 @@ class AcpUseCase {
     }
   }
 
-  void listen(Stream<TurnEvent> events) {
-    _endings = events.where((event) => event is TurnEnded).cast<TurnEnded>();
-    _subscription = events.listen((event) {
-      if (event is TurnEnded) return;
+  void listen(Stream<SessionTurnEvent> events) {
+    _subscription = events.listen((item) {
+      final event = item.event;
+      if (event is TurnEnded) {
+        final response = _response;
+        if (response != null && response.sequence == item.sequence) {
+          _response = null;
+          response.ending.complete(_writes.then((_) => event));
+        }
+        return;
+      }
       _writes = _writes
           .then((_) => _peer.publish(event))
           .catchError(_peer.abort);
-    });
+    }, onDone: _end);
   }
 
-  /// A fresh subscription excludes queued endings from earlier turns.
-  Future<TurnEnded?> expectTurn() async {
-    final endings = _endings;
-    if (endings == null || _turn != null) return null;
-    final turn = _turn = StreamIterator(endings);
-    try {
-      if (!await turn.moveNext()) return null;
-      final result = turn.current;
-      await _writes;
-      return result;
-    } finally {
-      _turn = null;
-      await turn.cancel();
-    }
+  /// Output for autonomous work remains public but only the reserved response
+  /// can settle the waiting prompt.
+  Future<TurnEnded?> expectTurn(int sequence) {
+    if (_subscription == null || _response != null) return Future.value();
+    final response = _response = _Response(sequence);
+    return response.ending.future;
   }
 
-  Future<void> abandonTurn() async => _turn?.cancel();
+  void abandonTurn(int sequence) {
+    if (_response?.sequence == sequence) _release();
+  }
+
+  void _release() {
+    _response?.ending.complete();
+    _response = null;
+  }
+
+  void _end() {
+    _subscription = null;
+    _release();
+  }
 
   Future<ApprovalAnswer> ask(ApprovalRequest request) async {
     withdraw();
@@ -104,13 +115,18 @@ class AcpUseCase {
 
   Future<void> dispose() async {
     withdraw();
-    _endings = null;
     final stopping = _subscription?.cancel();
-    _subscription = null;
-    await abandonTurn();
+    _end();
     await stopping;
     await _writes;
   }
+}
+
+@PartOf(AcpUseCase)
+final class _Response {
+  _Response(this.sequence);
+  final int sequence;
+  final ending = Completer<TurnEnded?>();
 }
 
 @PartOf(AcpUseCase)

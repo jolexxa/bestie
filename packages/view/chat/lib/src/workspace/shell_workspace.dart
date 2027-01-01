@@ -40,8 +40,6 @@ class ShellWorkspace extends StatelessComponent {
     super.key,
   });
 
-  /// The tab host's view model, owned and driven by whoever built it — the chat
-  /// page.
   final ShellWorkspaceCubit cubit;
 
   /// Every pinned tab the host can show.

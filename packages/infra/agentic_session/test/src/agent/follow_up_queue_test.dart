@@ -1,4 +1,4 @@
-import 'package:agent_repository/src/agent/follow_up_queue.dart';
+import 'package:agentic_session/src/agent/follow_up_queue.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:test/test.dart';
 
@@ -125,6 +125,9 @@ void main() {
       ..add(report('a'));
 
     expect(queue.isEmpty, isTrue);
+    queue.acceptSource('a');
+    expect(queue.add(report('a')), isTrue);
+    expect(queue.state.waiting, [report('a')]);
   });
 
   test('forgets discarded sources when cleared', () {

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:clock/clock.dart';
 import 'package:tool_protocol/src/models/job.dart';
 import 'package:tool_protocol/src/models/tool_call.dart';
+import 'package:tool_protocol/src/models/tool_call_identity.dart';
 import 'package:tool_protocol/src/models/tool_call_response.dart';
 import 'package:tool_protocol/src/models/tool_definition.dart';
 
@@ -11,14 +12,14 @@ class ToolCallRequest {
   ToolCallRequest(
     this.call, {
     required this.definition,
-    required this.conversationId,
-    required this.agentId,
+    required this.identity,
     required this.outputPath,
     required this.maxOutputChars,
     void Function(JobProgress)? onProgress,
     this.generationEnded,
     DateTime? createdAt,
-  }) : _onProgress = onProgress,
+  }) : assert(call.id == identity.callId, 'Mismatched tool call.'),
+       _onProgress = onProgress,
        createdAt = createdAt ?? clock.now();
 
   /// The call to fulfil.
@@ -29,11 +30,13 @@ class ToolCallRequest {
   /// Carried rather than looked up, so answering a call needs no registry.
   final ToolDefinition definition;
 
+  final ToolCallIdentity identity;
+
   /// Conversation that owns this call and any feature-owned output.
-  final String conversationId;
+  String get conversationId => identity.conversationId;
 
   /// Agent whose turn emitted the call.
-  final String agentId;
+  String get agentId => identity.agentId;
 
   /// Where the tool may store output for this call.
   final String outputPath;
@@ -57,14 +60,20 @@ class ToolCallRequest {
     if (!isSettled) _onProgress?.call(update);
   }
 
+  int? _readableBytes;
+
+  /// The length of the output authorized by the accepted result.
+  int? get readableBytes => _readableBytes;
+
   bool get isSettled => _completer.isCompleted;
 
   /// Resolves once someone above answers.
   Future<ToolCallResponse> get response => _completer.future;
 
   /// Answers with [response]. The first answer wins; later ones are dropped.
-  bool settle(ToolCallResponse response) {
+  bool settle(ToolCallResponse response, {int? readableBytes}) {
     if (_completer.isCompleted) return false;
+    _readableBytes = readableBytes;
     _completer.complete(response);
     return true;
   }

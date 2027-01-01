@@ -9,8 +9,6 @@ environment:
   sdk: ^3.11.0
 
 dependencies:
-  agent_repository:
-    path: ../../domain/agent_repository
   command_protocol:
     path: ../../infra/command_protocol
   config_protocol:

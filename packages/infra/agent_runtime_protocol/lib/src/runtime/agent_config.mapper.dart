@@ -55,6 +55,12 @@ class AgentConfigMapper extends ClassMapperBase<AgentConfig> {
     'tools',
     _$tools,
   );
+  static String? _$responseId(AgentConfig v) => v.responseId;
+  static const Field<AgentConfig, String> _f$responseId = Field(
+    'responseId',
+    _$responseId,
+    opt: true,
+  );
 
   @override
   final MappableFields<AgentConfig> fields = const {
@@ -64,6 +70,7 @@ class AgentConfigMapper extends ClassMapperBase<AgentConfig> {
     #compactionReasoningMode: _f$compactionReasoningMode,
     #compactionRatio: _f$compactionRatio,
     #tools: _f$tools,
+    #responseId: _f$responseId,
   };
 
   static AgentConfig _instantiate(DecodingData data) {
@@ -74,6 +81,7 @@ class AgentConfigMapper extends ClassMapperBase<AgentConfig> {
       compactionReasoningMode: data.dec(_f$compactionReasoningMode),
       compactionRatio: data.dec(_f$compactionRatio),
       tools: data.dec(_f$tools),
+      responseId: data.dec(_f$responseId),
     );
   }
 
@@ -112,6 +120,7 @@ abstract class AgentConfigCopyWith<$R, $In extends AgentConfig, $Out>
     String? compactionReasoningMode,
     double? compactionRatio,
     List<ToolDefinition>? tools,
+    String? responseId,
   });
   AgentConfigCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(Then<$Out2, $R2> t);
 }
@@ -146,6 +155,7 @@ class _AgentConfigCopyWithImpl<$R, $Out>
     String? compactionReasoningMode,
     double? compactionRatio,
     List<ToolDefinition>? tools,
+    Object? responseId = $none,
   }) => $apply(
     FieldCopyWithData({
       if (systemPrompt != null) #systemPrompt: systemPrompt,
@@ -155,6 +165,7 @@ class _AgentConfigCopyWithImpl<$R, $Out>
         #compactionReasoningMode: compactionReasoningMode,
       if (compactionRatio != null) #compactionRatio: compactionRatio,
       if (tools != null) #tools: tools,
+      if (responseId != $none) #responseId: responseId,
     }),
   );
   @override
@@ -168,6 +179,7 @@ class _AgentConfigCopyWithImpl<$R, $Out>
     ),
     compactionRatio: data.get(#compactionRatio, or: $value.compactionRatio),
     tools: data.get(#tools, or: $value.tools),
+    responseId: data.get(#responseId, or: $value.responseId),
   );
 
   @override

@@ -10,9 +10,12 @@ class _Repository extends Mock implements McpRepository {}
 
 void main() {
   const call = ToolCallInvocation(
-    conversationId: 'chat',
-    agentId: 'primary',
-    callId: '1',
+    identity: ToolCallIdentity(
+      conversationId: 'chat',
+      agentId: 'primary',
+      responseId: 'r',
+      callId: '1',
+    ),
     toolName: 'notes',
     outputPath: '/tmp/out',
     maxOutputChars: 100,
@@ -52,9 +55,12 @@ void main() {
     final repository = _Repository();
     when(() => repository.tools).thenReturn(tools);
     const invocation = ToolCallInvocation(
-      conversationId: 'chat',
-      agentId: 'primary',
-      callId: '2',
+      identity: ToolCallIdentity(
+        conversationId: 'chat',
+        agentId: 'primary',
+        responseId: 'r',
+        callId: '2',
+      ),
       toolName: 'notes',
       outputPath: '/tmp/out',
       maxOutputChars: 100,

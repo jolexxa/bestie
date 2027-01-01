@@ -11,9 +11,13 @@ environment:
 dependencies:
   agent_runtime_protocol:
     path: ../../infra/agent_runtime_protocol
+  agentic_session:
+    path: ../../infra/agentic_session
   clock:
   conversation_protocol:
     path: ../../infra/conversation_protocol
+  conversation_store:
+    path: ../../data/conversation_store
   crypto: ^3.0.0
   dart_mappable:
   diagnostics:

@@ -28,16 +28,3 @@ MessageEntry msgAsst(String text, {int responseId = 1}) => MessageEntry(
   responseId: responseId,
   entry: asstTE(text),
 );
-
-AgentSessionData data(
-  List<ConversationEntry> entries, {
-  String id = 'c-1',
-  String agentId = primaryAgentSessionId,
-}) => AgentSessionData(
-  conversationId: id,
-  agentId: agentId,
-  workingDirectory: '/elsewhere',
-  createdAt: DateTime.utc(2025),
-  updatedAt: DateTime.utc(2025),
-  entries: entries,
-);

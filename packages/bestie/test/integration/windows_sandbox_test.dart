@@ -6,7 +6,6 @@ library;
 import 'dart:io';
 import 'dart:isolate';
 
-import 'package:agent_repository/agent_repository.dart';
 import 'package:agentic_terminal/agentic_terminal.dart';
 import 'package:bestie/src/app/assets/app_assets.dart';
 import 'package:bestie/src/app/prompts/sandbox_notification.dart';
@@ -33,9 +32,7 @@ import 'package:tools_use_case/tools_use_case.dart';
 import 'package:win32_dart/test_support.dart';
 import 'package:win32_dart/win32_dart.dart';
 
-class _Primary extends Mock implements AgentSession {}
-
-class _Transcript extends Mock implements AgentTranscript {}
+class _Outputs extends Mock implements ToolOutputAccess {}
 
 String describe(JobOutcome outcome) => switch (outcome) {
   JobSucceeded(:final content) => content,
@@ -166,18 +163,8 @@ void main() {
       expect(await session.startup, isA<SandboxReady>());
       final console = await const RepoConsoleHostLocator().locate();
       expect(console, isNotNull);
-      final primary = _Primary();
-      final transcript = _Transcript();
-      when(() => primary.transcript).thenReturn(transcript);
-      when(() => primary.stream).thenAnswer((_) => const Stream.empty());
-      when(() => transcript.conversationId).thenReturn('chat');
-      when(() => transcript.transcript).thenReturn(
-        Transcript(
-          id: TranscriptId.v7(),
-          revision: 1,
-          entries: const [],
-        ),
-      );
+      final outputs = _Outputs();
+      when(() => outputs.newest).thenReturn([]);
       final shells = ShellRepository(
         host: ProcessHostTerminalHost(
           WindowsProcessHost(conptyLibraryPath: console!),
@@ -194,7 +181,7 @@ void main() {
         configKeys: ShellConfigKeys.defaults(
           inspectorHistory: ToolsConfigKeys.defaults().inspectorHistory,
         ),
-        primary: primary,
+        outputs: outputs,
         layout: ConversationLayout(
           conversationsDir: root.path,
           path: p.windows,
@@ -220,9 +207,12 @@ void main() {
       final command = "'$dart' one.dart";
       final launch = shell.prepare(
         ToolCallInvocation(
-          conversationId: 'chat',
-          agentId: primaryAgentSessionId,
-          callId: 'outside',
+          identity: const ToolCallIdentity(
+            conversationId: 'chat',
+            agentId: primaryAgentSessionId,
+            responseId: 'r',
+            callId: 'outside',
+          ),
           toolName: bashName,
           outputPath: p.join(root.path, 'history'),
           maxOutputChars: 2048,
@@ -243,9 +233,12 @@ void main() {
       final other = File(p.join(root.path, 'denied.txt'));
       final peer = await shell.respond(
         ToolCallInvocation(
-          conversationId: 'chat',
-          agentId: primaryAgentSessionId,
-          callId: 'peer',
+          identity: const ToolCallIdentity(
+            conversationId: 'chat',
+            agentId: primaryAgentSessionId,
+            responseId: 'r',
+            callId: 'peer',
+          ),
           toolName: bashName,
           outputPath: p.join(root.path, 'peer-history'),
           maxOutputChars: 2048,

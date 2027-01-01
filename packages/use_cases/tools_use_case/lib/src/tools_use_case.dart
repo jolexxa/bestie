@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:agent_repository/agent_repository.dart';
 import 'package:built_in_server_repository/built_in_server_repository.dart';
 import 'package:command_protocol/command_protocol.dart';
 import 'package:config_repository/config_repository.dart';
@@ -34,14 +33,14 @@ class ToolsUseCase implements CommandContribution {
     required BuiltInServerRepository server,
     required OSPlatformRepository platform,
     required ToolRequester agents,
-    required AgentSession primary,
+    required ToolOutputAccess outputs,
     required ToolRecordRepository records,
     required ConversationLayout layout,
     required Map<String, ToolResponder> responders,
     required ConfigKeyResolver config,
     required ToolsConfigKeys configKeys,
   }) : _records = ToolRecordIndex(
-         primary: primary,
+         outputs: outputs,
          records: records,
          layout: layout,
          config: config,

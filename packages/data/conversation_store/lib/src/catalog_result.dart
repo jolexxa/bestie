@@ -60,7 +60,7 @@ final class ConversationCloseFailed extends CloseConversationResult {
 }
 
 @model
-final class ConversationOpened extends OpenConversationResult {
+class ConversationOpened extends OpenConversationResult {
   const ConversationOpened._(this.store, this.restored, this._owner);
 
   final ConversationStore store;
@@ -74,7 +74,7 @@ final class ConversationOpened extends OpenConversationResult {
 
 @model
 final class ConversationListing {
-  ConversationListing._(
+  ConversationListing(
     List<ConversationSummary> summaries,
     Map<String, ConversationOpenFailure> issues,
     this.failure,
@@ -88,7 +88,7 @@ final class ConversationListing {
 
 @model
 final class ConversationClearance {
-  ConversationClearance._(
+  ConversationClearance(
     Set<String> cleared,
     Map<String, ConversationOpenFailure> issues,
     this.failure,

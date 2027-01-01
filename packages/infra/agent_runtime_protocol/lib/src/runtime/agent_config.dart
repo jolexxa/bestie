@@ -13,8 +13,11 @@ final class AgentConfig with AgentConfigMappable {
     required this.compactionReasoningMode,
     required this.compactionRatio,
     required this.tools,
+    this.responseId,
   });
 
+  /// Namespace for public tool calls during an admitted response.
+  final String? responseId;
   final String systemPrompt;
   final SamplingOptions sampling;
   final String reasoningMode;

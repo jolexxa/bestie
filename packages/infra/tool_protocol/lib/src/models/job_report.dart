@@ -10,6 +10,7 @@ final class JobReport {
     required this.arguments,
     required this.outcome,
     required this.outstanding,
+    this.readableBytes,
   });
 
   final String conversationId;
@@ -22,4 +23,5 @@ final class JobReport {
 
   final JobOutcome outcome;
   final int outstanding;
+  final int? readableBytes;
 }

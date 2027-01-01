@@ -15,8 +15,12 @@ const _definition = ToolDefinition(
 ToolCallRequest request() => ToolCallRequest(
   _call,
   definition: _definition,
-  conversationId: 'conversation',
-  agentId: 'agent',
+  identity: const ToolCallIdentity(
+    conversationId: 'conversation',
+    agentId: 'agent',
+    responseId: 'r',
+    callId: 'call',
+  ),
   outputPath: 'conversations/conversation/agent/tools/call',
   maxOutputChars: 4000,
 );
@@ -28,8 +32,12 @@ void main() {
     ToolCallRequest(
         _call,
         definition: _definition,
-        conversationId: 'c',
-        agentId: 'a',
+        identity: const ToolCallIdentity(
+          conversationId: 'c',
+          agentId: 'a',
+          responseId: 'r',
+          callId: 'call',
+        ),
         outputPath: 'x',
         maxOutputChars: 10,
         onProgress: updates.add,
@@ -57,6 +65,37 @@ void main() {
     expect(value.agentId, 'agent');
   });
 
+  test(
+    'evidence and response distinguish otherwise equal public references',
+    () {
+      ToolOutput output(
+        String response, {
+        int bytes = 5,
+        String evidence = 'receipt',
+      }) => ToolOutput(
+        identity: ToolCallIdentity(
+          conversationId: 'saved',
+          agentId: 'agent',
+          responseId: response,
+          callId: 'call',
+        ),
+        toolName: 'bash',
+        evidenceId: evidence,
+        readableBytes: bytes,
+      );
+      final original = output('first');
+      final references = {
+        original,
+        output('first'),
+        output('second'),
+        output('first', bytes: 4),
+        output('first', evidence: 'other'),
+      };
+      expect(references, hasLength(4));
+      expect(references, contains(output('first')));
+    },
+  );
+
   test('measures elapsed time from its creation, including queueing', () {
     var now = DateTime.utc(2026, 1, 1, 12);
     final value = withClock(Clock(() => now), request);
@@ -73,6 +112,7 @@ void main() {
           toolName: 'read',
           content: 'first',
         ),
+        readableBytes: 4,
       )
       ..settle(
         const ToolCallFailed(
@@ -80,9 +120,11 @@ void main() {
           toolName: 'read',
           message: 'late',
         ),
+        readableBytes: 12,
       );
 
     expect(value.isSettled, isTrue);
+    expect(value.readableBytes, 4);
     expect((await value.response as ToolCallSucceeded).content, 'first');
   });
 }

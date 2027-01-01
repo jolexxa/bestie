@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:agent_repository/agent_repository.dart';
 import 'package:built_in_server_repository/built_in_server_repository.dart';
 import 'package:command_protocol/command_protocol.dart';
 import 'package:config_repository/config_repository.dart';
@@ -13,11 +12,9 @@ import 'package:tool_protocol/tool_protocol.dart';
 import 'package:tool_record_repository/tool_record_repository.dart';
 import 'package:tools_use_case/tools_use_case.dart';
 
-class _MockAgentRepository extends Mock implements AgentRepository {}
+class _MockAgentRepository extends Mock implements ToolRequester {}
 
-class _MockAgentSession extends Mock implements AgentSession {}
-
-class _MockAgentTranscript extends Mock implements AgentTranscript {}
+class _Outputs extends Mock implements ToolOutputAccess {}
 
 class _MockToolRecordRepository extends Mock implements ToolRecordRepository {}
 
@@ -54,27 +51,24 @@ void main() {
 
   late StreamController<ToolCallRequest> requests;
   late _MockAgentRepository agents;
-  late _MockAgentSession primary;
+  late _Outputs outputs;
   late _MockToolRecordRepository records;
   late _MockConfig config;
 
   setUp(() {
     requests = StreamController<ToolCallRequest>();
     agents = _MockAgentRepository();
-    primary = _MockAgentSession();
+    outputs = _Outputs();
     records = _MockToolRecordRepository();
     config = _MockConfig();
     when(() => agents.toolRequests).thenAnswer((_) => requests.stream);
     when(
       () => agents.abandonedCalls,
     ).thenAnswer((_) => const Stream<ToolCallsAbandoned>.empty());
-    final transcript = _MockAgentTranscript();
-    when(() => primary.transcript).thenReturn(transcript);
-    when(() => primary.stream).thenAnswer((_) => const Stream.empty());
-    when(() => transcript.conversationId).thenReturn('conversation-1');
-    when(() => transcript.transcript).thenReturn(
-      Transcript(id: TranscriptId.v7(), revision: 1, entries: const []),
-    );
+    when(() => outputs.newest).thenReturn([]);
+    when(
+      () => outputs.watch(any(), any()),
+    ).thenAnswer((_) => Stream.value(null));
     when(
       () => config.resolve(configKeys.inspectorHistory.global),
     ).thenReturn(8);
@@ -87,7 +81,7 @@ void main() {
       server: _Server(),
       platform: _Platform(),
       agents: agents,
-      primary: primary,
+      outputs: outputs,
       records: records,
       layout: ConversationLayout(conversationsDir: '/out', path: p.posix),
       responders: {
@@ -305,7 +299,7 @@ void main() {
       server: _Server(),
       platform: _Platform(),
       agents: agents,
-      primary: primary,
+      outputs: outputs,
       records: records,
       layout: ConversationLayout(conversationsDir: '/out', path: p.posix),
       responders: {_search.name: _Responder(_search, (_) async => job)},
@@ -325,9 +319,6 @@ void main() {
   });
 
   test('answers for a call that left no text record', () async {
-    when(
-      () => records.sizeOf('/out/conversation-1/agent-1/tools/call-1'),
-    ).thenAnswer((_) async => null);
     final useCase = useCaseWith([]);
 
     expect(
@@ -346,8 +337,12 @@ ToolCallRequest _request(
 }) => ToolCallRequest(
   ToolCallDefault(id: id, name: definition.name, arguments: const {}),
   definition: definition,
-  conversationId: 'conversation-1',
-  agentId: agentId,
+  identity: ToolCallIdentity(
+    conversationId: 'conversation-1',
+    agentId: agentId,
+    responseId: 'r',
+    callId: id,
+  ),
   outputPath: 'outputs/conversation-1/$agentId/tools/$id',
   maxOutputChars: 4000,
 );

@@ -2,7 +2,9 @@ import 'package:raindrop/raindrop.dart';
 
 /// Generated migrations. Do not edit by hand.
 final migrations = [
-  const Migration('0000_session', '''
+  const Migration(
+    '0000_session',
+    '''
 CREATE TABLE "revisions" (
   "id" TEXT PRIMARY KEY,
   "version" INTEGER NOT NULL,
@@ -70,5 +72,6 @@ CREATE INDEX "children" ON "entries" ("agent", "parent");
 
 CREATE UNIQUE INDEX "placement_order" ON "placements" ("operation", "ordinal");
 
-CREATE UNIQUE INDEX "placement_once" ON "placements" ("operation", "entry");'''),
+CREATE UNIQUE INDEX "placement_once" ON "placements" ("operation", "entry");''',
+  ),
 ];

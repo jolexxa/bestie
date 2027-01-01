@@ -9,7 +9,10 @@ final class RewindUnavailable extends RewindResult {
 }
 
 final class RewindConfirmation extends RewindResult {
-  RewindConfirmation._(this.target, this.work);
+  RewindConfirmation(this.target, Set<String> work, {this.agents = 0})
+    : work = Set.unmodifiable(work);
+  final int agents;
+  int get jobs => work.length - agents;
 
   final RewindTarget target;
   final Set<String> work;
@@ -59,7 +62,13 @@ extension SessionRewind on AgenticSession {
     if (plan == null) return const RewindUnavailable();
     if (plan.displacedWork.isNotEmpty &&
         !(confirmed?._covers(target, plan) ?? false)) {
-      return RewindConfirmation._(target, plan.displacedWork);
+      return RewindConfirmation(
+        target,
+        plan.displacedWork,
+        agents: plan.displacedWork
+            .where((id) => _live[id]?.assignmentId != null)
+            .length,
+      );
     }
     final repairs = _repairEntries(plan);
     _changing = plan;

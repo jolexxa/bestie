@@ -15,7 +15,6 @@ import 'package:agents_use_case/src/agent_tools.dart';
 import 'package:agents_use_case/src/chat_config_keys.dart';
 import 'package:agents_use_case/src/chat_strings.dart';
 import 'package:agents_use_case/src/conversation_picker.dart';
-import 'package:agents_use_case/src/conversation_replacement.dart';
 import 'package:agents_use_case/src/reasoning_change.dart';
 import 'package:asset_download_repository/asset_download_repository.dart';
 import 'package:built_in_server_repository/built_in_server_repository.dart';
@@ -49,6 +48,12 @@ part 'voice_replies.dart';
 part 'voice_selection.dart';
 part 'voice_support.dart';
 
+/// Replaces the interactive session if the request still owns it.
+abstract interface class SessionReplacement {
+  Future<LoadConversationResult> load(String openId, String savedId);
+  Future<LoadConversationResult> clear(String openId);
+}
+
 /// Feature-aggregate use case for the chat surface.
 @useCase
 class AgentsUseCase implements ToolResponder, CommandContribution {
@@ -63,6 +68,7 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
     required String dynamicSystemPrompt,
     required UserPaths paths,
     required VoiceSupport voice,
+    this.replacement,
     ValueStream<ApprovalRequest?>? approvals,
     Stream<ModelResume> resumes = const Stream.empty(),
   }) : _workers = workers,
@@ -190,6 +196,31 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
         body: CommandFlow(invoke: _rewindInvoke),
       ),
       Command(
+        id: 'chat.discard_draft',
+        title: 'Discard rewind draft',
+        description: 'Stay here and release queued messages',
+        group: 'Chat',
+        glyph: '⌫',
+        availability: drafts.map(
+          (draft) => draft == null
+              ? const Unavailable('no rewound draft')
+              : const Available(),
+        ),
+        body: CommandFlow(invoke: _discardInvoke),
+      ),
+      Command(
+        id: 'chat.retry_save',
+        title: 'Retry save',
+        description: 'Finish saving the pending conversation changes',
+        group: 'Chat',
+        glyph: '⟳',
+        availability: _agents.needsSave.map(
+          (needed) =>
+              needed ? const Available() : const Unavailable('nothing to save'),
+        ),
+        body: CommandFlow(invoke: _retrySaveInvoke),
+      ),
+      Command(
         id: 'chat.compact',
         title: 'Compact context',
         glyph: '⧉',
@@ -232,6 +263,7 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
   );
 
   final ProviderRepository _providers;
+  final SessionReplacement? replacement;
   final AgentRepository _agents;
   final ConfigRepository _config;
 
@@ -260,11 +292,6 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
   /// Re-evaluate ticks; the state carried is the primary's.
   final _conversationController =
       StreamController<ConversationState>.broadcast();
-
-  /// Fires after the primary's history is swapped out wholesale, so the
-  /// surface can reset whatever it keyed on the old one.
-  final _replacementController =
-      StreamController<ConversationReplacement>.broadcast();
 
   /// Fires when the palette asks for a rewind, so the surface can start the
   /// pick.
@@ -398,10 +425,10 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
   Stream<ConversationState> get conversationStream =>
       _conversationController.stream;
 
-  /// Fires once per clear, load, or rewind, after the new history is in
-  /// place.
-  Stream<ConversationReplacement> get conversationReplacements =>
-      _replacementController.stream;
+  Stream<ComposerDraft?> get drafts => _agents.drafts;
+  ComposerDraft? get draft => _agents.draft;
+  List<RewindTarget> get rewindTargets => _agents.rewindTargets;
+  Future<bool> discardDraft(String id) => _agents.discardDraft(id);
 
   /// Fires once per palette request to rewind; the surface takes the pick
   /// from there.
@@ -485,18 +512,14 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
 
   Future<void> beginShutdown() => _lifecycle.beginShutdown();
 
-  /// Swap the saved conversation [id] in for the current one.
-  Future<LoadConversationResult> load(String id) =>
-      _lifecycle.suspend(() async {
-        final result = await _agents.load(id);
-        if (result is ConversationLoaded) _announceLoaded();
-        return result;
-      });
+  Future<LoadConversationResult> load(String id) async =>
+      await replacement?.load(_agents.openId, id) ??
+      const ConversationSuperseded();
 
   /// Re-seeds the loaded model card, says what happened, and flags a change
   /// of working directory so the history and the tools are not silently at
   /// odds.
-  void _announceLoaded() {
+  void announceLoaded() {
     final card = _readyModelCard();
     if (card != null) _primary.recordModelChange(card);
     _primary.addNotice(ChatStrings.conversationLoaded);
@@ -505,22 +528,14 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
     if (from != to) {
       _primary.addNotice(ChatStrings.workingDirectoryChanged(from, to));
     }
-    _replaced(const LoadedFromDisk());
   }
 
-  void _replaced(ConversationReplacement change) {
-    viewSession(primaryAgentSessionId);
-    _replacementController.add(change);
-  }
-
-  /// Cut the history back to just before the user message [entryId].
-  RewindResult rewindTo(String entryId, {RewindConfirmation? confirmed}) {
+  Future<RewindResult> rewindTo(
+    RewindTarget target, {
+    RewindConfirmation? confirmed,
+  }) async {
     if (!canRewind) return const RewindUnavailable();
-    final result = _agents.rewindTo(entryId, confirmed: confirmed);
-    if (result case Rewound(:final message)) {
-      _replaced(RewoundToMessage(message: message));
-    }
-    return result;
+    return _agents.rewindTo(target, confirmed: confirmed);
   }
 
   Future<RuntimeBinding> get binding => _lifecycle.binding;
@@ -773,14 +788,9 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
   /// none are still running.
   void clearSettledSubagents() => unawaited(_agents.clearSettledSubagents());
 
-  /// Wipe the conversation and re-seed with just the loaded model card.
-  Future<void> clear() => _lifecycle.suspend(() {
-    final card = _readyModelCard();
-    if (card == null) return;
-    _agents.clear();
-    _primary.recordModelChange(card);
-    _replaced(const StartedFresh());
-  });
+  Future<LoadConversationResult> clear() async =>
+      await replacement?.clear(_agents.openId) ??
+      const ConversationSuperseded();
 
   ModelSnapshot? _readyModelCard() {
     final status = _providers.status;
@@ -797,14 +807,26 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
       .whereType<MessageEntry>()
       .map((message) => message.entry);
 
-  /// Declines an overlapping prompt instead of queueing a follow-up.
-  Future<bool> prompt(String message) => _primary.isAtRest
-      ? submit(message: message, to: primaryAgentSessionId)
-      : Future.value(false);
+  Stream<SessionTurnEvent> get sequencedEvents => _agents.sequencedEvents;
 
-  /// Queue a user message for session [to], under the options as configured
-  /// right now; false for a session that is not here or cannot run.
-  Future<bool> submit({required String message, required AgentSessionId to}) {
+  void cancelPrompt(int sequence) => _agents.cancelPrompt(sequence);
+
+  PromptResult prompt(String message) {
+    final status = _providers.status;
+    if (status is! ProviderStatusReady || !_runnable) {
+      return const PromptRejected();
+    }
+    return _agents.prompt(
+      message,
+      _turnOptions(status, reasoningMode: _reasoningMode.value),
+    );
+  }
+
+  Future<bool> submit({
+    required String message,
+    required AgentSessionId to,
+    String? draftId,
+  }) {
     final status = _providers.status;
     if (status is! ProviderStatusReady || !_runnable) {
       return Future.value(false);
@@ -812,11 +834,11 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
     if (to != primaryAgentSessionId) {
       return Future.value(_agents.submitTo(to, message));
     }
-    _primary.options = _turnOptions(
-      status,
-      reasoningMode: _reasoningMode.value,
+    return _agents.submit(
+      message,
+      _turnOptions(status, reasoningMode: _reasoningMode.value),
+      draftId: draftId,
     );
-    return Future.value(_primary.submit(message));
   }
 
   SessionCapabilities capabilitiesOf(AgentSessionId id) =>
@@ -846,8 +868,7 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
   Future<InterruptionResult> interrupt() => _primary.interrupt();
 
   /// Hand session [id]'s queued draft back for editing.
-  String? takeDraft(AgentSessionId id) =>
-      _agents.sessionFor(id)?.followUps.takeDraft();
+  String? takeDraft(AgentSessionId id) => _agents.takeDraft(id);
 
   /// Fold the conversation so far into a summary checkpoint, as its own turn.
   Future<bool> compact() {
@@ -954,6 +975,9 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
     if (_primary.conversationPhase != ConversationPhase.idle) {
       return const Unavailable('turn in progress');
     }
+    if (rewind && draft != null) {
+      return const Unavailable('submit or discard the current draft first');
+    }
     if (!rewind && _agents.hasOutstandingWork) {
       return const Unavailable('subagents still running');
     }
@@ -1013,8 +1037,9 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
 
   Future<CommandResult> _clearInvoke(Answers answers) async {
     if (!_modelReady) return const CommandRejected('no model loaded');
-    await clear();
-    return const CommandRan();
+    return await clear() is ConversationLoaded
+        ? const CommandRan()
+        : const CommandRejected('could not start a new conversation');
   }
 
   Stream<Availability> _effortAvailability() => gatedAvailability<Object?>(
@@ -1090,6 +1115,7 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
       ConversationSuperseded() => const CommandRejected(
         'the session changed before the conversation could load',
       ),
+      ConversationBusy() => const CommandRejected('conversation is in use'),
       InvalidConversationId() || ConversationUnreadable() =>
         const CommandRejected('conversation could not be read'),
       ConversationNotFound() => const CommandRejected(
@@ -1105,6 +1131,19 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
     _rewindRequestController.add(null);
     return const CommandRan();
   }
+
+  Future<CommandResult> _discardInvoke(Answers answers) async {
+    final held = draft;
+    if (held == null || !await discardDraft(held.id)) {
+      return const CommandRejected('draft no longer available');
+    }
+    return const CommandRan();
+  }
+
+  Future<CommandResult> _retrySaveInvoke(Answers answers) async =>
+      await _agents.retrySave()
+      ? const CommandRan()
+      : const CommandRejected('could not save changes');
 
   Future<CommandResult> _compactInvoke(Answers answers) async {
     if (_compactGate() case Unavailable(:final reason)) {
@@ -1142,7 +1181,6 @@ class AgentsUseCase implements ToolResponder, CommandContribution {
     await _sessionSub.cancel();
     await _viewedSession.close();
     await _conversationController.close();
-    await _replacementController.close();
     await _rewindRequestController.close();
     await _reasoningMode.close();
     await _debugView.close();

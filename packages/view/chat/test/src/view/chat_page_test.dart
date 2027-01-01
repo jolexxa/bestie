@@ -43,6 +43,8 @@ import 'package:tool_protocol/tool_protocol.dart';
 import 'package:tools_use_case/tools_use_case.dart';
 import 'package:vt_parser/vt_parser.dart';
 
+import '../../helpers/rewind.dart';
+
 class _MockAgentsUseCase extends Mock implements AgentsUseCase {
   _MockAgentsUseCase() {
     when(() => capabilitiesOf(any())).thenReturn(SessionCapabilities.observer);
@@ -59,7 +61,8 @@ class _MockToolsUseCase extends Mock implements ToolsUseCase {}
 
 class _MockSandboxUseCase extends Mock implements SandboxUseCase {}
 
-class _MockShellUseCase extends Mock implements ShellUseCase {}
+class _MockShellUseCase extends Mock
+    implements ShellUseCase, WorkspaceShellUseCase {}
 
 class _MockAppUseCase extends Mock implements AppUseCase {}
 
@@ -340,6 +343,7 @@ class _Page {
     List<SubagentSummary> subagents = const [],
     List<TimelineItem>? timeline,
     bool canRewind = false,
+    ComposerDraft? draft,
     bool turnActive = false,
     ProviderStatus? providerStatus,
     FollowUpQueueState followUps = FollowUpQueueState.empty,
@@ -397,19 +401,23 @@ class _Page {
     when(
       () => chat.subagentSummariesStream,
     ).thenAnswer((_) => participants ?? _seeded(subagents));
-    when(
-      () => chat.conversationReplacements,
-    ).thenAnswer((_) => replacements.stream);
+    when(() => chat.draft).thenReturn(draft);
+    when(() => chat.drafts).thenAnswer((_) => drafts.stream);
+    when(() => chat.rewindTargets).thenReturn([
+      for (final turn in conversation.timeline.turns)
+        if (turn.promptIndex case final index?)
+          target(conversation.timeline.items[index].id),
+    ]);
     when(() => chat.rewindRequests).thenAnswer((_) => const Stream.empty());
     when(() => chat.reasoningMode).thenAnswer((_) => _seeded('auto'));
     when(() => chat.debugView).thenAnswer((_) => _seeded(false));
     when(() => chat.viewSession(any())).thenReturn(null);
     when(
       () => chat.rewindTo(any()),
-    ).thenReturn(const RewindTargetNotFound());
+    ).thenAnswer((_) async => const RewindUnavailable());
     when(chat.cycleReasoning).thenReturn(null);
     when(chat.toggleDebugView).thenReturn(null);
-    when(chat.clear).thenAnswer((_) async {});
+    when(chat.clear).thenAnswer((_) async => const ConversationLoaded());
     when(
       () => chat.endSubagent(any()),
     ).thenReturn(const AgentStopping());
@@ -495,7 +503,7 @@ class _Page {
   final app = _MockAppUseCase();
   final mascot = _MockMascotUseCase();
   final roster = StreamController<List<ShellSessionSummary>>.broadcast();
-  final replacements = StreamController<ConversationReplacement>.broadcast();
+  final drafts = StreamController<ComposerDraft?>.broadcast();
   final mascots = StreamController<Mascot>.broadcast();
   final platform = _MockOSPlatformRepository();
   final host = _MockTerminalHost();
@@ -522,7 +530,7 @@ class _Page {
     await cubit.close();
     await setup.close();
     await roster.close();
-    await replacements.close();
+    await drafts.close();
     await mascots.close();
     await banners.dispose();
   }
@@ -530,7 +538,6 @@ class _Page {
   /// The page over [statusRows] left for the router's status bar, sized as
   /// the whole terminal.
   Component mounted({
-    required bool split,
     int statusRows = 0,
     Size? size,
     bool ownCubit = false,
@@ -541,6 +548,7 @@ class _Page {
       RepositoryProvider<ProviderUseCase>.value(value: provider),
       RepositoryProvider<SandboxUseCase>.value(value: sandbox),
       RepositoryProvider<ShellUseCase>.value(value: shell),
+      RepositoryProvider<WorkspaceShellUseCase>.value(value: shell),
       RepositoryProvider<AppUseCase>.value(value: app),
       RepositoryProvider<ToolsUseCase>.value(value: tools),
       RepositoryProvider<MascotUseCase>.value(value: mascot),
@@ -569,11 +577,11 @@ class _Page {
                   child: Column(
                     children: [
                       Expanded(
-                        child: _routed(
-                          overlay,
-                          ownCubit
-                              ? const ChatPageView()
-                              : ChatPage(split: split),
+                        child: ShellWorkspaceScope(
+                          child: _routed(
+                            overlay,
+                            ownCubit ? const ChatPageView() : const ChatPage(),
+                          ),
                         ),
                       ),
                       SizedBox(height: statusRows.toDouble()),
@@ -676,6 +684,7 @@ void main() {
 
   setUp(() {
     registerFallbackValue(primaryAgentSessionId);
+    registerFallbackValue(target('fallback'));
     page = _Page();
   });
 
@@ -700,7 +709,7 @@ void main() {
   group('at a split size', () {
     test('draws the top bar over the chat and the workspace', () async {
       await testNocterm('split', size: _split, (tester) async {
-        await tester.pumpComponent(page.mounted(split: true));
+        await tester.pumpComponent(page.mounted());
         await _settle();
         await tester.pump();
         await expectGolden(tester, 'chat_page_split');
@@ -716,7 +725,7 @@ void main() {
     test('wraps a crowd of shells onto more top bar rows, the panes under '
         'them', () async {
       await testNocterm('wrapped shells', size: _split, (tester) async {
-        await tester.pumpComponent(page.mounted(split: true));
+        await tester.pumpComponent(page.mounted());
         await _settle();
         await tester.pump();
         page.roster.add([
@@ -742,7 +751,7 @@ void main() {
     test('Tab enters the workspace and dims the chat; Tab again leaves it, '
         'Ctrl+T steps the tabs', () async {
       await testNocterm('tab cycle', size: _split, (tester) async {
-        await tester.pumpComponent(page.mounted(split: true));
+        await tester.pumpComponent(page.mounted());
         await _settle();
         await tester.pump();
         page.roster.add(const [
@@ -803,7 +812,7 @@ void main() {
 
     test('Esc hands the keys back without closing the workspace', () async {
       await testNocterm('esc keeps split', size: _split, (tester) async {
-        await tester.pumpComponent(page.mounted(split: true));
+        await tester.pumpComponent(page.mounted());
         await _settle();
         await tester.pump();
         await _key(tester, LogicalKey.tab);
@@ -819,7 +828,7 @@ void main() {
 
     test('typing goes nowhere while the workspace has the keys', () async {
       await testNocterm('typing parked', size: _split, (tester) async {
-        await tester.pumpComponent(page.mounted(split: true));
+        await tester.pumpComponent(page.mounted());
         await _settle();
         await tester.pump();
         await _key(tester, LogicalKey.tab);
@@ -841,7 +850,7 @@ void main() {
       await page.dispose();
       page = _Page(timeline: _stubbedTurn);
       await testNocterm('esc climbs', size: _split, (tester) async {
-        await tester.pumpComponent(page.mounted(split: true));
+        await tester.pumpComponent(page.mounted());
         await _settle();
         await tester.pump();
         InspectorState inspector() => page.cubit.state.inspector;
@@ -871,7 +880,7 @@ void main() {
       await page.dispose();
       page = _Page(timeline: _longToolTurn());
       await testNocterm('thread keys', size: _split, (tester) async {
-        await tester.pumpComponent(page.mounted(split: true));
+        await tester.pumpComponent(page.mounted());
         await _settle();
         await tester.pump();
         TurnViewState thread() => page.cubit.state.inspector as TurnViewState;
@@ -900,7 +909,7 @@ void main() {
       await page.dispose();
       page = _Page(timeline: _stubbedTurn);
       await testNocterm('card click', size: _split, (tester) async {
-        await tester.pumpComponent(page.mounted(split: true));
+        await tester.pumpComponent(page.mounted());
         await _settle();
         await tester.pump();
         final workspaceLeft = splitGeometry(
@@ -946,7 +955,7 @@ void main() {
           ],
         );
         await testNocterm('thread unfollow', size: _split, (tester) async {
-          await tester.pumpComponent(page.mounted(split: true));
+          await tester.pumpComponent(page.mounted());
           await _settle();
           await tester.pump();
           TurnViewState thread() => page.cubit.state.inspector as TurnViewState;
@@ -1002,7 +1011,7 @@ void main() {
         ],
       );
       await testNocterm('item keys', size: _split, (tester) async {
-        await tester.pumpComponent(page.mounted(split: true));
+        await tester.pumpComponent(page.mounted());
         await _settle();
         await tester.pump();
         page.cubit.selectTimelineItem(1);
@@ -1037,7 +1046,7 @@ void main() {
       await page.dispose();
       page = _Page(timeline: _longToolTurn());
       await testNocterm('way back', size: _split, (tester) async {
-        await tester.pumpComponent(page.mounted(split: true));
+        await tester.pumpComponent(page.mounted());
         await _settle();
         await tester.pump();
         final workspaceLeft = splitGeometry(
@@ -1105,7 +1114,7 @@ void main() {
         ],
       );
       await testNocterm('live jump', size: _split, (tester) async {
-        await tester.pumpComponent(page.mounted(split: true));
+        await tester.pumpComponent(page.mounted());
         await _settle();
         await tester.pump();
         TurnViewState thread() => page.cubit.state.inspector as TurnViewState;
@@ -1135,7 +1144,7 @@ void main() {
       await page.dispose();
       page = _Page(timeline: _stubbedTurn);
       await testNocterm('chat_page_split_item', size: _split, (tester) async {
-        await tester.pumpComponent(page.mounted(split: true));
+        await tester.pumpComponent(page.mounted());
         await _settle();
         await tester.pump();
         await _key(tester, LogicalKey.tab);
@@ -1150,7 +1159,7 @@ void main() {
       await testNocterm('chat_page_split_dimmed', size: _split, (
         tester,
       ) async {
-        await tester.pumpComponent(page.mounted(split: true));
+        await tester.pumpComponent(page.mounted());
         await _settle();
         await tester.pump();
         await _key(tester, LogicalKey.tab);
@@ -1163,7 +1172,7 @@ void main() {
       await page.dispose();
       page = _Page(writeAccess: _writeAccess);
       await testNocterm('write access tab', size: _split, (tester) async {
-        await tester.pumpComponent(page.mounted(split: true));
+        await tester.pumpComponent(page.mounted());
         await _settle();
         await tester.pump();
         expect(page.cubit.state.approvalChoice, ApprovalChoice.deny);
@@ -1177,7 +1186,7 @@ void main() {
 
     test('selecting the same row keeps Details on screen', () async {
       await testNocterm('reclick', size: _split, (tester) async {
-        await tester.pumpComponent(page.mounted(split: true));
+        await tester.pumpComponent(page.mounted());
         await _settle();
         await tester.pump();
         Future<void> tapReply() async {
@@ -1198,7 +1207,7 @@ void main() {
 
     test('a click that hands the chat its keys back picks no row', () async {
       await testNocterm('click focuses', size: _split, (tester) async {
-        await tester.pumpComponent(page.mounted(split: true));
+        await tester.pumpComponent(page.mounted());
         await _settle();
         await tester.pump();
         final selected = page.cubit.state.effectiveSelectedIndex;
@@ -1222,7 +1231,7 @@ void main() {
       await page.dispose();
       page = _Page(timeline: _stubbedTurn);
       await testNocterm('page details', size: _split, (tester) async {
-        await tester.pumpComponent(page.mounted(split: true));
+        await tester.pumpComponent(page.mounted());
         await _settle();
         await tester.pump();
 
@@ -1237,7 +1246,7 @@ void main() {
 
     test('paging the chat keeps the workspace visible', () async {
       await testNocterm('page split', size: _split, (tester) async {
-        await tester.pumpComponent(page.mounted(split: true));
+        await tester.pumpComponent(page.mounted());
         await _settle();
         await tester.pump();
         final reply = _inChat(tester, 'Hello!');
@@ -1255,7 +1264,7 @@ void main() {
 
     test('a click moves the keys between the chat and the workspace', () async {
       await testNocterm('click panes', size: _split, (tester) async {
-        await tester.pumpComponent(page.mounted(split: true));
+        await tester.pumpComponent(page.mounted());
         await _settle();
         await tester.pump();
         final workspaceLeft = splitGeometry(
@@ -1283,7 +1292,7 @@ void main() {
       await testNocterm('modal over shell', size: _split, (tester) async {
         final overlay = _Value(false);
         await tester.pumpComponent(
-          page.mounted(split: true, overlay: overlay),
+          page.mounted(overlay: overlay),
         );
         await _settle();
         await tester.pump();
@@ -1319,7 +1328,7 @@ void main() {
     test('a click on a shell takes the keyboard; one away gives it '
         'back', () async {
       await testNocterm('click shell', size: _split, (tester) async {
-        await tester.pumpComponent(page.mounted(split: true));
+        await tester.pumpComponent(page.mounted());
         await _settle();
         await tester.pump();
         final bar = screenText(tester).split('\n')[0];
@@ -1359,7 +1368,7 @@ void main() {
     test('Ctrl+N opens a shell and Ctrl+W closes it back to Details, the '
         'terminal keeping both while it has the keys', () async {
       await testNocterm('shell keys', size: _split, (tester) async {
-        await tester.pumpComponent(page.mounted(split: true));
+        await tester.pumpComponent(page.mounted());
         await _settle();
         await tester.pump();
 
@@ -1393,7 +1402,7 @@ void main() {
     test('Ctrl+] passes a shell its keys and takes them back, however the '
         'terminal spells it', () async {
       await testNocterm('ctrl+]', size: _split, (tester) async {
-        await tester.pumpComponent(page.mounted(split: true));
+        await tester.pumpComponent(page.mounted());
         await _settle();
         await tester.pump();
         final bar = screenText(tester).split('\n')[0];
@@ -1436,7 +1445,7 @@ void main() {
 
     test('Ctrl+D leaves the split visible', () async {
       await testNocterm('fixed split', size: _split, (tester) async {
-        await tester.pumpComponent(page.mounted(split: true));
+        await tester.pumpComponent(page.mounted());
         await _settle();
         await tester.pump();
         expect(screenText(tester).split('\n')[0], contains(TopBar.nextTabKey));
@@ -1450,7 +1459,7 @@ void main() {
 
     test('the gear opens config', () async {
       await testNocterm('gear', size: _split, (tester) async {
-        await tester.pumpComponent(page.mounted(split: true));
+        await tester.pumpComponent(page.mounted());
         await _settle();
         await tester.pump();
         final gear = screenText(tester).split('\n')[0].trimRight().length - 1;
@@ -1465,7 +1474,7 @@ void main() {
   group('at a single-view size', () {
     test('empty Enter leaves chat in place and Tab switches views', () async {
       await testNocterm('empty enter', size: _single, (tester) async {
-        await tester.pumpComponent(page.mounted(split: false));
+        await tester.pumpComponent(page.mounted());
         await _key(tester, LogicalKey.enter);
         expect(screenText(tester), contains('hi there'));
         await _key(tester, LogicalKey.tab);
@@ -1478,7 +1487,7 @@ void main() {
 
     test('Ctrl+N cannot open a hidden user shell', () async {
       await testNocterm('no user shells', size: _single, (tester) async {
-        await tester.pumpComponent(page.mounted(split: false));
+        await tester.pumpComponent(page.mounted());
         await _key(tester, LogicalKey.keyN, ctrl: true);
         expect(page.shells, hasLength(0));
         expect(screenText(tester), contains('hi there'));
@@ -1506,7 +1515,7 @@ void main() {
                   onActivate: () => toggles++,
                 ),
               ],
-              child: page.mounted(split: false, overlay: overlay),
+              child: page.mounted(overlay: overlay),
             ),
           );
           await _settle();
@@ -1530,7 +1539,7 @@ void main() {
 
     test('Tab cycles the views and Esc returns to the chat', () async {
       await testNocterm('views', size: _single, (tester) async {
-        await tester.pumpComponent(page.mounted(split: false));
+        await tester.pumpComponent(page.mounted());
         await _settle();
         await tester.pump();
         expect(screenText(tester).split('\n')[0], contains('Chat'));
@@ -1555,7 +1564,7 @@ void main() {
 
     test('the views bar picks a view and takes the chat back', () async {
       await testNocterm('views bar', size: _single, (tester) async {
-        await tester.pumpComponent(page.mounted(split: false));
+        await tester.pumpComponent(page.mounted());
         await _settle();
         await tester.pump();
         String topBar() => screenText(tester).split('\n')[0];
@@ -1612,7 +1621,7 @@ void main() {
         ),
       ).thenAnswer((_) async => true);
       await testNocterm('send mid-turn', size: _single, (tester) async {
-        await tester.pumpComponent(page.mounted(split: false));
+        await tester.pumpComponent(page.mounted());
         await _settle();
         await tester.pump();
 
@@ -1639,7 +1648,7 @@ void main() {
         () => page.chat.takeDraft(primaryAgentSessionId),
       ).thenReturn(queued.draft);
       await testNocterm('recall draft', size: _single, (tester) async {
-        await tester.pumpComponent(page.mounted(split: false));
+        await tester.pumpComponent(page.mounted());
         await _settle();
         await tester.pump();
 
@@ -1661,7 +1670,7 @@ void main() {
         followUps: queued,
       );
       await testNocterm('chat_page_queue', size: _single, (tester) async {
-        await tester.pumpComponent(page.mounted(split: false));
+        await tester.pumpComponent(page.mounted());
         await _settle();
         await tester.pump();
 
@@ -1703,7 +1712,7 @@ void main() {
       await testNocterm('chat_page_subagent_view', size: _single, (
         tester,
       ) async {
-        await tester.pumpComponent(page.mounted(split: false));
+        await tester.pumpComponent(page.mounted());
         await _settle();
         await tester.pump();
 
@@ -1727,7 +1736,7 @@ void main() {
 
     test('hangs the labels right-aligned beside the content', () async {
       await testNocterm('hanging labels', size: _single, (tester) async {
-        await tester.pumpComponent(page.mounted(split: false));
+        await tester.pumpComponent(page.mounted());
         await _settle();
         await tester.pump();
 
@@ -1750,7 +1759,7 @@ void main() {
         await page.dispose();
         page = _Page(timeline: _runningTurn, turnActive: true);
         await testNocterm('running row stop', size: _single, (tester) async {
-          await tester.pumpComponent(page.mounted(split: false));
+          await tester.pumpComponent(page.mounted());
           await _settle();
           await tester.pump();
 
@@ -1780,7 +1789,7 @@ void main() {
       await page.dispose();
       page = _Page(timeline: _runningTurn);
       await testNocterm('running row idle', size: _single, (tester) async {
-        await tester.pumpComponent(page.mounted(split: false));
+        await tester.pumpComponent(page.mounted());
         await _settle();
         await tester.pump();
 
@@ -1793,7 +1802,7 @@ void main() {
       await page.dispose();
       page = _Page(timeline: _stubbedTurn);
       await testNocterm('stacked stubs', size: _single, (tester) async {
-        await tester.pumpComponent(page.mounted(split: false));
+        await tester.pumpComponent(page.mounted());
         await _settle();
         await tester.pump();
 
@@ -1820,7 +1829,7 @@ void main() {
       await page.dispose();
       page = _Page(timeline: _thoughtfulTurn);
       await testNocterm('thoughtful turn', size: _single, (tester) async {
-        await tester.pumpComponent(page.mounted(split: false));
+        await tester.pumpComponent(page.mounted());
         await _settle();
         await tester.pump();
         page.cubit.selectTimelineItem(1);
@@ -1861,7 +1870,7 @@ void main() {
       await page.dispose();
       page = _Page(timeline: _thoughtOnlyTurn);
       await testNocterm('thought only', size: _single, (tester) async {
-        await tester.pumpComponent(page.mounted(split: false));
+        await tester.pumpComponent(page.mounted());
         await _settle();
         await tester.pump();
 
@@ -1877,7 +1886,7 @@ void main() {
       await page.dispose();
       page = _Page(timeline: _longThoughtfulTurn);
       await testNocterm('floating lead', size: _single, (tester) async {
-        await tester.pumpComponent(page.mounted(split: false));
+        await tester.pumpComponent(page.mounted());
         await _settle();
         await tester.pump();
 
@@ -1894,7 +1903,7 @@ void main() {
       await page.dispose();
       page = _Page(timeline: _longToolTurn());
       await testNocterm('floating label', size: _single, (tester) async {
-        await tester.pumpComponent(page.mounted(split: false));
+        await tester.pumpComponent(page.mounted());
         await _settle();
         await tester.pump();
 
@@ -1943,7 +1952,7 @@ void main() {
       await testNocterm('run-in floating label', size: _tinyPage, (
         tester,
       ) async {
-        await tester.pumpComponent(page.mounted(split: false));
+        await tester.pumpComponent(page.mounted());
         await _settle();
         await tester.pump();
 
@@ -1967,7 +1976,7 @@ void main() {
           page = _Page(timeline: _longToolTurn(replyLines: replyLines));
           late List<String> rows;
           await testNocterm('label leaving', size: _single, (tester) async {
-            await tester.pumpComponent(page.mounted(split: false));
+            await tester.pumpComponent(page.mounted());
             await _settle();
             await tester.pump();
             rows = screenText(tester).split('\n');
@@ -1990,7 +1999,7 @@ void main() {
       await page.dispose();
       page = _Page(timeline: _everyLead);
       await testNocterm('every lead', size: _single, (tester) async {
-        await tester.pumpComponent(page.mounted(split: false));
+        await tester.pumpComponent(page.mounted());
         await _settle();
         await tester.pump();
 
@@ -2008,7 +2017,7 @@ void main() {
       await page.dispose();
       page = _Page(timeline: _twoExchanges, canRewind: true);
       await testNocterm('rewind box', size: _single, (tester) async {
-        await tester.pumpComponent(page.mounted(split: false));
+        await tester.pumpComponent(page.mounted());
         await _settle();
         page.cubit.enterRewind();
         await _settle();
@@ -2048,7 +2057,7 @@ void main() {
         canRewind: true,
       );
       await testNocterm('rewind long', size: _single, (tester) async {
-        await tester.pumpComponent(page.mounted(split: false));
+        await tester.pumpComponent(page.mounted());
         await _settle();
         page.cubit.enterRewind();
         await _settle();
@@ -2073,7 +2082,7 @@ void main() {
       await page.dispose();
       page = _Page(timeline: _twoExchanges, canRewind: true);
       await testNocterm('rewind paging', size: _single, (tester) async {
-        await tester.pumpComponent(page.mounted(split: false));
+        await tester.pumpComponent(page.mounted());
         await _settle();
         page.cubit.enterRewind();
         await _settle();
@@ -2093,7 +2102,7 @@ void main() {
 
   group('paging', () {
     Future<void> mountLongTurn(NoctermTester tester) async {
-      await tester.pumpComponent(page.mounted(split: false));
+      await tester.pumpComponent(page.mounted());
       await _settle();
       await tester.pump();
     }
@@ -2199,7 +2208,7 @@ void main() {
     Future<void> frame(
       Size size,
       String golden, {
-      required bool split,
+      bool details = false,
       bool agents = false,
       int statusRows = statusBarRows,
     }) async {
@@ -2209,10 +2218,11 @@ void main() {
       }
       await testNocterm(golden, size: size, (tester) async {
         await tester.pumpComponent(
-          page.mounted(split: split, statusRows: statusRows),
+          page.mounted(statusRows: statusRows),
         );
         await _settle();
         await tester.pump();
+        if (details) await _key(tester, LogicalKey.keyT, ctrl: true);
         await expectGolden(tester, golden);
         await tester.pumpComponent(const SizedBox());
       });
@@ -2222,20 +2232,19 @@ void main() {
       await frame(
         referenceM,
         'chat_page_m',
-        split: true,
         agents: true,
       );
     });
 
     test('S keeps the input and the zone under the chat', () async {
-      await frame(referenceS, 'chat_page_s', split: false);
+      await frame(referenceS, 'chat_page_s');
     });
 
     test('S gives Details everything under the top bar', () async {
       await frame(
         referenceS,
         'chat_page_s_details',
-        split: true,
+        details: true,
       );
     });
 
@@ -2244,7 +2253,7 @@ void main() {
         referenceXs,
         'chat_page_xs_details',
         statusRows: statusBarRowsXs,
-        split: true,
+        details: true,
       );
     });
 
@@ -2252,7 +2261,6 @@ void main() {
       await frame(
         _tiny,
         'chat_page_40x12',
-        split: false,
         agents: true,
       );
     });
@@ -2261,7 +2269,6 @@ void main() {
       await frame(
         const Size(20, 5),
         'chat_page_20x5',
-        split: false,
         agents: true,
       );
     });
@@ -2269,7 +2276,7 @@ void main() {
     test('M draws the workspace flush and down to the bottom', () async {
       await testNocterm('flush', size: referenceM, (tester) async {
         await tester.pumpComponent(
-          page.mounted(split: true, statusRows: statusBarRows),
+          page.mounted(statusRows: statusBarRows),
         );
         await _settle();
         await tester.pump();
@@ -2302,10 +2309,11 @@ void main() {
     test('S with Details open draws no input', () async {
       await testNocterm('no input', (tester) async {
         await tester.pumpComponent(
-          page.mounted(split: true),
+          page.mounted(),
         );
         await _settle();
         await tester.pump();
+        await _key(tester, LogicalKey.keyT, ctrl: true);
         expect(_inputRow(tester), -1);
         await tester.pumpComponent(const SizedBox());
       });
@@ -2317,7 +2325,7 @@ void main() {
       'Short gives the input three rows and no blank above the status bar',
       () async {
         await testNocterm('short input', (tester) async {
-          await tester.pumpComponent(page.mounted(split: false));
+          await tester.pumpComponent(page.mounted());
           await _settle();
           await tester.pump();
           expect(_inputRow(tester), referenceS.height.toInt() - 3);
@@ -2332,7 +2340,7 @@ void main() {
         await page.dispose();
         page = _Page(subagents: _subagents);
         await testNocterm('short zone', (tester) async {
-          await tester.pumpComponent(page.mounted(split: false));
+          await tester.pumpComponent(page.mounted());
           await _settle();
           await tester.pump();
           final rows = screenText(tester).split('\n');
@@ -2349,7 +2357,7 @@ void main() {
 
     test('Regular gives the input six rows under a blank', () async {
       await testNocterm('regular input', size: referenceM, (tester) async {
-        await tester.pumpComponent(page.mounted(split: false));
+        await tester.pumpComponent(page.mounted());
         await _settle();
         await tester.pump();
         expect(_inputRow(tester), referenceM.height.toInt() - 1 - 6);
@@ -2359,7 +2367,7 @@ void main() {
 
     test('a tiny screen shrinks the input and keeps the top bar', () async {
       await testNocterm('tiny', size: _tiny, (tester) async {
-        await tester.pumpComponent(page.mounted(split: false));
+        await tester.pumpComponent(page.mounted());
         await _settle();
         await tester.pump();
         await expectGolden(tester, 'chat_page_tiny');
@@ -2376,7 +2384,7 @@ void main() {
         await page.dispose();
         page = _Page(subagents: _subagents);
         await testNocterm('tiny zone', size: _tinyPage, (tester) async {
-          await tester.pumpComponent(page.mounted(split: false));
+          await tester.pumpComponent(page.mounted());
           await _settle();
           await tester.pump();
           final rows = screenText(tester).split('\n');
@@ -2393,7 +2401,7 @@ void main() {
 
     test('one row is the input alone', () async {
       await testNocterm('one row', size: const Size(20, 1), (tester) async {
-        await tester.pumpComponent(page.mounted(split: false));
+        await tester.pumpComponent(page.mounted());
         await _settle();
         await tester.pump();
         expect(_inputRow(tester), 0);
@@ -2407,7 +2415,7 @@ void main() {
     test('ChatPageView builds its own chat from the use cases around it, '
         'split or not by its size', () async {
       await testNocterm('chat page view', size: _split, (tester) async {
-        await tester.pumpComponent(page.mounted(split: true, ownCubit: true));
+        await tester.pumpComponent(page.mounted(ownCubit: true));
         await _settle();
         await tester.pump();
         expect(screenText(tester), contains('hi there'));
@@ -2417,7 +2425,7 @@ void main() {
       await testNocterm('chat page view single', size: _single, (
         tester,
       ) async {
-        await tester.pumpComponent(page.mounted(split: true, ownCubit: true));
+        await tester.pumpComponent(page.mounted(ownCubit: true));
         await _settle();
         await tester.pump();
         expect(screenText(tester), contains('hi there'));
@@ -2434,8 +2442,7 @@ void main() {
           await tester.pumpComponent(
             ValueListenableBuilder<Size>(
               valueListenable: room,
-              builder: (context, size, _) =>
-                  page.mounted(split: true, size: size),
+              builder: (context, size, _) => page.mounted(size: size),
             ),
           );
           await _settle();
@@ -2457,34 +2464,94 @@ void main() {
       },
     );
 
-    test('a switched conversation says so, and a rewind hands its message '
-        'back to the input', () async {
-      final shown = <String>[];
-      final listening = page.banners.notifications.listen(
-        (banner) => shown.add(banner.message),
-      );
-      await testNocterm('conversation switch', size: _split, (tester) async {
-        await tester.pumpComponent(page.mounted(split: true));
-        await _settle();
-
-        page.replacements.add(const StartedFresh());
-        await _settle();
-        page.replacements.add(const LoadedFromDisk());
-        await _settle();
-        page.replacements.add(const RewoundToMessage(message: 'again please'));
+    test('discarding a restored draft leaves an empty editor', () async {
+      await page.dispose();
+      page = _Page(draft: const ComposerDraft('saved', 'retrieved'));
+      await testNocterm('restored draft', size: _single, (tester) async {
+        await tester.pumpComponent(page.mounted());
         await _settle();
         await tester.pump();
-
-        expect(shown, [
-          'New conversation started',
-          'Conversation loaded',
-          'Rewound to your message',
-        ]);
-        expect(screenText(tester), contains('again please'));
+        expect(screenText(tester), contains('retrieved'));
+        page.drafts.add(null);
+        await _settle();
+        await tester.pump();
+        expect(screenText(tester), isNot(contains('retrieved')));
         await tester.pumpComponent(const SizedBox());
       });
-      await listening.cancel();
     });
+
+    test(
+      'draft edits survive reselection and discard restores prior input',
+      () async {
+        await testNocterm('edit rewind', size: _single, (tester) async {
+          await tester.pumpComponent(page.mounted());
+          await _settle();
+          await tester.paste('my original');
+          const draft = ComposerDraft('saved', 'again');
+          page.drafts.add(draft);
+          await _settle();
+          await tester.pump();
+          expect(screenText(tester), contains('again'));
+          expect(screenText(tester), isNot(contains('my original')));
+          await tester.paste(' please');
+          page.drafts.add(draft);
+          await _settle();
+          await tester.pump();
+          expect(screenText(tester), contains('again please'));
+          page.drafts.add(const ComposerDraft('next', 'different text'));
+          await _settle();
+          await tester.pump();
+          expect(screenText(tester), contains('different text'));
+          page.drafts.add(null);
+          await _settle();
+          await tester.pump();
+          expect(screenText(tester), contains('my original'));
+          expect(screenText(tester), isNot(contains('again please')));
+          await tester.pumpComponent(const SizedBox());
+        });
+      },
+    );
+
+    test(
+      'late acceptance of a retry cannot clear another unsent draft',
+      () async {
+        await page.dispose();
+        page = _Page(providerStatus: _ready);
+        final accepted = Completer<bool>();
+        when(
+          () => page.chat.submit(
+            message: 'again',
+            to: primaryAgentSessionId,
+            draftId: 'saved',
+          ),
+        ).thenAnswer((_) => accepted.future);
+        await testNocterm('late retry', size: _single, (tester) async {
+          await tester.pumpComponent(page.mounted());
+          await _settle();
+          await tester.paste('keep this');
+          page.drafts.add(const ComposerDraft('saved', 'again'));
+          await _settle();
+          await tester.pump();
+          await _key(tester, LogicalKey.enter);
+          verify(
+            () => page.chat.submit(
+              message: 'again',
+              to: primaryAgentSessionId,
+              draftId: 'saved',
+            ),
+          ).called(1);
+          page.drafts.add(null);
+          await _settle();
+          await tester.pump();
+          expect(screenText(tester), contains('keep this'));
+          accepted.complete(true);
+          await _settle();
+          await tester.pump();
+          expect(screenText(tester), contains('keep this'));
+          await tester.pumpComponent(const SizedBox());
+        });
+      },
+    );
 
     test('a picked tool call with inputs offers its { } tab', () async {
       await page.dispose();
@@ -2504,7 +2571,7 @@ void main() {
         ],
       );
       await testNocterm('properties tab', size: _split, (tester) async {
-        await tester.pumpComponent(page.mounted(split: true));
+        await tester.pumpComponent(page.mounted());
         await _settle();
         await tester.pump();
         expect(screenText(tester).split('\n').first, isNot(contains('{ }')));
@@ -2547,7 +2614,7 @@ void main() {
           const VoiceCallState(id: call, phase: VoicePhase.textOnly),
         );
         await testNocterm('show voice', size: _single, (tester) async {
-          await tester.pumpComponent(page.mounted(split: false));
+          await tester.pumpComponent(page.mounted());
           await _settle();
           await tester.pump();
           await _key(tester, LogicalKey.tab);
@@ -2620,7 +2687,7 @@ void main() {
           await tester.pump();
         }
 
-        await tester.pumpComponent(page.mounted(split: false));
+        await tester.pumpComponent(page.mounted());
         await refresh();
         await tester.paste('primary draft');
         focus.add(first);
@@ -2709,7 +2776,7 @@ void main() {
             expect(page.cubit.state.zone.highlightedAgent.id, id);
           }
 
-          await tester.pumpComponent(page.mounted(split: false));
+          await tester.pumpComponent(page.mounted());
           await _settle();
           await tester.pump();
           await tester.paste('primary draft');
@@ -2760,7 +2827,7 @@ void main() {
         ),
       ).thenAnswer((_) async => true);
       await testNocterm('chat before setup', size: _single, (tester) async {
-        await tester.pumpComponent(page.mounted(split: false));
+        await tester.pumpComponent(page.mounted());
         await _settle();
         await tester.pump();
         final screen = screenText(tester);
@@ -2788,7 +2855,7 @@ void main() {
       await testNocterm('admin setup', size: const Size(50, 20), (
         tester,
       ) async {
-        await tester.pumpComponent(page.mounted(split: false));
+        await tester.pumpComponent(page.mounted());
         await _settle();
         await tester.pump();
         final admin = _inChat(tester, 'Admin (UAC)');
@@ -2808,7 +2875,7 @@ void main() {
     test('setup and retry leave the draft and selection intact', () async {
       page.setup.add(const SandboxAwaitingInitialization());
       await testNocterm('sandbox progress', size: _split, (tester) async {
-        await tester.pumpComponent(page.mounted(split: true));
+        await tester.pumpComponent(page.mounted());
         await _settle();
         await tester.pump();
         await tester.paste('work in progress');
@@ -2858,7 +2925,7 @@ void main() {
       await testNocterm('defer setup', size: const Size(50, 20), (
         tester,
       ) async {
-        await tester.pumpComponent(page.mounted(split: false));
+        await tester.pumpComponent(page.mounted());
         await _settle();
         await tester.pump();
         expect(screenText(tester), contains('unavailable'));
@@ -2890,7 +2957,7 @@ void main() {
         readiness: const SandboxAwaitingInitialization(),
       );
       await testNocterm('separate permissions', size: _single, (tester) async {
-        await tester.pumpComponent(page.mounted(split: false));
+        await tester.pumpComponent(page.mounted());
         await _settle();
         await tester.pump();
         expect(screenText(tester), contains('Standard'));
@@ -2923,7 +2990,7 @@ void main() {
       );
       page = _Page(writeAccess: request);
       await testNocterm('command approval', size: _single, (tester) async {
-        await tester.pumpComponent(page.mounted(split: false));
+        await tester.pumpComponent(page.mounted());
         await _settle();
         await tester.pump();
         expect(screenText(tester), contains(request.command));
@@ -2943,7 +3010,7 @@ void main() {
         await page.dispose();
         page = _Page(writeAccess: _writeAccess);
         await testNocterm('write access keys', size: _single, (tester) async {
-          await tester.pumpComponent(page.mounted(split: false));
+          await tester.pumpComponent(page.mounted());
           await _settle();
           await tester.pump();
           final answers = <bool>[];
@@ -2982,7 +3049,7 @@ void main() {
         subagentsRunning: true,
       );
       await testNocterm('stop jobs', size: _single, (tester) async {
-        await tester.pumpComponent(page.mounted(split: false));
+        await tester.pumpComponent(page.mounted());
         await _settle();
         await tester.pump();
 
@@ -3004,7 +3071,7 @@ void main() {
       await page.dispose();
       page = _Page(subagentsRunning: true);
       await testNocterm('stop agents', size: _single, (tester) async {
-        await tester.pumpComponent(page.mounted(split: false));
+        await tester.pumpComponent(page.mounted());
         await _settle();
         await tester.pump();
 
@@ -3021,7 +3088,7 @@ void main() {
       await page.dispose();
       page = _Page(timeline: _twoExchanges, canRewind: true);
       await testNocterm('rewind keys', size: _single, (tester) async {
-        await tester.pumpComponent(page.mounted(split: false));
+        await tester.pumpComponent(page.mounted());
         await _settle();
         await tester.pump();
         final first = _twoExchanges.indexWhere((item) => item.id == 'm-1');
@@ -3043,7 +3110,8 @@ void main() {
         await _key(tester, LogicalKey.escape);
         await _key(tester, LogicalKey.escape);
         await _key(tester, LogicalKey.enter);
-        verify(() => page.chat.rewindTo('m-3')).called(1);
+        final selected = page.chat.rewindTargets.last;
+        verify(() => page.chat.rewindTo(selected)).called(1);
         await tester.pumpComponent(const SizedBox());
       });
     });
@@ -3053,32 +3121,32 @@ void main() {
       () async {
         await page.dispose();
         page = _Page(timeline: _twoExchanges, canRewind: true);
-        const warning = RewindConfirmation(
-          entryId: 'm-3',
-          conversationId: '101',
-          workers: {'a', 'b'},
-          jobs: {
-            primaryAgentSessionId: {'job'},
-          },
-        );
-        when(() => page.chat.rewindTo('m-3')).thenReturn(warning);
+        final selected = page.chat.rewindTargets.last;
+        final warning = RewindConfirmation(selected, {
+          'a',
+          'b',
+          'job',
+        }, agents: 2);
         when(
-          () => page.chat.rewindTo('m-3', confirmed: warning),
-        ).thenReturn(const Rewound(message: 'edited'));
+          () => page.chat.rewindTo(selected),
+        ).thenAnswer((_) async => warning);
+        when(
+          () => page.chat.rewindTo(selected, confirmed: warning),
+        ).thenAnswer((_) async => rewound(selected));
         await testNocterm('rewind warning', size: _single, (tester) async {
-          await tester.pumpComponent(page.mounted(split: false));
+          await tester.pumpComponent(page.mounted());
           await _settle();
           await tester.pump();
           page.cubit.enterRewind();
           await _settle();
           await tester.pump();
           await _key(tester, LogicalKey.enter);
-          verify(() => page.chat.rewindTo('m-3')).called(1);
+          verify(() => page.chat.rewindTo(selected)).called(1);
           expect(screenText(tester), contains('Stops 2 agents and 1 job'));
           expect(screenText(tester), contains('Enter Confirm'));
           await _key(tester, LogicalKey.escape);
           expect(page.cubit.state.rewinding, isFalse);
-          verifyNever(() => page.chat.rewindTo('m-3', confirmed: warning));
+          verifyNever(() => page.chat.rewindTo(selected, confirmed: warning));
           page.cubit.enterRewind();
           await _settle();
           await tester.pump();
@@ -3087,9 +3155,11 @@ void main() {
           expect(screenText(tester), isNot(contains('Stops 2 agents')));
           await _key(tester, LogicalKey.arrowDown);
           await _key(tester, LogicalKey.enter);
-          verifyNever(() => page.chat.rewindTo('m-3', confirmed: warning));
+          verifyNever(() => page.chat.rewindTo(selected, confirmed: warning));
           await _key(tester, LogicalKey.enter);
-          verify(() => page.chat.rewindTo('m-3', confirmed: warning)).called(1);
+          verify(
+            () => page.chat.rewindTo(selected, confirmed: warning),
+          ).called(1);
           await tester.pumpComponent(const SizedBox());
         });
       },
@@ -3100,7 +3170,7 @@ void main() {
       await page.dispose();
       page = _Page(subagents: _subagents);
       await testNocterm('zone keys', size: _single, (tester) async {
-        await tester.pumpComponent(page.mounted(split: false));
+        await tester.pumpComponent(page.mounted());
         await _settle();
         await tester.pump();
 
@@ -3118,7 +3188,7 @@ void main() {
     test('Ctrl+E steps the effort, Ctrl+R clears and Ctrl+F flips the '
         'debug view', () async {
       await testNocterm('chat ctrl keys', size: _single, (tester) async {
-        await tester.pumpComponent(page.mounted(split: false));
+        await tester.pumpComponent(page.mounted());
         await _settle();
         await tester.pump();
 
@@ -3142,7 +3212,7 @@ void main() {
         activity: TurnActivity.responding,
       );
       await testNocterm('mascot talks', size: _split, (tester) async {
-        await tester.pumpComponent(page.mounted(split: true));
+        await tester.pumpComponent(page.mounted());
         await _settle();
         await tester.pump();
         final cow = MascotIcons.cow.talkingFrames.first[1].trim();

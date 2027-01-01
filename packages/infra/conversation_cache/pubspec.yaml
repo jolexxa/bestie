@@ -1,5 +1,5 @@
 name: conversation_cache
-description: "Keeps the newest values of one conversation warm until the primary moves to another."
+description: "Caches selected evidence within one open conversation."
 version: 0.0.0
 publish_to: none
 

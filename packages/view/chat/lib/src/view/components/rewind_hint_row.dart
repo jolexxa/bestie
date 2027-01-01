@@ -55,8 +55,8 @@ class RewindWarning extends StatelessComponent {
     final theme = AppTheme.of(context);
     const confirm = KeyHint('Enter', 'Confirm');
     const cancel = KeyHint('Esc', 'Cancel');
-    final agents = impact.workers.length;
-    final jobs = impact.jobCount;
+    final agents = impact.agents;
+    final jobs = impact.jobs;
     final work = [
       if (agents == 1) '1 agent' else if (agents > 1) '$agents agents',
       if (jobs == 1) '1 job' else if (jobs > 1) '$jobs jobs',

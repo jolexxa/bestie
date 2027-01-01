@@ -50,6 +50,7 @@ final class OpenAiCompletionClient implements CompletionClient {
   Stream<CompletionEvent> complete(
     CompletionRequest request, {
     CancellationToken cancellationToken = CancellationToken.none,
+    LaunchPermit? permit,
   }) async* {
     if (cancellationToken.isCancellationRequested) {
       yield const CompletionFailed(_cancelled);
@@ -97,7 +98,7 @@ final class OpenAiCompletionClient implements CompletionClient {
     String? responseId;
     final ledger = _TokenLedger();
     double? cost;
-    final wire = _clientFactory();
+    final wire = _SendingClient(_clientFactory(), cancellationToken, permit);
     final client = openai.OpenAIClient(
       config: _config.copyWith(
         defaultHeaders: {..._config.defaultHeaders, ...extensions.headers},
@@ -139,7 +140,7 @@ final class OpenAiCompletionClient implements CompletionClient {
         }
       }
     } on Object catch (error) {
-      if (cancellationToken.isCancellationRequested) {
+      if (wire.refused || cancellationToken.isCancellationRequested) {
         yield const CompletionFailed(_cancelled);
         return;
       }
@@ -376,6 +377,32 @@ final class OpenAiCompletionClient implements CompletionClient {
           _ => error.toString(),
         },
       );
+}
+
+/// Covers both stream routes. The SDK may prepare the body asynchronously.
+final class _SendingClient extends http.BaseClient {
+  _SendingClient(this._wire, this._cancellation, LaunchPermit? permit)
+    : _permit = permit ?? LaunchPermit(() => true);
+
+  final http.Client _wire;
+  final CancellationToken _cancellation;
+  final LaunchPermit _permit;
+  bool refused = false;
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) {
+    request.followRedirects = false;
+    if (_cancellation.isCancellationRequested || !_permit.consume()) {
+      refused = true;
+      return Future.error(
+        http.ClientException('Request authorization expired.'),
+      );
+    }
+    return _wire.send(request);
+  }
+
+  @override
+  void close() => _wire.close();
 }
 
 /// Keeps every wire index, including incomplete calls that would otherwise

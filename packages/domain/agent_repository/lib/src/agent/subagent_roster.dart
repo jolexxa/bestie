@@ -1,10 +1,10 @@
 import 'dart:async';
 
 import 'package:agent_repository/src/agent/agent_repository.dart';
-import 'package:agent_repository/src/agent/agent_session.dart';
 import 'package:agent_repository/src/agent/agent_stop_result.dart';
 import 'package:agent_repository/src/agent/session_role.dart';
 import 'package:agent_repository/src/agent/subagent_read.dart';
+import 'package:agentic_session/agentic_session.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:intentions/intentions.dart';
 import 'package:prompt_builder/prompt_builder.dart';
@@ -273,13 +273,6 @@ final class SubagentRoster {
       ) ||
       _tasks.any((worker) => worker.parent == parent && worker.acceptsMessages);
 
-  Set<AgentSessionId> get activeWorkerIds => {
-    for (final start in _starting.values)
-      if (!start.stopped) start.id,
-    for (final worker in _tasks)
-      if (worker.acceptsMessages) worker.id,
-  };
-
   bool reserves(AgentName name) =>
       _starting.values.any((start) => start.name == name);
 
@@ -441,18 +434,6 @@ final class SubagentRoster {
     _emit();
     await row.dispose();
     return VoiceDismissal.dismissed;
-  }
-
-  /// Unpublish the old conversation's calls before waiting for their writes.
-  Future<void> clearCalls(Future<void> closing) async {
-    final calls = _subagents.values.whereType<VoiceParticipant>().toList();
-    _callCount = 0;
-    for (final participant in calls) {
-      _subagents.remove(participant.id);
-    }
-    if (calls.isNotEmpty) _emit();
-    await closing;
-    await _disposeSessions(calls);
   }
 
   /// Empties the roster once nothing on it is still running, so a live roster

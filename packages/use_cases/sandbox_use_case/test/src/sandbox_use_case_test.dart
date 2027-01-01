@@ -233,9 +233,12 @@ void main() {
       String reason = 'dart pub get keeps packages there',
       String agentId = 'primary',
     }) => ToolCallInvocation(
-      conversationId: 'c',
-      agentId: agentId,
-      callId: 'call-1',
+      identity: ToolCallIdentity(
+        conversationId: 'c',
+        agentId: agentId,
+        responseId: 'r',
+        callId: 'call-1',
+      ),
       toolName: tool,
       outputPath: '/tmp/out',
       maxOutputChars: 4000,
@@ -445,9 +448,12 @@ void main() {
 
       final job = await useCase.respond(
         const ToolCallInvocation(
-          conversationId: 'c',
-          agentId: 'primary',
-          callId: 'call-1',
+          identity: ToolCallIdentity(
+            conversationId: 'c',
+            agentId: 'primary',
+            responseId: 'r',
+            callId: 'call-1',
+          ),
           toolName: requestWriteAccessName,
           outputPath: '/tmp/out',
           maxOutputChars: 4000,

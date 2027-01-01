@@ -9,6 +9,8 @@ import 'package:agent_runtime_protocol/agent_runtime_protocol.dart'
         ContextPoolSnapshot,
         InterruptionAccepted,
         SamplingOptions;
+import 'package:agentic_session/agentic_session.dart'
+    show PositionChanged, RewindDraft;
 import 'package:agents_use_case/agents_use_case.dart';
 import 'package:asset_download_repository/asset_download_repository.dart';
 import 'package:built_in_server_repository/built_in_server_repository.dart';
@@ -51,6 +53,28 @@ class _MockProviderRepository extends Mock implements ProviderRepository {}
 
 class _MockAgentRepository extends Mock implements AgentRepository {}
 
+class _Replacement extends Mock implements SessionReplacement {}
+
+const _target = RewindTarget(
+  sessionId: '101',
+  openId: 'open',
+  admissionId: 'input',
+  responseId: 'response',
+  entryId: 'entry',
+);
+
+final _rewound = Rewound(
+  RewindDraft(
+    id: 'saved',
+    original: PositionChanged(
+      id: _target.admissionId,
+      agentId: primaryAgentSessionId,
+      previousId: null,
+    ),
+  ),
+  const {},
+);
+
 class _MockAgentSession extends Mock implements AgentSession {}
 
 class _MockAgentRuntime extends Mock implements AgentRuntime {}
@@ -75,9 +99,12 @@ void main() {
     registerFallbackValue(_FakeAgentRuntime());
     registerFallbackValue(
       const ToolCallInvocation(
-        agentId: primaryAgentSessionId,
-        callId: 'c',
-        conversationId: 'c-1',
+        identity: ToolCallIdentity(
+          conversationId: 'c-1',
+          agentId: primaryAgentSessionId,
+          responseId: 'r',
+          callId: 'c',
+        ),
         toolName: 'tool',
         arguments: {},
         outputPath: 'outputs/c',
@@ -118,6 +145,9 @@ void main() {
     final sandboxes = _Sandboxes();
     late _MockProviderRepository providers;
     late _MockAgentRepository agents;
+    late _Replacement replacement;
+    late BehaviorSubject<bool> needsSave;
+    late BehaviorSubject<ComposerDraft?> drafts;
     late _MockAgentSession session;
     late FollowUpQueue followUps;
     late BehaviorSubject<ApprovalRequest?> approvals;
@@ -176,7 +206,18 @@ void main() {
       ).thenAnswer((_) => subagentsController.stream);
       when(() => agents.poolStream).thenAnswer((_) => poolController.stream);
       when(() => agents.statsFor(any())).thenReturn(null);
-      when(() => agents.clear()).thenReturn(null);
+      replacement = _Replacement();
+      when(() => agents.openId).thenReturn('open');
+      needsSave = BehaviorSubject.seeded(false);
+      drafts = BehaviorSubject.seeded(null);
+      when(() => agents.needsSave).thenAnswer((_) => needsSave.stream);
+      when(() => agents.drafts).thenAnswer((_) => drafts.stream);
+      when(() => agents.draft).thenAnswer((_) => drafts.value);
+      when(() => agents.submit(any(), any())).thenAnswer((_) async => true);
+      when(() => agents.rewindTargets).thenReturn(const [_target]);
+      when(
+        () => replacement.clear('open'),
+      ).thenAnswer((_) async => const ConversationLoaded());
       when(
         () => agents.bindRuntime(
           any(),
@@ -210,6 +251,7 @@ void main() {
 
       resumes = StreamController<ModelResume>.broadcast(sync: true);
       useCase = AgentsUseCase(
+        replacement: replacement,
         voice: const VoiceSupport.headless(),
         approvals: approvals.stream,
         resumes: resumes.stream,
@@ -228,6 +270,8 @@ void main() {
 
     tearDown(() async {
       await useCase.dispose();
+      await needsSave.close();
+      await drafts.close();
       await approvals.close();
       await followUps.dispose();
       await convController.close();
@@ -417,9 +461,12 @@ void main() {
       AgentSessionId caller = primaryAgentSessionId,
       int maxOutputChars = defaultMaxToolCallCharacters,
     }) => ToolCallInvocation(
-      conversationId: 'conversation-1',
-      agentId: caller,
-      callId: 'c',
+      identity: ToolCallIdentity(
+        conversationId: 'conversation-1',
+        agentId: caller,
+        responseId: 'r',
+        callId: 'c',
+      ),
       toolName: toolName,
       outputPath: 'outputs/c',
       maxOutputChars: maxOutputChars,
@@ -909,9 +956,12 @@ void main() {
         String from = 'sub-1',
       }) => useCase.respond(
         ToolCallInvocation(
-          conversationId: 'conversation-1',
-          agentId: from,
-          callId: 'c',
+          identity: ToolCallIdentity(
+            conversationId: 'conversation-1',
+            agentId: from,
+            responseId: 'r',
+            callId: 'c',
+          ),
           toolName: agentMessageName,
           outputPath: 'outputs/c',
           maxOutputChars: defaultMaxToolCallCharacters,
@@ -1371,16 +1421,14 @@ void main() {
       expect(useCase.statsFor(primaryAgentSessionId), isNull);
     });
 
-    test('takeDraft hands back what that session queued', () {
-      followUps.appendDraft('primary draft');
-      stubSubagent('subagent:x', _idle);
-      subagents['subagent:x']!.followUps.appendDraft('subagent draft');
-
+    test('takeDraft is scoped to the requested session', () {
+      when(() => agents.takeDraft('subagent:x')).thenReturn('subagent draft');
+      when(
+        () => agents.takeDraft(primaryAgentSessionId),
+      ).thenReturn('primary draft');
       expect(useCase.takeDraft('subagent:x'), 'subagent draft');
-      expect(useCase.takeDraft('subagent:x'), isNull);
       expect(useCase.takeDraft(primaryAgentSessionId), 'primary draft');
       expect(useCase.takeDraft('nobody'), isNull);
-      expect(followUps.isEmpty, isTrue);
     });
 
     test('hasQueuedFollowUps reads the primary', () {
@@ -1406,132 +1454,114 @@ void main() {
     });
 
     group('load', () {
-      test(
-        'swaps in the conversation, re-seeds the card and says so',
-        () async {
-          when(
-            () => agents.load('abc'),
-          ).thenAnswer((_) async => const ConversationLoaded());
-          when(
-            () => session.transcript,
-          ).thenReturn(_transcript());
-          final replacements = <ConversationReplacement>[];
-          final sub = useCase.conversationReplacements.listen(replacements.add);
-          addTearDown(sub.cancel);
+      test('requests replacement with the current open instance', () async {
+        when(() => replacement.load('open', 'abc')).thenAnswer(
+          (_) async => const ConversationLoaded(),
+        );
 
-          expect(await useCase.load('abc'), isA<ConversationLoaded>());
+        expect(await useCase.load('abc'), isA<ConversationLoaded>());
+        verify(() => replacement.load('open', 'abc')).called(1);
+        verifyNever(() => session.recordModelChange(any()));
+        verifyNever(() => session.addNotice(any()));
+      });
 
-          verifyInOrder([
-            () => agents.load('abc'),
-            () => session.recordModelChange(any()),
-            () => session.addNotice(ChatStrings.conversationLoaded),
-          ]);
-          verifyNever(() => session.addNotice(any(that: startsWith('This'))));
-          await Future<void>.delayed(Duration.zero);
-          expect(replacements.single, isA<LoadedFromDisk>());
-        },
-      );
-
-      test('flags a conversation that started elsewhere', () async {
-        when(
-          () => agents.load('abc'),
-        ).thenAnswer((_) async => const ConversationLoaded());
+      test('the loaded session announces its own card and directory', () {
         when(
           () => session.transcript,
         ).thenReturn(_transcript(workingDirectory: '/elsewhere'));
+        useCase.announceLoaded();
 
-        await useCase.load('abc');
-
-        verify(
+        verifyInOrder([
+          () => session.recordModelChange(any()),
+          () => session.addNotice(ChatStrings.conversationLoaded),
           () => session.addNotice(
             ChatStrings.workingDirectoryChanged('/elsewhere', '/work'),
           ),
+        ]);
+      });
+
+      test('no directory warning when the workspace matches', () {
+        useCase.announceLoaded();
+        verify(
+          () => session.addNotice(ChatStrings.conversationLoaded),
         ).called(1);
+        verifyNever(() => session.addNotice(any()));
       });
 
       test('a missing conversation changes nothing', () async {
-        when(
-          () => agents.load('abc'),
-        ).thenAnswer((_) async => const ConversationNotFound());
-        final replacements = <ConversationReplacement>[];
-        final sub = useCase.conversationReplacements.listen(replacements.add);
-        addTearDown(sub.cancel);
-
+        when(() => replacement.load('open', 'abc')).thenAnswer(
+          (_) async => const ConversationNotFound(),
+        );
         expect(await useCase.load('abc'), isA<ConversationNotFound>());
-
         verifyNever(() => session.addNotice(any()));
         verifyNever(() => session.recordModelChange(any()));
-        await Future<void>.delayed(Duration.zero);
-        expect(replacements, isEmpty);
       });
     });
 
     group('rewindTo', () {
-      test('cuts the history and hands the message back to edit', () async {
+      test('waits for durable selection and exposes the saved draft', () async {
+        final pending = Completer<RewindResult>();
+        when(() => agents.rewindTo(_target)).thenAnswer((_) => pending.future);
+        expect(useCase.rewindTargets.single, same(_target));
+        final request = useCase.rewindTo(_target);
+        await pumpEventQueue();
+        expect(useCase.draft, isNull);
+        const draft = ComposerDraft('saved', 'again');
+        when(() => agents.draft).thenReturn(draft);
+        when(() => agents.drafts).thenAnswer((_) => Stream.value(draft));
+        pending.complete(_rewound);
+        expect(await request, same(_rewound));
+        expect(useCase.draft, same(draft));
+        expect(await useCase.drafts.single, same(draft));
+        expect(useCase.canRewind, isFalse);
+        expect(await useCase.rewindTo(_target), isA<RewindUnavailable>());
+        verify(() => agents.rewindTo(_target)).called(1);
+      });
+
+      test('discard requires the selected draft identity', () async {
+        when(() => agents.discardDraft('old')).thenAnswer((_) async => false);
         when(
-          () => agents.rewindTo('entry'),
-        ).thenReturn(const Rewound(message: 'again'));
-        final replacements = <ConversationReplacement>[];
-        final sub = useCase.conversationReplacements.listen(replacements.add);
-        addTearDown(sub.cancel);
-
-        final result = useCase.rewindTo('entry');
-
-        expect(result, isA<Rewound>());
-        await Future<void>.delayed(Duration.zero);
-        expect(
-          replacements.single,
-          isA<RewoundToMessage>().having((r) => r.message, 'message', 'again'),
-        );
+          () => agents.discardDraft('selected'),
+        ).thenAnswer((_) async => true);
+        expect(await useCase.discardDraft('old'), isFalse);
+        expect(await useCase.discardDraft('selected'), isTrue);
       });
 
       test(
         'a running primary cannot be rewound after the picker opens',
-        () {
+        () async {
           when(
             () => session.conversationPhase,
           ).thenReturn(ConversationPhase.turnInFlight);
-          expect(useCase.rewindTo('entry'), isA<RewindUnavailable>());
-          verifyNever(() => agents.rewindTo('entry'));
+          expect(await useCase.rewindTo(_target), isA<RewindUnavailable>());
+          verifyNever(() => agents.rewindTo(_target));
         },
       );
 
-      test('passes a warning back before replacing the conversation', () async {
-        const warning = RewindConfirmation(
-          conversationId: '101',
-          entryId: 'entry',
-          workers: {'worker'},
-        );
-        when(() => agents.rewindTo('entry')).thenReturn(warning);
-        when(() => agents.rewindTo('entry', confirmed: warning)).thenReturn(
-          const Rewound(message: 'edited'),
-        );
-        final changes = <ConversationReplacement>[];
-        final sub = useCase.conversationReplacements.listen(changes.add);
-        addTearDown(sub.cancel);
-        expect(useCase.rewindTo('entry'), same(warning));
-        await pumpEventQueue();
-        expect(changes, isEmpty);
-        expect(
-          useCase.rewindTo('entry', confirmed: warning),
-          isA<Rewound>(),
-        );
-        await pumpEventQueue();
-        expect(changes.single, isA<RewoundToMessage>());
-      });
+      test(
+        'passes the exact warning and target back on confirmation',
+        () async {
+          final warning = RewindConfirmation(_target, {'worker'}, agents: 1);
+          when(() => agents.rewindTo(_target)).thenAnswer((_) async => warning);
+          when(
+            () => agents.rewindTo(_target, confirmed: warning),
+          ).thenAnswer((_) async => _rewound);
 
-      test('a missing target changes nothing', () async {
-        when(
-          () => agents.rewindTo('entry'),
-        ).thenReturn(const RewindTargetNotFound());
-        final replacements = <ConversationReplacement>[];
-        final sub = useCase.conversationReplacements.listen(replacements.add);
-        addTearDown(sub.cancel);
+          expect(await useCase.rewindTo(_target), same(warning));
+          verifyNever(() => agents.rewindTo(_target, confirmed: warning));
+          expect(
+            await useCase.rewindTo(_target, confirmed: warning),
+            same(_rewound),
+          );
+        },
+      );
 
-        expect(useCase.rewindTo('entry'), isA<RewindTargetNotFound>());
-
-        await Future<void>.delayed(Duration.zero);
-        expect(replacements, isEmpty);
+      test('an expired target leaves the editor unchanged', () async {
+        when(() => agents.rewindTo(_target)).thenAnswer(
+          (_) async => const RewindUnavailable(),
+        );
+        expect(await useCase.rewindTo(_target), isA<RewindUnavailable>());
+        expect(useCase.draft, isNull);
       });
     });
 
@@ -1766,17 +1796,19 @@ void main() {
         },
       );
 
-      test('history and reload each keep submissions suspended', () async {
+      test('late load completion cannot reopen a closing session', () async {
         final history = Completer<LoadConversationResult>();
-        when(() => agents.load('saved')).thenAnswer((_) => history.future);
+        when(
+          () => replacement.load('open', 'saved'),
+        ).thenAnswer((_) => history.future);
         final loading = useCase.load('saved');
-        reloadsStartingController.add(RuntimeRelease());
-        await pumpEventQueue();
-        await useCase.binding;
+        await useCase.beginShutdown();
         expect(useCase.canSubmit, isFalse);
-        history.complete(const ConversationNotFound());
-        await loading;
-        expect(useCase.canSubmit, isTrue);
+        history.complete(const ConversationSuperseded());
+        expect(await loading, isA<ConversationSuperseded>());
+        expect(useCase.canSubmit, isFalse);
+        verifyNever(() => session.recordModelChange(any()));
+        verifyNever(() => session.addNotice(any()));
       });
     });
 
@@ -1893,9 +1925,9 @@ void main() {
         interactive.viewSession(primaryAgentSessionId);
         expect(interactive.viewedSessionId, primaryAgentSessionId);
         when(
-          () => agents.rewindTo('entry'),
-        ).thenReturn(const Rewound(message: 'edit'));
-        expect(interactive.rewindTo('entry'), isA<Rewound>());
+          () => agents.rewindTo(_target),
+        ).thenAnswer((_) async => _rewound);
+        expect(await interactive.rewindTo(_target), same(_rewound));
         expect(interactive.voiceState.active, isTrue);
         interactive.showVoice();
         expect(interactive.viewedSessionId, id);
@@ -1913,9 +1945,10 @@ void main() {
         await interactive.toggleMicrophone();
         expect(interactive.voiceState.muted, isTrue);
         await interactive.stopVoiceReply();
-        final clearing = interactive.clear();
+        expect(await interactive.clear(), isA<ConversationSuperseded>());
+        expect(await interactive.load('abc'), isA<ConversationSuperseded>());
+        final clearing = interactive.beginShutdown();
         await Future<void>.delayed(Duration.zero);
-        verifyNever(agents.clear);
         expect(interactive.canSubmit, isFalse);
         expect(interactive.viewedSessionId, id);
         expect(
@@ -1924,8 +1957,7 @@ void main() {
         );
         closed.complete(const SpeechClosed());
         await clearing;
-        verify(agents.clear).called(1);
-        expect(interactive.viewedSessionId, primaryAgentSessionId);
+        expect(interactive.canSubmit, isFalse);
         expect(interactive.voiceState.active, isFalse);
         await interactive.closeVoice();
         expect(notices, isEmpty);
@@ -1971,12 +2003,46 @@ void main() {
         await useCase.binding;
         expect(useCase.history, isEmpty);
         expect(await useCase.turnEvents.isEmpty, isTrue);
-        when(() => session.isAtRest).thenReturn(false);
-        expect(await useCase.prompt('busy'), isFalse);
-        verifyNever(() => session.submit('busy'));
-        when(() => session.isAtRest).thenReturn(true);
-        expect(await useCase.prompt('ready'), isTrue);
-        verify(() => session.submit('ready')).called(1);
+        when(
+          () => agents.prompt('busy', any()),
+        ).thenReturn(const PromptRejected());
+        expect(useCase.prompt('busy'), isA<PromptRejected>());
+        final admitted = Completer<bool>();
+        final reservation = PromptReserved(7, admitted.future);
+        when(() => agents.prompt('ready', any())).thenReturn(reservation);
+        expect(useCase.prompt('ready'), same(reservation));
+        admitted.complete(true);
+        expect(await reservation.accepted, isTrue);
+        useCase.cancelPrompt(7);
+        verify(() => agents.cancelPrompt(7)).called(1);
+        when(
+          () => agents.sequencedEvents,
+        ).thenAnswer((_) => const Stream.empty());
+        expect(await useCase.sequencedEvents.isEmpty, isTrue);
+        when(() => session.canRunTurns).thenReturn(false);
+        expect(useCase.prompt('not ready'), isA<PromptRejected>());
+        verifyNever(() => agents.prompt('not ready', any()));
+      },
+    );
+
+    test(
+      'submitting a rewind draft waits for admission of that draft',
+      () async {
+        final admission = Completer<bool>();
+        when(
+          () => agents.submit('again', any(), draftId: 'current'),
+        ).thenAnswer((_) => admission.future);
+        final request = useCase.submit(
+          message: 'again',
+          to: primaryAgentSessionId,
+          draftId: 'current',
+        );
+        verify(
+          () => agents.submit('again', any(), draftId: 'current'),
+        ).called(1);
+        admission.complete(false);
+        expect(await request, isFalse);
+        verifyNever(() => agents.discardDraft(any()));
       },
     );
 
@@ -1991,7 +2057,7 @@ void main() {
       );
 
       expect(result, isTrue);
-      verify(() => session.submit('hi')).called(1);
+      verify(() => agents.submit('hi', any())).called(1);
     });
 
     test('submit returns false without a live agent', () async {
@@ -2003,7 +2069,7 @@ void main() {
       );
 
       expect(result, isFalse);
-      verifyNever(() => session.submit(any()));
+      verifyNever(() => agents.submit(any(), any()));
     });
 
     test(
@@ -2015,7 +2081,7 @@ void main() {
 
         expect(result, isTrue);
         verify(() => agents.submitTo('subagent:x', 'hi')).called(1);
-        verifyNever(() => session.submit(any()));
+        verifyNever(() => agents.submit(any(), any()));
         verifyNever(() => session.options = any());
       },
     );
@@ -2045,7 +2111,7 @@ void main() {
         );
 
         expect(result, isFalse);
-        verifyNever(() => session.submit(any()));
+        verifyNever(() => agents.submit(any(), any()));
       },
     );
 
@@ -2056,12 +2122,7 @@ void main() {
       );
 
       expect(result, isTrue);
-      final options =
-          verifyInOrder([
-                () => session.options = captureAny(),
-                () => session.submit('hi'),
-              ]).first.captured.single
-              as TurnOptions;
+      final options = _capturedOptions(agents);
       expect(options.systemPrompt, _systemPrompt);
       expect(options.reasoningMode, 'auto');
       expect(options.compactionReasoningMode, 'auto');
@@ -2076,7 +2137,7 @@ void main() {
 
       await useCase.submit(message: 'hi', to: primaryAgentSessionId);
 
-      expect(_capturedOptions(session).reasoningMode, 'medium');
+      expect(_capturedOptions(agents).reasoningMode, 'medium');
     });
 
     test('submit runs under the sampling configured at that moment', () async {
@@ -2089,7 +2150,7 @@ void main() {
 
       await useCase.submit(message: 'hi', to: primaryAgentSessionId);
 
-      final captured = _capturedOptions(session).sampling;
+      final captured = _capturedOptions(agents).sampling;
       expect(captured.seed, 11);
       expect(captured.temperature, 0.3);
       expect(captured.topP, 0.9);
@@ -2101,7 +2162,7 @@ void main() {
       await useCase.submit(message: 'hi', to: primaryAgentSessionId);
 
       expect(
-        _capturedOptions(session).sampling,
+        _capturedOptions(agents).sampling,
         const SamplingOptions(seed: 0),
       );
     });
@@ -2113,7 +2174,7 @@ void main() {
 
         await useCase.submit(message: 'hi', to: primaryAgentSessionId);
 
-        expect(_capturedOptions(session).compactionReasoningMode, 'off');
+        expect(_capturedOptions(agents).compactionReasoningMode, 'off');
       },
     );
 
@@ -2358,40 +2419,25 @@ void main() {
 
     // ── clear ───────────────────────────────────────────────
 
-    test('clear re-seeds only the loaded model card', () async {
-      await useCase.clear();
+    test(
+      'clear requests a fresh graph and leaves the old transcript intact',
+      () async {
+        expect(await useCase.clear(), isA<ConversationLoaded>());
+        verify(() => replacement.clear('open')).called(1);
+        verifyNever(() => session.recordModelChange(any()));
+        verifyNever(() => session.addNotice(any()));
+      },
+    );
 
-      final ordered = verifyInOrder([
-        agents.clear,
-        () => session.recordModelChange(captureAny()),
-      ]);
-      verifyNever(() => session.addNotice(any()));
-
-      final card = ordered[1].captured.single as ModelSnapshot;
-      expect(card.modelId, 'openai/gpt-4o-mini');
-      expect(card.provider, 'OpenRouter');
-      expect(card.phase, ModelCardPhase.ready);
-    });
-
-    test('clear announces a fresh conversation', () async {
-      final replacements = <ConversationReplacement>[];
-      final sub = useCase.conversationReplacements.listen(replacements.add);
-      addTearDown(sub.cancel);
-
-      await useCase.clear();
-
-      await Future<void>.delayed(Duration.zero);
-      expect(replacements.single, isA<StartedFresh>());
-    });
-
-    test('clear no-ops when the provider is not ready', () async {
+    test('a refused replacement does not discard the draft', () async {
+      const draft = ComposerDraft('id', 'unsent');
+      when(() => agents.draft).thenReturn(draft);
       when(
-        () => providers.status,
-      ).thenReturn(const ProviderStatusUnconfigured());
-
-      await useCase.clear();
-
-      verifyNever(agents.clear);
+        () => replacement.clear('open'),
+      ).thenAnswer((_) async => const ConversationBusy());
+      expect(await useCase.clear(), isA<ConversationBusy>());
+      expect(useCase.draft, same(draft));
+      verifyNever(() => agents.discardDraft(any()));
     });
 
     // ── addSystemMessage ────────────────────────────────────
@@ -2492,10 +2538,41 @@ void main() {
             'chat.reasoning_effort',
             'chat.load',
             'chat.rewind',
+            'chat.discard_draft',
+            'chat.retry_save',
             'chat.compact',
             'chat.debugView',
           ]),
         );
+      });
+
+      test('discard only releases a currently held draft', () async {
+        final command = commandById('chat.discard_draft');
+        const answers = Answers.empty();
+        expect(await firstGate(command), isA<Unavailable>());
+        expect(await command.flow.invoke(answers), isA<CommandRejected>());
+        verifyNever(() => agents.discardDraft(any()));
+        drafts.add(const ComposerDraft('held', 'edit'));
+        expect(await firstGate(command), isA<Available>());
+        when(() => agents.discardDraft('held')).thenAnswer((_) async => false);
+        expect(await command.flow.invoke(answers), isA<CommandRejected>());
+        when(() => agents.discardDraft('held')).thenAnswer((_) async => true);
+        expect(await command.flow.invoke(answers), isA<CommandRan>());
+        verify(() => agents.discardDraft('held')).called(2);
+      });
+
+      test('retry save tracks pending writes and reports durability', () async {
+        final command = commandById('chat.retry_save');
+        const answers = Answers.empty();
+        expect(await firstGate(command), isA<Unavailable>());
+        needsSave.add(true);
+        expect(await firstGate(command), isA<Available>());
+        when(agents.retrySave).thenAnswer((_) async => false);
+        expect(await command.flow.invoke(answers), isA<CommandRejected>());
+        when(agents.retrySave).thenAnswer((_) async => true);
+        expect(await command.flow.invoke(answers), isA<CommandRan>());
+        needsSave.add(false);
+        expect(await firstGate(command), isA<Unavailable>());
       });
 
       group('reasoning effort', () {
@@ -2705,7 +2782,7 @@ void main() {
           agents.clearOtherConversations,
         ).thenAnswer((_) async => const ClearConversationsFailed('locked'));
         expect(await flow.invoke(confirmed), isA<CommandRejected>());
-        verifyNever(agents.clear);
+        verifyNever(() => replacement.clear(any()));
       });
 
       group('load', () {
@@ -2737,7 +2814,7 @@ void main() {
 
         test('loads the pick', () async {
           when(
-            () => agents.load('then'),
+            () => replacement.load('open', 'then'),
           ).thenAnswer((_) async => const ConversationLoaded());
           final answers = const Answers.empty().put(conversationKey, 'then');
 
@@ -2745,12 +2822,12 @@ void main() {
             await commandById('chat.load').flow.invoke(answers),
             isA<CommandRan>(),
           );
-          verify(() => agents.load('then')).called(1);
+          verify(() => replacement.load('open', 'then')).called(1);
         });
 
         test('rejects a pick that has since vanished', () async {
           when(
-            () => agents.load('gone'),
+            () => replacement.load('open', 'gone'),
           ).thenAnswer((_) async => const ConversationNotFound());
           final answers = const Answers.empty().put(conversationKey, 'gone');
 
@@ -2764,7 +2841,7 @@ void main() {
 
         test('explains why a superseded load was skipped', () async {
           when(
-            () => agents.load('then'),
+            () => replacement.load('open', 'then'),
           ).thenAnswer((_) async => const ConversationSuperseded());
           final answers = const Answers.empty().put(conversationKey, 'then');
 
@@ -2785,7 +2862,7 @@ void main() {
           expect((gate as Unavailable).reason, 'no model loaded');
           final answers = const Answers.empty().put(conversationKey, 'x');
           expect(await command.flow.invoke(answers), isA<CommandRejected>());
-          verifyNever(() => agents.load(any()));
+          verifyNever(() => replacement.load('open', any()));
         });
 
         test('is unavailable mid-turn', () async {
@@ -2980,7 +3057,7 @@ void main() {
         final answers = const Answers.empty().put(confirm.key, true);
         expect(command.flow.next(answers), isNull);
         expect(await command.flow.invoke(answers), isA<CommandRan>());
-        verify(agents.clear).called(1);
+        verify(() => replacement.clear('open')).called(1);
       });
 
       test(
@@ -2999,15 +3076,16 @@ void main() {
             true,
           );
           expect(await command.flow.invoke(answers), isA<CommandRejected>());
-          verifyNever(agents.clear);
+          verifyNever(() => replacement.clear(any()));
         },
       );
     });
   });
 }
 
-TurnOptions _capturedOptions(_MockAgentSession session) =>
-    verify(() => session.options = captureAny()).captured.single as TurnOptions;
+TurnOptions _capturedOptions(_MockAgentRepository agents) =>
+    verify(() => agents.submit('hi', captureAny())).captured.single
+        as TurnOptions;
 
 /// A stand-in for the primary's history. The use case reads where the
 /// conversation lives and whether it could be folded; the rest of the surface

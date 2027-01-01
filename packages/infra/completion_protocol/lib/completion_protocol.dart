@@ -6,6 +6,7 @@ export 'package:cancellation/cancellation.dart'
 export 'package:prompt_content_protocol/prompt_content_protocol.dart';
 
 export 'src/completion_client.dart' show CompletionClient;
+export 'src/launch_permit.dart' show LaunchPermit;
 export 'src/models/agent_identity.dart' show AgentIdentity, AgentIdentityKind;
 export 'src/models/completion_event.dart'
     show

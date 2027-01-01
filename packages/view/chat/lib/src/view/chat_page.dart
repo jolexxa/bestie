@@ -11,9 +11,9 @@ import 'package:bestie_chat_view/src/state/chat_output.dart'
     show
         ChatOutput,
         ComposerFocusRequested,
-        ConversationSwitched,
         CursorMoved,
         DraftRecalled,
+        DraftSelected,
         DraftsRetained,
         ItemClicked,
         MessageAccepted,
@@ -97,28 +97,43 @@ TopBarGeometry splitGeometry({required int width, required double? fraction}) {
   );
 }
 
+/// Holds tab selection and layout while a different conversation is mounted.
+@view
+class ShellWorkspaceScope extends StatelessComponent {
+  const ShellWorkspaceScope({required this.child, super.key});
+
+  final Component child;
+
+  @override
+  Component build(BuildContext context) =>
+      BlocProvider<ShellWorkspaceCubit>.create(
+        create: (context) => ShellWorkspaceCubit(
+          logic: ShellWorkspaceLogic(
+            shell: RepositoryProvider.of<WorkspaceShellUseCase>(context),
+            app: RepositoryProvider.of<AppUseCase>(context),
+            split: splitAt(SizeClass.of(context).width),
+          ),
+        ),
+        child: child,
+      );
+}
+
 @view
 class ChatPageView extends StatelessComponent {
   const ChatPageView({super.key});
 
   @override
   Component build(BuildContext context) {
-    return BlocProvider<ChatCubit>.create(
+    return const BlocProvider<ChatCubit>.create(
       create: _createChatCubit,
-      child: Builder(
-        builder: (context) =>
-            ChatPage(split: splitAt(SizeClass.of(context).width)),
-      ),
+      child: ChatPage(),
     );
   }
 }
 
 @view
 class ChatPage extends StatefulComponent {
-  const ChatPage({required this.split, super.key});
-
-  /// Whether the screen starts wide enough for the workspace beside the chat.
-  final bool split;
+  const ChatPage({super.key});
 
   /// The single-view switcher's first entry: the chat alone.
   static const String chatViewLabel = 'Chat';
@@ -151,11 +166,6 @@ class _ChatPageState extends State<ChatPage> {
 
   late final ChatCubit _chatCubit;
 
-  late final AppUseCase _app;
-
-  /// The tab host beside the chat list. Owned here rather than by
-  /// [ShellWorkspace] so the page — the common ancestor of both view models —
-  /// can pull the details tab forward when the user selects a message.
   late final ShellWorkspaceCubit _workspaceCubit;
 
   /// The page's subscription to the chat's outputs, for the signals it has to
@@ -226,16 +236,13 @@ class _ChatPageState extends State<ChatPage> {
   @override
   void initState() {
     super.initState();
-    _app = RepositoryProvider.of<AppUseCase>(context);
-    _workspaceCubit = ShellWorkspaceCubit(
-      logic: ShellWorkspaceLogic(
-        shell: RepositoryProvider.of<ShellUseCase>(context),
-        app: _app,
-        split: component.split,
-      ),
+    _workspaceCubit = BlocProvider.of<ShellWorkspaceCubit>(
+      context,
+      listen: false,
     );
     _chatCubit = BlocProvider.of<ChatCubit>(context, listen: false);
     _chatOutputs = _chatCubit.outputsOf<ChatOutput>().listen(_onChatOutput);
+    _applyDraft(_chatCubit.state.draft);
   }
 
   /// Crossing the split breakpoint hands the workspace that side's default.
@@ -257,7 +264,8 @@ class _ChatPageState extends State<ChatPage> {
       case ComposerFocusRequested():
         _workspaceCubit.focusChat();
         _syncPinnedTabs();
-      case MessageAccepted(:final id, :final revision):
+      case MessageAccepted(:final id, :final revision, :final draftId):
+        if (id == primaryAgentSessionId && _activeDraft != draftId) return;
         final editor = _drafts[id];
         if (editor != null && editor.version == revision) editor.clear();
       case DraftRecalled(:final id, :final text):
@@ -269,8 +277,8 @@ class _ChatPageState extends State<ChatPage> {
           editor.dispose();
           return true;
         });
-      case ConversationSwitched(:final replacement):
-        _onConversationSwitched(replacement);
+      case DraftSelected(:final draft):
+        _applyDraft(draft);
         _syncPinnedTabs();
       case ItemClicked():
         _onItemClicked();
@@ -287,7 +295,7 @@ class _ChatPageState extends State<ChatPage> {
   @override
   void dispose() {
     unawaited(_chatOutputs.cancel());
-    unawaited(_workspaceCubit.close());
+    _previousEditor?.dispose();
     for (final editor in _drafts.values) {
       editor.dispose();
     }
@@ -319,24 +327,29 @@ class _ChatPageState extends State<ChatPage> {
     ]);
   }
 
-  void _onConversationSwitched(ConversationReplacement replacement) {
-    if (replacement case RewoundToMessage(:final message)) {
-      _textController
-        ..text = message
-        ..selection = Selection.cursor(message.length);
+  String? _activeDraft;
+  EditorController? _previousEditor;
+
+  void _applyDraft(ComposerDraft? draft) {
+    if (_activeDraft == draft?.id) return;
+    _activeDraft = draft?.id;
+    if (draft == null) {
+      final previous = _previousEditor;
+      _previousEditor = null;
+      _drafts.remove(primaryAgentSessionId)?.dispose();
+      if (previous != null) {
+        _drafts[primaryAgentSessionId] = previous;
+      }
+      return;
     }
-    if (!mounted) return;
-    BannerNotifier.of(context).show(
-      BannerNotification(
-        message: switch (replacement) {
-          StartedFresh() => 'New conversation started',
-          LoadedFromDisk() => 'Conversation loaded',
-          RewoundToMessage() => 'Rewound to your message',
-        },
-        icon: '✦',
-        style: BannerStyle.info,
-      ),
-    );
+    if (_previousEditor == null) {
+      _previousEditor = _drafts[primaryAgentSessionId] ?? EditorController();
+    } else {
+      _drafts.remove(primaryAgentSessionId)?.dispose();
+    }
+    _drafts[primaryAgentSessionId] = EditorController()
+      ..text = draft.text
+      ..selection = Selection.cursor(draft.text.length);
   }
 
   void _onCursorMoved(SelectionPosition position) {
@@ -357,7 +370,13 @@ class _ChatPageState extends State<ChatPage> {
 
   void _sendMessage() {
     final editor = _textController;
-    _chatCubit.submit(editor.text, revision: editor.version);
+    _chatCubit.submit(
+      editor.text,
+      revision: editor.version,
+      draftId: _chatCubit.state.viewedSessionId == primaryAgentSessionId
+          ? _activeDraft
+          : null,
+    );
   }
 
   static const double _pageFraction = 0.25;

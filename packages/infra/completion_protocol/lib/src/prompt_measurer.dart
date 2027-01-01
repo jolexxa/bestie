@@ -1,4 +1,5 @@
 import 'package:cancellation/cancellation.dart';
+import 'package:completion_protocol/src/launch_permit.dart';
 import 'package:completion_protocol/src/models/completion_request.dart';
 import 'package:meta/meta.dart';
 
@@ -11,6 +12,7 @@ abstract interface class PromptMeasurer {
   Future<PromptMeasurement> measure(
     CompletionRequest request, {
     required CancellationToken cancellationToken,
+    LaunchPermit? permit,
   });
 }
 

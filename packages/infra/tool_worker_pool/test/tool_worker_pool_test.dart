@@ -36,9 +36,12 @@ final class _FakeWorker implements ToolWorker {
 ToolWorkReady _readied(String callId) => ToolWorkReady(
   ToolWorkRequest(
     ToolCallInvocation(
-      conversationId: 'conversation',
-      agentId: 'agent',
-      callId: callId,
+      identity: ToolCallIdentity(
+        conversationId: 'conversation',
+        agentId: 'agent',
+        responseId: 'r',
+        callId: callId,
+      ),
       toolName: 'web_search',
       outputPath: 'output/$callId',
       maxOutputChars: 4000,

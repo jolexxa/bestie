@@ -22,6 +22,7 @@ interface class SubmissionPlanner {
     CompletionRequest request, {
     required int contextWindow,
     required CancellationToken cancellationToken,
+    LaunchPermit? permit,
     List<TranscriptEntry> optionalEntries = const [],
   }) {
     if (cancellationToken.isCancellationRequested) {
@@ -62,8 +63,16 @@ interface class SubmissionPlanner {
         (_) => const SubmissionPlanningCancelled(),
       ),
       _measurer
-          .measure(candidate, cancellationToken: cancellationToken)
-          .then(select),
+          .measure(
+            candidate,
+            cancellationToken: cancellationToken,
+            permit: permit,
+          )
+          .then<SubmissionPlanningResult>(
+            (measurement) => permit?.refused ?? false
+                ? const SubmissionPlanningCancelled()
+                : select(measurement),
+          ),
     ]);
   }
 
@@ -84,5 +93,6 @@ final class _UnavailableMeasurer implements PromptMeasurer {
   Future<PromptMeasurement> measure(
     CompletionRequest request, {
     required CancellationToken cancellationToken,
+    LaunchPermit? permit,
   }) async => const MeasurementUnavailable();
 }

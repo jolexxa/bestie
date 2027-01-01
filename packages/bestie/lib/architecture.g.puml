@@ -7,11 +7,11 @@ package "bestie" {
     class AcpUseCase << useCase >>
     class _Permission << useCase >>
     AcpUseCase +-- _Permission
+    class _Response << useCase >>
+    AcpUseCase +-- _Response
   }
   package "AgentRepository" as _AgentRepository {
     class AgentRepository << repository >>
-    class AgentJournal << repository >>
-    AgentRepository +-- AgentJournal
     class PrimaryMember << repository >>
     AgentRepository +-- PrimaryMember
     class Subagent << repository >>
@@ -149,7 +149,8 @@ package "bestie" {
     class ConfigSession << useCase >>
     ConfigUseCase +-- ConfigSession
   }
-  class ConversationStore << dataSource >>
+  class ConversationCatalog << dataSource >>
+  class ConversationImages << dataSource >>
   class DateTimeTools << repository >>
   class DiskSpaceDataSource << dataSource >>
   class DownloadLedgerStore << dataSource >>
@@ -337,6 +338,7 @@ package "bestie" {
   class WikimediaClient << dataSource >>
   class WikipediaTools << repository >>
   class WorkspacePaths << repository >>
+  class WorkspaceShellUseCase << useCase >>
 
   AcpAgent --> AcpConversation
   AcpCommand --> CommandHost
@@ -345,8 +347,9 @@ package "bestie" {
   AcpConversation --> SandboxUseCase
   AcpUseCase --> AcpRepository
   AcpUseCase --> _Permission
-  AgentJournal --> ConversationStore
-  AgentRepository --> ConversationStore
+  AcpUseCase --> _Response
+  AgentRepository --> ConversationCatalog
+  AgentRepository --> ConversationImages
   AgentRepository --> PrimaryMember
   AgentRepository --> SubagentRoster
   AgentRepository --> WatchRegistry
@@ -531,7 +534,7 @@ package "bestie" {
   ShellWorkspace --> ShellWorkspaceCubit
   ShellWorkspaceCubit --> ShellWorkspaceLogic
   ShellWorkspaceLogic --> AppUseCase
-  ShellWorkspaceLogic --> ShellUseCase
+  ShellWorkspaceLogic --> WorkspaceShellUseCase
   SoundEffectsRepository --> SoundEffectsClient
   SpeechInstallation --> AssetTransfers
   SpeechInstallation --> DiskSpaceDataSource
@@ -611,6 +614,7 @@ package "bestie" {
   WindowsGrantJournal --> SandboxTargets
   WindowsSession --> WindowsGrantJournal
   WorkspacePaths --> FilesDataSource
+  WorkspaceShellUseCase --> ShellRepository
 }
 
 @enduml

@@ -12,7 +12,7 @@ import 'package:shell_repository/shell_repository.dart';
 import 'package:shell_use_case/shell_use_case.dart';
 import 'package:test/test.dart';
 
-class _MockShellUseCase extends Mock implements ShellUseCase {}
+class _Shells extends Mock implements WorkspaceShellUseCase {}
 
 class _MockAppUseCase extends Mock implements AppUseCase {}
 
@@ -62,7 +62,7 @@ ShellSessionSummary _summary(
 void main() {
   setUpAll(() => registerFallbackValue(KeyFocus.chat));
 
-  late _MockShellUseCase shell;
+  late _Shells shell;
   late _MockAppUseCase app;
   late StreamController<List<ShellSessionSummary>> roster;
   late ShellWorkspaceLogic logic;
@@ -71,7 +71,7 @@ void main() {
       InteractiveShell(id: id, host: _inertHost(), request: _request);
 
   setUp(() {
-    shell = _MockShellUseCase();
+    shell = _Shells();
     roster = StreamController<List<ShellSessionSummary>>.broadcast();
     when(() => shell.userShells).thenReturn(const []);
     when(() => shell.userShellsStream).thenAnswer((_) => roster.stream);

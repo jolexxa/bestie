@@ -1,11 +1,8 @@
-import 'package:agent_repository/src/agent/agent_repository.dart';
 import 'package:clock/clock.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
-import 'package:intentions/intentions.dart';
 import 'package:uuid/uuid.dart';
 
 /// An ordered update from a live source. A null value withdraws its text.
-@model
 final class ModelContextUpdate {
   const ModelContextUpdate(this.source, this.version, this.text);
 
@@ -16,8 +13,6 @@ final class ModelContextUpdate {
 
 /// Passive updates for one conversation. Each source has one pending value.
 /// Updates are offered in the order their latest values arrived.
-@model
-@PartOf(AgentRepository)
 final class ModelNotificationQueue {
   final _sources = <String, ModelContextUpdate>{};
   final _admitted = <String, ModelNotificationEntry>{};
@@ -77,6 +72,13 @@ final class ModelNotificationQueue {
     }
     return [for (final entry in _offered.values) entry.value.transcriptEntry];
   }
+
+  /// A withdrawal also invalidates a fallback based on the same observation.
+  bool isCurrent(List<TranscriptEntry> entries) =>
+      entries.every((entry) => _offered.containsKey(entry.id.value.uuid)) &&
+      _offered.values.every(
+        (offer) => identical(_pending[offer.key], offer.value),
+      );
 
   /// A newer observation can be waiting under the same source key.
   List<ModelNotificationEntry> accept(List<TranscriptEntry> entries) {

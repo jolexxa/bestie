@@ -37,10 +37,13 @@ class ShellHistoryStore {
 
   /// Opens the recording at [path] to read, or null when no file is there.
   /// A file that is not a recording opens as one holding no records.
-  Future<RecordFile?> open(String path) async {
+  Future<RecordFile?> open(String path, {int? readableBytes}) async {
     final resolved = _resolve(path);
     if (!await _isFile(resolved)) return null;
-    return RecordFile.open(_fileSystem.file(resolved));
+    return RecordFile.open(
+      _fileSystem.file(resolved),
+      readableBytes: readableBytes,
+    );
   }
 
   /// Bytes the recording at [path] takes on disk, or null when no file is
@@ -58,12 +61,20 @@ class ShellHistoryStore {
     required int rows,
     required int cols,
     required int scrollbackBytes,
+    int? readableBytes,
   }) async {
     final resolved = _resolve(path);
     if (!await _isFile(resolved)) return null;
     final fileSystem = _fileSystem;
     return Isolate.run(
-      () => _tailOf(fileSystem, resolved, rows, cols, scrollbackBytes),
+      () => _tailOf(
+        fileSystem,
+        resolved,
+        rows,
+        cols,
+        scrollbackBytes,
+        readableBytes,
+      ),
     );
   }
 
@@ -83,8 +94,12 @@ Future<ShellHistoryTail> _tailOf(
   int rows,
   int cols,
   int scrollbackBytes,
+  int? readableBytes,
 ) async {
-  final record = await RecordFile.open(fileSystem.file(path));
+  final record = await RecordFile.open(
+    fileSystem.file(path),
+    readableBytes: readableBytes,
+  );
   try {
     final limit = math.max(1, scrollbackBytes ~/ lineOverheadBytes);
     final offset = math.max(0, record.records - limit);

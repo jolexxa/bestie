@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:agent_repository/agent_repository.dart';
 import 'package:agent_runtime_protocol/agent_runtime_protocol.dart';
+import 'package:agentic_session/agentic_session.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:prompt_builder/prompt_builder.dart';
@@ -14,11 +15,39 @@ void main() {
   setUpAll(registerFallbacks);
 
   late MockConversationStore store;
+  late AgenticSession state;
   late MockAgentRuntime runtime;
   late MockAgent primary;
   late StreamController<AgentRuntimeEvent> events;
   late AgentRepository repository;
   late MockCompactionPromptContentBuilder compactionPromptContentBuilder;
+
+  AgentRepository build() {
+    state = openTestSession(store, initial: restoredSession(id: nextEid()));
+    return AgentRepository(
+      workingDirectory: '/work',
+      configuration: testAgentConfiguration,
+      toolDefinitions: offering(),
+      subagentToolDefinitions: offering(const [
+        ToolDefinition(
+          name: 'agent_message',
+          description: 'message a teammate',
+          parameters: {},
+          onProgress: 'sending',
+          onSuccess: 'sent',
+          onError: 'failed',
+        ),
+      ]),
+      session: state,
+      images: MockConversationImages(),
+      catalog: MockConversationCatalog(),
+      layout: testLayout,
+      subagentSystemPromptBuilder: const FixedSubagentSystemPromptBuilder(
+        'subagent prompt',
+      ),
+      compactionPromptContentBuilder: compactionPromptContentBuilder,
+    )..updateContext(const ModelContextUpdate('sandbox', 1, 'preparing'));
+  }
 
   setUp(() {
     compactionPromptContentBuilder = MockCompactionPromptContentBuilder();
@@ -29,7 +58,6 @@ void main() {
       ),
     ).thenReturn(testCompactionPromptContent);
     store = MockConversationStore();
-    when(() => store.save(any())).thenAnswer((_) async {});
     events = StreamController<AgentRuntimeEvent>.broadcast();
     runtime = MockAgentRuntime();
     primary = MockAgent();
@@ -56,27 +84,7 @@ void main() {
     when(
       () => runtime.startPrimary(config: any(named: 'config')),
     ).thenAnswer((_) async => StartPrimaryStarted(primary));
-    repository = AgentRepository(
-      workingDirectory: '/work',
-      configuration: testAgentConfiguration,
-      toolDefinitions: offering(),
-      subagentToolDefinitions: offering(const [
-        ToolDefinition(
-          name: 'agent_message',
-          description: 'message a teammate',
-          parameters: {},
-          onProgress: 'sending',
-          onSuccess: 'sent',
-          onError: 'failed',
-        ),
-      ]),
-      conversationStore: store,
-      layout: testLayout,
-      subagentSystemPromptBuilder: const FixedSubagentSystemPromptBuilder(
-        'subagent prompt',
-      ),
-      compactionPromptContentBuilder: compactionPromptContentBuilder,
-    )..updateContext(const ModelContextUpdate('sandbox', 1, 'preparing'));
+    repository = build();
   });
 
   tearDown(() async {
@@ -145,11 +153,14 @@ void main() {
     );
 
     test('a cut waits for consent before cancelling a pending start', () async {
-      final opener = _recordSpawn(repository);
+      final opener = await _recordSpawn(state);
       final starting = _spawn(repository);
-      final prompt = repository.rewindTo(opener) as RewindConfirmation;
-      expect(prompt.workers, {'call'});
-      expect(repository.rewindTo(opener, confirmed: prompt), isA<Rewound>());
+      final prompt = await repository.rewindTo(opener) as RewindConfirmation;
+      expect(prompt.work, hasLength(1));
+      expect(
+        await repository.rewindTo(opener, confirmed: prompt),
+        isA<Rewound>(),
+      );
       opening.complete(StartSubagentStarted(worker));
       expect(await starting, isA<SubagentRejected>());
       verifyNever(() => worker.events);
@@ -214,9 +225,8 @@ void main() {
       },
     );
 
-    test('disposal waits for a reservation cancelled by clear', () async {
+    test('disposal waits for a cancelled reservation', () async {
       final starting = _spawn(repository);
-      repository.clear();
       final closing = repository.dispose();
       await pump();
       verifyNever(() => runtime.disposeAgent(primary));
@@ -252,6 +262,7 @@ void main() {
         return gate.future;
       });
       await _spawn(repository);
+      await pump();
       workerEvents
         ..add(started(agent: subagentHandle))
         ..add(_completed());
@@ -311,22 +322,25 @@ void main() {
     );
 
     test(
-      'release waits for both workers when new history reuses an ID',
+      'an old worker cannot delay release of a new open with the same ID',
       () async {
-        repository.clear();
+        final retiring = repository.dispose();
+        await pump();
+        repository = build();
+        await repository.bindRuntime(runtime);
         final replacementEvents =
             StreamController<AgentRuntimeEvent>.broadcast();
         addTearDown(replacementEvents.close);
         final replacement = _subagentMock(runtime, replacementEvents);
         expect(await _spawn(repository), isA<SubagentStarted>());
-        final releasing = repository.bindRuntime(null);
         await pump();
-        verifyNever(() => runtime.disposeAgent(primary));
+        expect(await repository.bindRuntime(null), isA<RuntimeDetached>());
+        verify(() => runtime.disposeAgent(primary)).called(1);
         gate.complete(const DisposeAgentDisposed());
-        expect(await releasing, isA<RuntimeDetached>());
         expect(repository.primary.followUps.isEmpty, isTrue);
         expect(repository.subagents, isEmpty);
         verify(() => runtime.disposeAgent(worker)).called(1);
+        await retiring;
         verify(() => runtime.disposeAgent(replacement)).called(1);
       },
     );
@@ -367,9 +381,12 @@ void main() {
     }
 
     ToolCallInvocation invocation(String id, String tool) => ToolCallInvocation(
-      conversationId: repository.primary.transcript.conversationId,
-      agentId: id,
-      callId: 'call',
+      identity: ToolCallIdentity(
+        conversationId: repository.primary.transcript.conversationId,
+        agentId: id,
+        responseId: 'response',
+        callId: 'call',
+      ),
       toolName: tool,
       outputPath: '',
       arguments: const {},
@@ -426,8 +443,11 @@ void main() {
       'rewinding the primary keeps a voice call in the conversation',
       () async {
         final id = await connect();
-        final opener = _recordSpawn(repository);
-        expect(repository.rewindTo(opener), isA<Rewound>());
+        final opener = await _recordSpawn(state);
+        expect(
+          await repository.rewindTo(opener),
+          isA<Rewound>(),
+        );
         expect(repository.voiceSessionId, id);
         expect(repository.subagents.single.status, VoiceStatus.active);
       },
@@ -468,8 +488,10 @@ void main() {
         expect(repository.capabilitiesOf('unknown').canInterrupt, isFalse);
         expect(repository.submitTo(id, '  '), isFalse);
         repository.primary.submit('keep working');
+        await pump();
         for (final question in ['hello', 'another question']) {
           expect(repository.submitTo(id, question), isTrue);
+          await pump();
           expect(session.isAtRest, isFalse);
           speech.add(_completed());
           await pump();
@@ -478,6 +500,7 @@ void main() {
         }
         verifyNever(() => runtime.disposeAgent(voice));
         expect(repository.submitTo(id, 'still typing'), isTrue);
+        await pump();
         final closing = repository.closeVoice();
         expect(repository.closeVoice(), same(closing));
         expect(await open(), isA<SubagentRejected>());
@@ -514,9 +537,10 @@ void main() {
           await repository.dismissVoice('missing'),
           VoiceDismissal.unavailable,
         );
-        final saved = Completer<void>();
-        when(() => store.save(any())).thenAnswer((_) => saved.future);
         repository.submitTo(id, 'repeat after me');
+        await pump();
+        final saved = Completer<CommitResult>();
+        when(() => store.commit(any())).thenAnswer((_) => saved.future);
         speech.add(
           AgentCompleted(
             timestamp: DateTime.utc(2025),
@@ -537,7 +561,7 @@ void main() {
           );
           expect(await repository.dismissVoice(id), VoiceDismissal.unavailable);
         } finally {
-          saved.complete();
+          saved.complete(const Committed());
         }
         await closing;
         await repository.clearSettledSubagents();
@@ -607,21 +631,22 @@ void main() {
         final id = await connect();
         final session = repository.sessionFor(id)!
           ..addNotice('Call started with a private microphone name.');
-        expect(session.journal.transcript.entries, isEmpty);
+        expect(session.transcript.transcript.entries, isEmpty);
         expect(session.state.timeline.items.single, isA<NoticeTimelineItem>());
         repository.submitTo(id, 'question');
+        await pump();
         speech.add(text('partial reply'));
         await pump();
         final closed = repository.closeVoice();
         await Future.wait([closed, repository.closeVoice()]);
         final history = session.transcript.entries;
-        expect(history.whereType<NoticeEntry>().map((e) => e.text), [
-          'Call started with a private microphone name.',
-          'Call ended.',
-        ]);
-        expect(history.last, isA<NoticeEntry>());
+        expect(history.whereType<NoticeEntry>(), isEmpty);
+        expect(
+          session.state.timeline.items.whereType<NoticeTimelineItem>(),
+          hasLength(2),
+        );
         expect(session.state.timeline.items.last, isA<NoticeTimelineItem>());
-        expect(session.journal.transcript.entries.map((e) => e.role), [
+        expect(session.transcript.transcript.entries.map((e) => e.role), [
           Role.user,
           Role.assistant,
         ]);
@@ -669,7 +694,11 @@ void main() {
         await repository.closeVoice();
         final second = await connect();
         final closing = repository.closeVoice();
-        repository.clear();
+        final retiring = repository.dispose();
+        repository = build();
+        await closing;
+        await retiring;
+        await repository.bindRuntime(runtime);
         expect(repository.sessionFor(first), isNull);
         expect(repository.sessionFor(second), isNull);
         await closing;
@@ -688,6 +717,7 @@ void main() {
           repository.submitTo(to, 'hey', origin: MessageOrigin.spoken);
       expect(speak(primaryAgentSessionId), isFalse);
       expect(speak(id), isTrue);
+      await pump();
       final session = repository.sessionFor(id)!;
       expect(
         session.transcript.entries.whereType<MessageEntry>().single.origin,
@@ -705,6 +735,7 @@ void main() {
       addTearDown(workerEvents.close);
       _subagentMock(runtime, workerEvents);
       await _spawn(repository);
+      await pump();
       expect(await repository.dismissVoice('call'), VoiceDismissal.unavailable);
       expect(repository.visibleActivity(id), isNull);
       expect(repository.visibleActivity(primaryAgentSessionId), isNull);
@@ -752,7 +783,7 @@ void main() {
       final replacement = await connect();
       expect(replacement, isNot(id));
       expect(await read(id), isA<SubagentReadUnknown>());
-      verifyNever(() => store.load(any(), agentId: id));
+      verifyNever(store.read);
       workerEvents.add(_completed());
       await pump();
     });
@@ -765,9 +796,11 @@ void main() {
         addTearDown(workerEvents.close);
         final worker = _subagentMock(runtime, workerEvents);
         await _spawn(repository);
+        await pump();
         final tool = invocation('call', 'agent_message');
         expect(repository.allowsTool(tool), isTrue);
         expect(repository.submitTo(id, 'talk'), isTrue);
+        await pump();
 
         final stopping = Completer<void>();
         final stopped = Completer<CancelResult>();
@@ -831,8 +864,10 @@ void main() {
           ),
           isA<SubagentRejected>(),
         );
-        repository.clear();
+        final retiring = repository.dispose();
+        await pump();
         gate.complete(StartSubagentStarted(voice));
+        await retiring;
         expect(await starting, isA<SubagentRejected>());
         expect(repository.subagents, isEmpty);
         expect(repository.hasOutstandingWork, isFalse);
@@ -928,7 +963,7 @@ void main() {
           ),
           isA<SubagentReadUnknown>(),
         );
-        verifyNever(() => store.load(any(), agentId: id));
+        verifyNever(store.read);
         expect(await read(id), isA<SubagentReadUnknown>());
       },
     );
@@ -940,6 +975,7 @@ void main() {
         final empty = await page(id);
         expect(empty.next, isNotNull);
         repository.primary.submit('check tests');
+        await pump();
         events
           ..add(reasoning('private reasoning'))
           ..add(text('unfinished'));
@@ -951,14 +987,16 @@ void main() {
         expect(view.next, isNotNull);
         expect((await page(id, after: view.next)).text, isEmpty);
         repository.primary.cancel();
+        await pump();
         final updated = await page(id, after: view.next);
         expect(updated.text, contains('unfinished'));
         expect(updated.text, isNot(contains('private reasoning')));
         expect(updated.text, isNot(contains('check tests')));
         expect(await read(id, budget: 3), isA<SubagentReadBlockTooWide>());
         await repository.closeVoice();
-        repository.clear();
-        await pump();
+        await repository.dispose();
+        repository = build();
+        await repository.bindRuntime(runtime);
         final replacement = await connect();
         expect(
           await read(replacement, after: updated.next),
@@ -981,13 +1019,14 @@ void main() {
         final id = await connect();
         final participant = repository.sessionFor(id)!;
         expect(askBestie(id, 'check the tests').notice, ReplyNotice.turnEnded);
+        await pump();
         expect(participant.isAtRest, isTrue);
         events.add(
           AgentCompleted(
             agent: agentHandle,
             timestamp: DateTime.utc(2026),
             transcript: ts([
-              ...repository.primary.journal.transcript.entries,
+              ...repository.primary.transcript.transcript.entries,
               asstTE('The tests passed.'),
             ]),
           ),
@@ -1014,6 +1053,7 @@ void main() {
         final id = await connect();
         repository.holdVoiceUpdates(id, hold: true);
         askBestie(id, 'please try that');
+        await pump();
         final turn = ref((await page(id)).activity!, 'BESTIE turn');
         events.add(
           AgentFailed(
@@ -1045,9 +1085,12 @@ void main() {
         final id = await connect();
         final voice = repository.sessionFor(id)!;
         repository.primary.submit('unrelated work');
+        await pump();
         repository.submitTo(id, 'mid-response');
+        await pump();
         final first = ref((await page(id)).activity!, 'BESTIE turn');
         askBestie(id, 'do this next');
+        await pump();
         expect(repository.primary.followUps.isEmpty, isFalse);
         events.add(_completed());
         await pump();
@@ -1073,24 +1116,14 @@ void main() {
       () async {
         final id = await connect();
         final voice = repository.sessionFor(id)!;
-        when(
-          () => primary.submitToolResults(any()),
-        ).thenAnswer((_) async => const SubmitToolResultsAccepted());
         repository.primary.submit('already coding');
+        await pump();
         final target = ref((await page(id)).activity!, 'BESTIE turn');
         repository.holdVoiceUpdates(id, hold: true);
         askBestie(id, 'also run tests');
-        askBestie(id, 'include the integration tests');
-        events.add(
-          AgentAtBreakpoint(
-            agent: agentHandle,
-            timestamp: DateTime.utc(2026),
-            entry: null,
-            toolCalls: const [],
-          ),
-        );
         await pump();
-        verify(() => primary.submitToolResults(any())).called(1);
+        askBestie(id, 'include the integration tests');
+        await pump();
         await admit(primary);
         expect(repository.primary.followUps.isEmpty, isTrue);
         final manual =
@@ -1112,21 +1145,11 @@ void main() {
     test('a message accepted at a tool step tracks that very turn', () async {
       final id = await connect();
       final voice = repository.sessionFor(id)!;
-      when(
-        () => primary.submitToolResults(any()),
-      ).thenAnswer((_) async => const SubmitToolResultsAccepted());
       repository.primary.submit('already working');
+      await pump();
       final target = ref((await page(id)).activity!, 'BESTIE turn');
       repository.holdVoiceUpdates(id, hold: true);
       askBestie(id, 'status?');
-      events.add(
-        AgentAtBreakpoint(
-          agent: agentHandle,
-          timestamp: DateTime.utc(2026),
-          entry: null,
-          toolCalls: const [],
-        ),
-      );
       await pump();
       await admit(primary);
       events.add(_completed());
@@ -1141,7 +1164,9 @@ void main() {
       () async {
         final first = await connect();
         askBestie(first, 'first task');
+        await pump();
         askBestie(first, 'also check one thing');
+        await pump();
         await repository.closeVoice();
         final second = await connect();
         events.add(_completed());
@@ -1165,6 +1190,7 @@ void main() {
       () async {
         final id = await connect();
         repository.primary.submit('work');
+        await pump();
         final target = ref((await page(id)).activity!, 'BESTIE turn');
         WatchResult watch(String watcher) => repository.watch(
           from: watcher,
@@ -1189,7 +1215,9 @@ void main() {
         );
         final second = watch(id) as WatchRegistered;
         repository.submitTo(id, 'ahead of reminder');
+        await pump();
         repository.primary.cancel();
+        await pump();
         final queued =
             repository.sessionFor(id)!.followUps.state.waiting.single
                 as WatchFollowUp;
@@ -1212,6 +1240,7 @@ void main() {
       () async {
         final id = await connect();
         repository.primary.submit('run tests');
+        await pump();
         events.add(
           AgentToolCallEmitted(
             timestamp: DateTime.utc(2026),
@@ -1257,6 +1286,7 @@ void main() {
         await pump();
         expect(watch(WatchEvent.job), isA<WatchRegistered>());
         repository.primary.cancel();
+        await pump();
         expect(repository.sessionFor(id)!.isAtRest, isTrue);
         repository.deliverReport(
           JobReport(
@@ -1269,6 +1299,7 @@ void main() {
             outstanding: 0,
           ),
         );
+        await pump();
         expect(watch(WatchEvent.job), isA<WatchSatisfied>());
         final notice = repository
             .sessionFor(id)!
@@ -1295,82 +1326,84 @@ void main() {
       () async {
         final id = await connect();
         final time = DateTime.utc(2026);
-        repository.primary.journal
-          ..append(
-            AgentMessageEntry(
-              id: nextEid(),
-              timestamp: time,
-              responseId: 1,
-              messages: [
-                AgentMessage(
-                  from: id,
-                  name: voiceAgentName,
-                  body: const TextBody('decision'),
-                ),
-                const AgentMessage(
-                  from: 'worker',
-                  name: AgentName('WORK'),
-                  body: SettledBody(RunStopped()),
-                ),
-              ],
-            ),
-          )
-          ..append(
-            JobReportEntry(
-              id: nextEid(),
-              timestamp: time,
-              responseId: 2,
-              reports: [
-                deliveredReport('job'),
-                const DeliveredJobReport(
-                  callId: 'stopped',
-                  toolName: 'test',
-                  succeeded: false,
-                  cancelled: true,
-                  body: 'hidden output',
-                  outstanding: 0,
-                ),
-              ],
-            ),
-          )
-          ..append(
-            MessageEntry(
-              id: nextEid(),
-              timestamp: time,
-              responseId: 3,
-              entry: TranscriptEntry(
-                id: TranscriptEntryId.v7(),
-                role: Role.assistant,
-                blocks: [
-                  TranscriptReasoningBlock(
-                    id: TranscriptBlockId.v7(),
-                    text: 'hidden reasoning',
-                  ),
-                  for (final reply in const <ToolCallResponse>[
-                    ToolCallSucceeded(
-                      callId: '1',
-                      toolName: 'run',
-                      content: 'hidden output',
-                    ),
-                    ToolCallFailed(
-                      callId: '2',
-                      toolName: 'read',
-                      message: 'hidden failure',
-                    ),
-                    ToolCallCanceled(
-                      callId: '3',
-                      toolName: 'edit',
-                      message: 'hidden cancellation',
-                    ),
-                  ])
-                    TranscriptToolCallResponseBlock(
-                      id: TranscriptBlockId.v7(),
-                      response: reply,
-                    ),
-                ],
+        await state.annotate(
+          primaryAgentSessionId,
+          AgentMessageEntry(
+            id: nextEid(),
+            timestamp: time,
+            responseId: 1,
+            messages: [
+              AgentMessage(
+                from: id,
+                name: voiceAgentName,
+                body: const TextBody('decision'),
               ),
+              const AgentMessage(
+                from: 'worker',
+                name: AgentName('WORK'),
+                body: SettledBody(RunStopped()),
+              ),
+            ],
+          ),
+        );
+        await state.annotate(
+          primaryAgentSessionId,
+          JobReportEntry(
+            id: nextEid(),
+            timestamp: time,
+            responseId: 2,
+            reports: [
+              deliveredReport('job'),
+              const DeliveredJobReport(
+                callId: 'stopped',
+                toolName: 'test',
+                succeeded: false,
+                cancelled: true,
+                body: 'hidden output',
+                outstanding: 0,
+              ),
+            ],
+          ),
+        );
+        await state.annotate(
+          primaryAgentSessionId,
+          MessageEntry(
+            id: nextEid(),
+            timestamp: time,
+            responseId: 3,
+            entry: TranscriptEntry(
+              id: TranscriptEntryId.v7(),
+              role: Role.assistant,
+              blocks: [
+                TranscriptReasoningBlock(
+                  id: TranscriptBlockId.v7(),
+                  text: 'hidden reasoning',
+                ),
+                for (final reply in const <ToolCallResponse>[
+                  ToolCallSucceeded(
+                    callId: '1',
+                    toolName: 'run',
+                    content: 'hidden output',
+                  ),
+                  ToolCallFailed(
+                    callId: '2',
+                    toolName: 'read',
+                    message: 'hidden failure',
+                  ),
+                  ToolCallCanceled(
+                    callId: '3',
+                    toolName: 'edit',
+                    message: 'hidden cancellation',
+                  ),
+                ])
+                  TranscriptToolCallResponseBlock(
+                    id: TranscriptBlockId.v7(),
+                    response: reply,
+                  ),
+              ],
             ),
-          );
+          ),
+        );
         final view = await page(id);
         expect(
           view.text,
@@ -1404,6 +1437,7 @@ void main() {
       () async {
         final id = await connect();
         repository.primary.submit('check files');
+        await pump();
         events.add(
           AgentToolCallEmitted(
             timestamp: DateTime.utc(2026),
@@ -1448,6 +1482,7 @@ void main() {
         () => voice.submitCompactionPrompt(any()),
       ).thenAnswer((_) async => const SubmitCompactionPromptAccepted());
       repository.submitTo(id, 'next question');
+      await pump();
       speech
         ..add(started(agent: subagentHandle))
         ..add(
@@ -1497,6 +1532,7 @@ void main() {
         addTearDown(workerEvents.close);
         _subagentMock(runtime, workerEvents);
         await _spawn(repository);
+        await pump();
         final target = startWorkerChecks();
         expect(
           repository.watch(from: id, target: target, event: WatchEvent.job),
@@ -1512,6 +1548,7 @@ void main() {
         );
         await repository.closeVoice();
         finishWorkerChecks(const JobSucceeded('private worker output'));
+        await pump();
         final messages = repository.primary.transcript.entries
             .whereType<AgentMessageEntry>();
         final alert = messages.single.messages.single.body.text;
@@ -1534,8 +1571,10 @@ void main() {
         addTearDown(workerEvents.close);
         _subagentMock(runtime, workerEvents);
         await _spawn(repository);
+        await pump();
         final target = startWorkerChecks();
         repository.primary.submit('busy');
+        await pump();
         workerEvents.add(_completed());
         await pump();
 
@@ -1550,9 +1589,6 @@ void main() {
           await _spawn(repository, name: const AgentName('OTHER')),
           isA<SubagentRejected>(),
         );
-        when(
-          () => store.load(any(), agentId: 'call'),
-        ).thenAnswer((_) async => null);
         Future<SubagentRead> readJob(int budget) => repository.readSubagent(
           id: 'call',
           wholeTranscript: false,
@@ -1575,6 +1611,7 @@ void main() {
           isA<WatchRegistered>(),
         );
         finishWorkerChecks(const JobCanceled('private reason'));
+        await pump();
         expect(repository.visibleActivity('call'), isNull);
         final notice = repository.primary.followUps.state.waiting
             .whereType<WatchFollowUp>()
@@ -1591,7 +1628,9 @@ void main() {
         addTearDown(workerEvents.close);
         _subagentMock(runtime, workerEvents);
         await _spawn(repository);
+        await pump();
         repository.primary.submit('busy');
+        await pump();
         final target = startWorkerChecks();
         expect(
           repository.watch(
@@ -1602,7 +1641,9 @@ void main() {
           isA<WatchRegistered>(),
         );
         finishWorkerChecks(const JobSucceeded('private'));
+        await pump();
         repository.primary.submit('keep this draft');
+        await pump();
         final queue = repository.primary.followUps;
         expect(queue.state.waiting.single, isA<WatchFollowUp>());
         await repository.bindRuntime(null);
@@ -1624,6 +1665,7 @@ void main() {
           return gate.future;
         });
         await _spawn(repository);
+        await pump();
         final target = startWorkerChecks();
         final registration =
             repository.watch(
@@ -1633,10 +1675,12 @@ void main() {
                 )
                 as WatchRegistered;
         repository.primary.submit('busy');
+        await pump();
         workerEvents.add(_completed());
         await disposing.future;
         try {
           finishWorkerChecks(const JobFailed('sensitive error'));
+          await pump();
           final notice =
               repository.primary.followUps.state.waiting.single
                   as WatchFollowUp;
@@ -1680,6 +1724,7 @@ void main() {
       () async {
         final id = await connect();
         repository.primary.submit('just thinking');
+        await pump();
         final thinking = (await page(id)).activity!;
         expect(thinking, contains('Approval: none'));
         expect(thinking, contains('Watch targets (future events only)'));
@@ -1721,6 +1766,7 @@ void main() {
           agentId: primaryAgentSessionId,
           requestId: 'a',
         );
+      await pump();
       expect(watch(), isA<WatchSatisfied>());
       final queue = repository.sessionFor(id)!.followUps;
       expect(queue.state.waiting, hasLength(1));
@@ -1733,6 +1779,7 @@ void main() {
       addTearDown(workerEvents.close);
       _subagentMock(runtime, workerEvents);
       await _spawn(repository);
+      await pump();
       final target = ref(
         repository.visibleActivity('call')!,
         'Agent SUB',
@@ -1746,7 +1793,9 @@ void main() {
         isA<WatchRegistered>(),
       );
       repository.primary.submit('busy');
+      await pump();
       repository.approvalChanged(agentId: 'call', requestId: 'a');
+      await pump();
       final queue = repository.primary.followUps;
       expect(queue.state.waiting.single, isA<WatchFollowUp>());
       workerEvents.add(_completed());
@@ -1763,6 +1812,7 @@ void main() {
         addTearDown(workerEvents.close);
         _subagentMock(runtime, workerEvents);
         await _spawn(repository);
+        await pump();
         expect(repository.hasOutstandingWork, isTrue);
         final view =
             await repository.readSubagent(
@@ -1835,12 +1885,14 @@ void main() {
       await pump();
       final parent = contextOf(primary);
       final first = parent.pending(const []);
-      parent.accept(first);
+      expect(parent.launch(first), isTrue);
+      expect(await parent.accept(first), isTrue);
       await _spawn(repository);
       await pump();
       final child = contextOf(subagent);
       final initialChild = child.pending(const []);
-      child.accept(initialChild);
+      expect(child.launch(initialChild), isTrue);
+      expect(await child.accept(initialChild), isTrue);
       expect(initialChild.single.id, isNot(first.single.id));
       expect(parent.pending([first.single.id]), isEmpty);
       repository
@@ -1856,7 +1908,8 @@ void main() {
           (entry.blocks.single as TranscriptParagraphBlock).text,
           contains('ready'),
         );
-        context.accept([entry]);
+        expect(context.launch([entry]), isTrue);
+        expect(await context.accept([entry]), isTrue);
         expect(context.pending([entry.id]), isEmpty);
       }
     });
@@ -1881,6 +1934,7 @@ void main() {
           ),
         );
         await _spawn(repository);
+        await pump();
         final config =
             verify(
                   () => runtime.startSubagent(
@@ -2096,11 +2150,14 @@ void main() {
       verify(() => runtime.disposeAgent(subagent)).called(1);
 
       final saved = verify(
-        () => store.save(captureAny()),
-      ).captured.cast<AgentSessionData>();
+        () => store.commit(captureAny()),
+      ).captured.cast<SessionChange>();
       final filed = saved
-          .where((data) => data.agentId == 'call')
-          .map((data) => data.conversationId);
+          .where(
+            (change) =>
+                change.revision.changes.any((op) => op.agentId == 'call'),
+          )
+          .map((change) => change.session.id);
       expect(filed, isNotEmpty);
       expect(filed, everyElement(repository.primary.transcript.conversationId));
 
@@ -2141,6 +2198,7 @@ void main() {
       );
       final heard = _heard(repository);
       await _spawn(repository);
+      await pump();
 
       expect(
         (await heard).body,
@@ -2232,7 +2290,7 @@ void main() {
           contains('What it found.'),
         ),
       );
-      verifyNever(() => store.load(any(), agentId: any(named: 'agentId')));
+      verifyNever(store.read);
     });
 
     test('holds a report of its own while its turn runs', () async {
@@ -2342,9 +2400,6 @@ void main() {
     setUp(() async {
       subagentEvents = StreamController<AgentRuntimeEvent>.broadcast();
       subagent = _subagentMock(runtime, subagentEvents);
-      when(
-        () => subagent.submitToolResults(any()),
-      ).thenAnswer((_) async => const SubmitToolResultsAccepted());
       await repository.bindRuntime(runtime, contextSize: 1024);
     });
 
@@ -2357,17 +2412,7 @@ void main() {
       await pump();
 
       expect(repository.sessionFor('call')!.submit('also check tests'), isTrue);
-      subagentEvents.add(
-        AgentAtBreakpoint(
-          timestamp: DateTime.utc(2025),
-          agent: subagentHandle,
-          entry: null,
-          toolCalls: const [],
-        ),
-      );
       await pump();
-
-      verify(() => subagent.submitToolResults(any())).called(1);
       final delivered = await admit(subagent);
       expect(delivered, hasLength(1));
       expect(
@@ -2408,9 +2453,6 @@ void main() {
     setUp(() async {
       subagentEvents = StreamController<AgentRuntimeEvent>.broadcast();
       subagent = _subagentMock(runtime, subagentEvents);
-      when(
-        () => subagent.submitToolResults(any()),
-      ).thenAnswer((_) async => const SubmitToolResultsAccepted());
       await repository.bindRuntime(runtime, contextSize: 1024);
     });
 
@@ -2470,17 +2512,7 @@ void main() {
       await spawnRunning();
 
       expect(send(), isA<Sent>());
-      subagentEvents.add(
-        AgentAtBreakpoint(
-          timestamp: DateTime.utc(2025),
-          agent: subagentHandle,
-          entry: null,
-          toolCalls: const [],
-        ),
-      );
       await pump();
-
-      verify(() => subagent.submitToolResults(any())).called(1);
       final delivered = await admit(subagent);
       expect(
         delivered.single.blocks
@@ -2517,7 +2549,11 @@ void main() {
       when(subagent.cancel).thenAnswer((_) => cancelled.future);
       final previous = repository.primary.transcript.conversationId;
       try {
-        repository.clear();
+        final retiring = repository.dispose();
+        addTearDown(() => retiring);
+        await pump();
+        repository = build();
+        await repository.bindRuntime(runtime);
         expect(repository.agentNamed(const AgentName('SUB')), isNull);
         expect(repository.visibleActivity('call'), isNull);
         expect(send(), isA<NoSuchAgent>());
@@ -2544,7 +2580,7 @@ void main() {
             outstanding: 0,
           ),
         );
-        expect(repository.sessionFor('call')!.followUps.isEmpty, isTrue);
+        expect(repository.sessionFor('call'), isNull);
       } finally {
         cancelled.complete(const CancelAccepted());
       }
@@ -2803,19 +2839,47 @@ void main() {
   group('a rewind that cuts the spawning call', () {
     late StreamController<AgentRuntimeEvent> subagentEvents;
     late List<List<SubagentSummary>> rosters;
-    late String opener;
+    late RewindTarget opener;
+    late MockAgent worker;
 
     setUp(() async {
       subagentEvents = StreamController<AgentRuntimeEvent>.broadcast();
-      _subagentMock(runtime, subagentEvents);
+      worker = _subagentMock(runtime, subagentEvents);
       await repository.bindRuntime(runtime, contextSize: 1024);
-      opener = _recordSpawn(repository);
+      opener = await _recordSpawn(state);
       rosters = [];
       final roster = repository.subagentsStream.listen(rosters.add);
       addTearDown(roster.cancel);
     });
 
     tearDown(() => subagentEvents.close());
+
+    test(
+      'removing the primary job announces only its abandoned call',
+      () async {
+        repository.noteRunningInBackground(
+          JobRunningInBackground(
+            conversationId: repository.conversationId,
+            agentId: primaryAgentSessionId,
+            callId: 'call',
+            toolName: 'subagent',
+          ),
+        );
+        await pump();
+        final target = repository.rewindTargets.single;
+        final warning = await repository.rewindTo(target) as RewindConfirmation;
+        expect(warning.agents, 0);
+        expect(warning.jobs, 1);
+        final stopped = repository.abandonedCalls.first;
+        expect(
+          await repository.rewindTo(target, confirmed: warning),
+          isA<Rewound>(),
+        );
+        final event = await stopped;
+        expect(event.agentId, primaryAgentSessionId);
+        expect(event.callIds, ['call']);
+      },
+    );
 
     test('drops a settled subagent from the roster at once', () async {
       await _spawn(repository);
@@ -2825,11 +2889,15 @@ void main() {
         ..add(started(agent: subagentHandle))
         ..add(_completed());
       await heard;
+      await pump();
       expect(repository.subagents.single.status, WorkerStatus.completed);
       events.add(_completed());
       await pump();
 
-      expect(repository.rewindTo(opener), isA<Rewound>());
+      expect(
+        await repository.rewindTo(repository.rewindTargets.single),
+        isA<Rewound>(),
+      );
       await pump();
 
       expect(repository.subagents, isEmpty);
@@ -2844,9 +2912,22 @@ void main() {
         subagentEvents.add(started(agent: subagentHandle));
         await pump();
         final later = msgUser('later', responseId: 2);
-        repository.primary.journal.append(later);
+        final next =
+            await state.beginTurn(
+                  agentId: primaryAgentSessionId,
+                  messages: [later],
+                )
+                as TurnAdmitted;
+        await next.turn.finish(HistoryOutcome.completed);
         repository.approvalChanged(agentId: 'call', requestId: 'permission');
-        expect(repository.rewindTo(later.id), isA<Rewound>());
+        expect(
+          await repository.rewindTo(
+            repository.rewindTargets.singleWhere(
+              (target) => target.entryId == later.id,
+            ),
+          ),
+          isA<Rewound>(),
+        );
         expect(
           repository.visibleActivity('call'),
           contains('Approval: pending'),
@@ -2863,7 +2944,7 @@ void main() {
       () async {
         await _spawn(repository);
         await pump();
-        final first = repository.rewindTo(opener) as RewindConfirmation;
+        final first = await repository.rewindTo(opener) as RewindConfirmation;
         repository.noteRunningInBackground(
           JobRunningInBackground(
             conversationId: repository.primary.transcript.conversationId,
@@ -2873,21 +2954,18 @@ void main() {
           ),
         );
         final updated =
-            repository.rewindTo(opener, confirmed: first) as RewindConfirmation;
-        expect(updated.workers, {'call'});
-        expect(updated.jobs, {
-          'call': {'child-job'},
-        });
-        final stopped = repository.abandonedCalls.take(2).toList();
-        expect(repository.rewindTo(opener, confirmed: updated), isA<Rewound>());
-        final abandoned = await stopped;
+            await repository.rewindTo(opener, confirmed: first)
+                as RewindConfirmation;
+        expect(updated.work, containsAll(first.work));
+        expect(updated.work, hasLength(2));
+        final stopped = repository.abandonedCalls.first;
         expect(
-          {for (final event in abandoned) event.agentId: event.callIds},
-          {
-            primaryAgentSessionId: ['call'],
-            'call': ['child-job'],
-          },
+          await repository.rewindTo(opener, confirmed: updated),
+          isA<Rewound>(),
         );
+        final abandoned = await stopped;
+        expect(abandoned.agentId, 'call');
+        expect(abandoned.callIds, ['child-job']);
       },
     );
 
@@ -2898,41 +2976,63 @@ void main() {
       subagentEvents.add(started(agent: subagentHandle));
       await pump();
 
-      final prompt = repository.rewindTo(opener) as RewindConfirmation;
-      expect(prompt.workers, {'call'});
+      final prompt = await repository.rewindTo(opener) as RewindConfirmation;
+      expect(prompt.work, hasLength(1));
       expect(repository.subagents.single.status, WorkerStatus.running);
-      expect(repository.primary.transcript.entries, hasLength(2));
-      expect(repository.rewindTo(opener, confirmed: prompt), isA<Rewound>());
+      expect(repository.primary.transcript.entries, hasLength(3));
+      expect(
+        await repository.rewindTo(opener, confirmed: prompt),
+        isA<Rewound>(),
+      );
       await pump();
 
-      expect((await repository.abandonedCalls.first).callIds, ['call']);
+      verify(worker.cancel).called(1);
+      verify(() => runtime.disposeAgent(worker)).called(1);
       expect(repository.subagents, isEmpty);
       expect(rosters.last, isEmpty);
       expect(repository.primary.followUps.isEmpty, isTrue);
     });
 
-    test('leaves a subagent started again under the same id alone', () async {
-      await _spawn(repository);
-      await pump();
-      subagentEvents.add(started(agent: subagentHandle));
-      await pump();
-      final prompt = repository.rewindTo(opener) as RewindConfirmation;
-      repository.rewindTo(opener, confirmed: prompt);
+    test(
+      'a late completion cannot settle a new worker with the same name',
+      () async {
+        await _spawn(repository);
+        await pump();
+        subagentEvents.add(started(agent: subagentHandle));
+        await pump();
+        final prompt = await repository.rewindTo(opener) as RewindConfirmation;
+        final rewound =
+            await repository.rewindTo(opener, confirmed: prompt) as Rewound;
+        await pump();
+        await _recordSpawn(
+          state,
+          callId: 'replacement',
+          draftId: rewound.draft.id,
+        );
+        final replacementEvents =
+            StreamController<AgentRuntimeEvent>.broadcast();
+        addTearDown(replacementEvents.close);
+        _subagentMock(runtime, replacementEvents);
+        expect(
+          await repository.startSubagent(
+            parent: primaryAgentSessionId,
+            id: 'replacement',
+            name: const AgentName('SUB'),
+            prompt: 'Investigate',
+          ),
+          isA<SubagentStarted>(),
+        );
+        await pump();
+        replacementEvents.add(started(agent: subagentHandle));
+        subagentEvents.add(_completed());
+        await pump();
 
-      final replacementEvents = StreamController<AgentRuntimeEvent>.broadcast();
-      addTearDown(replacementEvents.close);
-      _subagentMock(runtime, replacementEvents);
-      await _spawn(repository);
-      await pump();
-      replacementEvents.add(started(agent: subagentHandle));
-      subagentEvents.add(_completed());
-      await pump();
-
-      expect(repository.subagents.single.status, WorkerStatus.running);
-      final heard = _heard(repository);
-      replacementEvents.add(_completed());
-      expect((await heard).from, 'call');
-    });
+        expect(repository.subagents.single.status, WorkerStatus.running);
+        final heard = _heard(repository);
+        replacementEvents.add(_completed());
+        expect((await heard).from, 'replacement');
+      },
+    );
   });
 }
 
@@ -2967,21 +3067,37 @@ MockAgent _subagentMock(
   return subagent;
 }
 
-/// Writes a user message and the spawning call into the primary's history,
-/// handing back the message's id.
-String _recordSpawn(AgentRepository repository) {
-  final opener = msgUser('go');
-  repository.primary.journal
-    ..append(opener)
-    ..append(
-      MessageEntry(
-        id: nextEid(),
-        timestamp: DateTime.utc(2025),
-        responseId: 1,
-        entry: toolCallTE('call', name: 'subagent'),
-      ),
-    );
-  return opener.id;
+Future<RewindTarget> _recordSpawn(
+  AgenticSession session, {
+  String callId = 'call',
+  String? draftId,
+}) async {
+  final opened =
+      await session.beginTurn(
+            agentId: primaryAgentSessionId,
+            messages: [msgUser('go')],
+            draftId: draftId,
+          )
+          as TurnAdmitted;
+  final turn = opened.turn;
+  await turn.seal([
+    MessageEntry(
+      id: nextEid(),
+      timestamp: DateTime.utc(2025),
+      responseId: 1,
+      entry: toolCallTE(callId, name: 'subagent'),
+    ),
+  ]);
+  await turn.acknowledge(
+    ToolCallSucceeded(
+      callId: callId,
+      toolName: 'subagent',
+      content: 'started',
+    ),
+  );
+  await turn.join();
+  await turn.finish(HistoryOutcome.completed);
+  return session.targets.single;
 }
 
 Future<SubagentStartResult> _spawn(

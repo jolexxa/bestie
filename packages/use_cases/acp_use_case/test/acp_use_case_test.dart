@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:acp_repository/acp_repository.dart';
 import 'package:acp_use_case/acp_use_case.dart';
+import 'package:agent_repository/agent_repository.dart' show SessionTurnEvent;
 import 'package:agent_runtime_protocol/agent_runtime_protocol.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:fake_async/fake_async.dart';
@@ -14,7 +15,7 @@ class _Peer extends Mock implements AcpRepository {}
 void main() {
   late _Peer peer;
   late AcpUseCase session;
-  late StreamController<TurnEvent> events;
+  late StreamController<SessionTurnEvent> events;
   const ask = FilesystemApproval(
     id: 'q',
     agentId: 'primary',
@@ -99,13 +100,14 @@ void main() {
       const second = TurnText('two');
       final firstWritten = Completer<void>();
       when(() => peer.publish(first)).thenAnswer((_) => firstWritten.future);
-      events.add(const TurnFinished());
-      final ending = session.expectTurn();
-      expect(await session.expectTurn(), isNull);
+      events.add(const SessionTurnEvent(1, TurnFinished()));
+      final ending = session.expectTurn(2);
+      expect(await session.expectTurn(2), isNull);
       events
-        ..add(first)
-        ..add(second)
-        ..add(const TurnStopped());
+        ..add(const SessionTurnEvent(1, first))
+        ..add(const SessionTurnEvent(2, second))
+        ..add(const SessionTurnEvent(3, TurnFinished()))
+        ..add(const SessionTurnEvent(2, TurnStopped()));
       var done = false;
       unawaited(ending.then((_) => done = true));
       await pumpEventQueue();
@@ -120,20 +122,47 @@ void main() {
   test(
     'queued completions that predate admission cannot end a prompt',
     () async {
-      events.add(const TurnStopped());
-      final ending = session.expectTurn();
-      events.add(const TurnFinished());
+      events.add(const SessionTurnEvent(1, TurnStopped()));
+      final ending = session.expectTurn(2);
+      events.add(const SessionTurnEvent(2, TurnFinished()));
       expect(await ending, isA<TurnFinished>());
     },
   );
 
   test('rejected submissions release their waiter immediately', () async {
-    final first = session.expectTurn();
-    await session.abandonTurn();
+    final first = session.expectTurn(2);
+    session.abandonTurn(2);
     expect(await first, isNull);
-    final second = session.expectTurn();
-    events.add(const TurnFinished());
+    final second = session.expectTurn(3);
+    session.abandonTurn(2);
+    events
+      ..add(const SessionTurnEvent(2, TurnStopped()))
+      ..add(const SessionTurnEvent(3, TurnFinished()));
     expect(await second, isA<TurnFinished>());
+  });
+
+  test('only the first terminal outcome settles a reserved response', () async {
+    final prompt = session.expectTurn(2);
+    events
+      ..add(const SessionTurnEvent(8, TurnFinished()))
+      ..add(
+        const SessionTurnEvent(
+          2,
+          TurnErrored(
+            TurnFailure(
+              reason: AgentRunFailureReason.loopFailed,
+              message: 'Could not save response',
+            ),
+          ),
+        ),
+      )
+      ..add(const SessionTurnEvent(2, TurnFinished()));
+    expect(await prompt, isA<TurnErrored>());
+    final next = session.expectTurn(3);
+    events
+      ..add(const SessionTurnEvent(2, TurnFinished()))
+      ..add(const SessionTurnEvent(3, TurnStopped()));
+    expect(await next, isA<TurnStopped>());
   });
 
   test('disposing a session releases a pending turn and permission', () async {
@@ -142,19 +171,19 @@ void main() {
       () => peer.requestPermission(ask, cancelled: any(named: 'cancelled')),
     ).thenAnswer((_) => pending.future);
     final answer = session.ask(ask);
-    final prompt = session.expectTurn();
+    final prompt = session.expectTurn(2);
     await session.dispose();
     expect(await prompt, isNull);
     expect(await answer, ApprovalAnswer.withdrawn);
     expect(events.hasListener, isFalse);
-    expect(await session.expectTurn(), isNull);
+    expect(await session.expectTurn(2), isNull);
   });
 
   test('turn stream closure unblocks pending and future prompts', () async {
-    final pending = session.expectTurn();
+    final pending = session.expectTurn(2);
     await events.close();
     expect(await pending, isNull);
-    expect(await session.expectTurn(), isNull);
+    expect(await session.expectTurn(2), isNull);
     await session.dispose();
     expect(events.hasListener, isFalse);
   });
@@ -162,7 +191,7 @@ void main() {
   test('failed delivery closes the peer', () async {
     final error = StateError('disconnected');
     when(() => peer.publish(any())).thenThrow(error);
-    events.add(const TurnText('output'));
+    events.add(const SessionTurnEvent(1, TurnText('output')));
     await pumpEventQueue();
     await session.dispose();
     verify(() => peer.abort(error)).called(1);

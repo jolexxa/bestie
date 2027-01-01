@@ -262,13 +262,28 @@ void main() {
             'entries',
             plan.includedEntries,
           ),
-          isA<AgentUpdated>().having(
-            (event) => event.transcript.entries.last,
-            'last entry',
-            plan.includedEntries.single,
+        ]);
+        expect(harness.logic.value, isA<AcknowledgingSubmissionState>());
+        expect(harness.data.transcript.entries, hasLength(1));
+        harness.logic.input(
+          const SubmissionAcknowledged(
+            0,
+            CompletionTextDelta('old'),
+            saved: true,
           ),
+        );
+        expect(harness.drain(), isEmpty);
+        harness.logic.input(
+          SubmissionAcknowledged(
+            requested.completionId,
+            const CompletionTextDelta('hello'),
+            saved: true,
+          ),
+        );
+        expect(harness.drain(), [
           isA<AgentTextDelta>().having((event) => event.text, 'text', 'hello'),
         ]);
+        expect(harness.data.transcript.entries, hasLength(1));
         expect(harness.logic.value.runtimeType, StreamingState);
       });
 
@@ -752,7 +767,7 @@ void main() {
       expect(text.blockId, isNot(reasoning.blockId));
       expect(after.blockId, isNot(text.blockId));
       expect(toolCall.toolCall, isA<ToolCallDefault>());
-      expect(toolCall.toolCall.id, matches(RegExp(r'^[0-9a-z]{6}$')));
+      expect(toolCall.toolCall.id, matches(RegExp(r'^[0-9a-f-]{36}_0$')));
       expect(toolCall.toolCall.arguments, {'text': 'hi'});
       expect(needsTools.toolCalls, [toolCall.toolCall]);
       expect(needsTools.entry!.blocks.map((block) => block.runtimeType), [
@@ -768,9 +783,12 @@ void main() {
       expect(harness.logic.value, isA<AtBreakpointState>());
     });
 
-    test('mints a fresh id when the provider reuses one', () {
+    test('qualifies a reused wire ID with the new response', () {
       final harness =
           _Harness.awaitingAdmission(
+              agentConfig: config(
+                tools: [tool('echo')],
+              ).copyWith(responseId: 'attempt'),
               entries: [
                 userEntry('hi'),
                 assistantEntry(
@@ -793,8 +811,7 @@ void main() {
             ..event(const CompletionFinished(CompletionStopReason.toolCalls))
             ..streamEnded();
       final delta = harness.drain().first as AgentToolCallEmitted;
-      expect(delta.toolCall.id, matches(RegExp(r'^[0-9a-z]{6}$')));
-      expect(delta.toolCall.id.compareTo('00zzzz'), greaterThan(0));
+      expect(delta.toolCall.id, 'attempt_0');
     });
 
     test('continues after tool results and ignores stale stream input', () {

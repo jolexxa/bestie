@@ -48,10 +48,23 @@ class DeliveredJobReportMapper extends ClassMapperBase<DeliveredJobReport> {
     'outstanding',
     _$outstanding,
   );
+  static int? _$readableBytes(DeliveredJobReport v) => v.readableBytes;
+  static const Field<DeliveredJobReport, int> _f$readableBytes = Field(
+    'readableBytes',
+    _$readableBytes,
+    opt: true,
+  );
   static bool _$cancelled(DeliveredJobReport v) => v.cancelled;
   static const Field<DeliveredJobReport, bool> _f$cancelled = Field(
     'cancelled',
     _$cancelled,
+    opt: true,
+    def: false,
+  );
+  static bool _$unknown(DeliveredJobReport v) => v.unknown;
+  static const Field<DeliveredJobReport, bool> _f$unknown = Field(
+    'unknown',
+    _$unknown,
     opt: true,
     def: false,
   );
@@ -91,7 +104,9 @@ class DeliveredJobReportMapper extends ClassMapperBase<DeliveredJobReport> {
     #succeeded: _f$succeeded,
     #body: _f$body,
     #outstanding: _f$outstanding,
+    #readableBytes: _f$readableBytes,
     #cancelled: _f$cancelled,
+    #unknown: _f$unknown,
     #contribution: _f$contribution,
     #labelTemplate: _f$labelTemplate,
     #labelArguments: _f$labelArguments,
@@ -105,7 +120,9 @@ class DeliveredJobReportMapper extends ClassMapperBase<DeliveredJobReport> {
       succeeded: data.dec(_f$succeeded),
       body: data.dec(_f$body),
       outstanding: data.dec(_f$outstanding),
+      readableBytes: data.dec(_f$readableBytes),
       cancelled: data.dec(_f$cancelled),
+      unknown: data.dec(_f$unknown),
       contribution: data.dec(_f$contribution),
       labelTemplate: data.dec(_f$labelTemplate),
       labelArguments: data.dec(_f$labelArguments),
@@ -192,7 +209,9 @@ abstract class DeliveredJobReportCopyWith<
     bool? succeeded,
     String? body,
     int? outstanding,
+    int? readableBytes,
     bool? cancelled,
+    bool? unknown,
     Contribution? contribution,
     String? labelTemplate,
     Map<String, Object?>? labelArguments,
@@ -227,7 +246,9 @@ class _DeliveredJobReportCopyWithImpl<$R, $Out>
     bool? succeeded,
     String? body,
     int? outstanding,
+    Object? readableBytes = $none,
     bool? cancelled,
+    bool? unknown,
     Object? contribution = $none,
     String? labelTemplate,
     Map<String, Object?>? labelArguments,
@@ -238,7 +259,9 @@ class _DeliveredJobReportCopyWithImpl<$R, $Out>
       if (succeeded != null) #succeeded: succeeded,
       if (body != null) #body: body,
       if (outstanding != null) #outstanding: outstanding,
+      if (readableBytes != $none) #readableBytes: readableBytes,
       if (cancelled != null) #cancelled: cancelled,
+      if (unknown != null) #unknown: unknown,
       if (contribution != $none) #contribution: contribution,
       if (labelTemplate != null) #labelTemplate: labelTemplate,
       if (labelArguments != null) #labelArguments: labelArguments,
@@ -251,7 +274,9 @@ class _DeliveredJobReportCopyWithImpl<$R, $Out>
     succeeded: data.get(#succeeded, or: $value.succeeded),
     body: data.get(#body, or: $value.body),
     outstanding: data.get(#outstanding, or: $value.outstanding),
+    readableBytes: data.get(#readableBytes, or: $value.readableBytes),
     cancelled: data.get(#cancelled, or: $value.cancelled),
+    unknown: data.get(#unknown, or: $value.unknown),
     contribution: data.get(#contribution, or: $value.contribution),
     labelTemplate: data.get(#labelTemplate, or: $value.labelTemplate),
     labelArguments: data.get(#labelArguments, or: $value.labelArguments),

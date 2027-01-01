@@ -22,8 +22,7 @@ final class AppSessionFailed extends AppSessionResult {
 @model
 final class AppSession extends AppSessionResult {
   AppSession._(
-    this._release,
-    this._producers, {
+    this._resources, {
     required this.agentRepository,
     required this.agentsUseCase,
     required this.sandboxUseCase,
@@ -41,37 +40,16 @@ final class AppSession extends AppSessionResult {
   final String workingDirectory;
   final Map<String, McpStatus> mcpStatus;
 
-  final List<Future<void> Function()> _release;
-  final List<Future<void> Function()> _producers;
-  Future<void>? _stopping;
+  final _SessionResources _resources;
+  saved.ConversationOpened get opening => _resources.opening;
   Future<RuntimeBinding>? _closing;
-  Future<RuntimeBinding> dispose() => _closing ??= _dispose();
+  Future<RuntimeBinding> dispose({bool retainOpening = false}) =>
+      _closing ??= _dispose(retainOpening: retainOpening);
 
-  Future<RuntimeBinding> _dispose() async {
-    await (_stopping ??= _stopProducers());
-    final result = await agentRepository.dispose();
-    if (result is RuntimeBindingFailed) {
-      _closing = null;
-      return result;
-    }
-    await _unwind(_release);
+  Future<RuntimeBinding> _dispose({required bool retainOpening}) async {
+    final result = await _resources.close(retainOpening: retainOpening);
+    if (result is RuntimeBindingFailed) _closing = null;
     return result;
-  }
-
-  Future<void> _stopProducers() async {
-    await agentsUseCase.beginShutdown();
-    agentsUseCase.cancel();
-    await _unwind(_producers);
-  }
-
-  static Future<void> _unwind(List<Future<void> Function()> release) async {
-    for (final close in release.reversed) {
-      try {
-        await close();
-      } on Object catch (error) {
-        Diagnostics.log('session', 'cleanup failed: ${error.runtimeType}');
-      }
-    }
   }
 
   static Future<AppSessionResult> open(
@@ -79,7 +57,9 @@ final class AppSession extends AppSessionResult {
     required String workingDirectory,
     required McpLaunch launch,
     required AppSessionMode mode,
-    AgentSessionData? history,
+    saved.ConversationOpened? reservation,
+    SessionRestored? revision,
+    SessionReplacement? replacement,
     Future<void>? cancelled,
     bool allowUnsandboxedRequests = true,
     GrantScope grantScope = GrantScope.persistent,
@@ -91,9 +71,7 @@ final class AppSession extends AppSessionResult {
     final providerRepository = app.providerRepository;
     final sandboxModel = app.sandboxModel;
     final processHostLocation = app.processHostLocation;
-    final shellUserland = app.shellUserland;
     final editorPath = app.editorPath;
-    final terminalHost = app.terminalHost;
     final hostPlatform = app.hostPlatform;
     final clock = app.clock;
 
@@ -104,9 +82,14 @@ final class AppSession extends AppSessionResult {
       workingDirectory: workingDirectory,
     );
 
-    final release = <Future<void> Function()>[];
-    final producers = <Future<void> Function()>[];
-    AgentRepository? initializing;
+    final opening =
+        reservation ?? await app.reserveConversation(workingDirectory, null);
+    if (opening is! saved.ConversationOpened) {
+      return const AppSessionFailed('Could not reserve a new conversation.');
+    }
+    final resources = _SessionResources(opening);
+    final release = resources.release;
+    final producers = resources.producers;
     AppSession? opened;
     try {
       final connections = McpConnections(
@@ -229,8 +212,12 @@ final class AppSession extends AppSessionResult {
         ),
         toolDefinitions: tools.primary,
         subagentToolDefinitions: tools.subagent,
-        conversationStore: app.conversationStore,
-        history: history,
+        session: AgenticSession(
+          store: opening.store,
+          initial: revision ?? opening.restored,
+        ),
+        images: app.conversationImages,
+        catalog: app.conversationCatalog,
         layout: conversationLayout,
         workingDirectory: workingDirectory,
         subagentSystemPromptBuilder: FixedSubagentSystemPromptBuilder(
@@ -239,7 +226,7 @@ final class AppSession extends AppSessionResult {
         compactionPromptContentBuilder:
             const BestieCompactionPromptContentBuilder(),
       );
-      initializing = agentRepository;
+      resources.repository = agentRepository;
 
       final sandboxUpdates = sandboxContext(
         sandboxRepository.readiness,
@@ -247,6 +234,7 @@ final class AppSession extends AppSessionResult {
       producers.add(sandboxUpdates.cancel);
 
       final agentsUseCase = AgentsUseCase(
+        replacement: replacement,
         approvals: approvals.head,
         voice: switch (mode) {
           AppSessionMode.acp => const VoiceSupport.headless(),
@@ -271,32 +259,20 @@ final class AppSession extends AppSessionResult {
         paths: platform.paths,
       );
       producers.add(agentsUseCase.dispose);
+      resources.admission = agentsUseCase;
 
-      final shellRepository = ShellRepository(
-        host: terminalHost,
-        history: ShellHistoryStore(
-          fileSystem: fileSystem,
-          workingDirectory: workingDirectory,
-        ),
-      );
+      final shellRepository = app.shellRepository(workingDirectory);
       producers.add(shellRepository.dispose);
-
-      final shellEnvironment = ShellEnvironment(
-        userland: shellUserland,
-        hostEnvironment: hostEnvironment,
-        homeDir: platform.homeDir,
-        workingDirectory: workingDirectory,
-      );
 
       final shellUseCase = ShellUseCase(
         allowUnsandboxedRequests: allowUnsandboxedRequests,
         approvals: approvals,
         repository: shellRepository,
-        environment: shellEnvironment,
+        environment: app.shellEnvironment(workingDirectory),
         config: configUseCase,
         configKeys: parameters.shell,
         sandboxes: sandboxRepository,
-        primary: agentRepository.primary,
+        outputs: agentRepository.outputs,
         layout: conversationLayout,
       );
       producers.add(shellUseCase.dispose);
@@ -317,7 +293,7 @@ final class AppSession extends AppSessionResult {
         server: app.builtInServerRepository,
         platform: app.platformRepository,
         agents: agentRepository,
-        primary: agentRepository.primary,
+        outputs: agentRepository.outputs,
         records: toolRecordRepository,
         layout: conversationLayout,
         responders: routes,
@@ -327,8 +303,7 @@ final class AppSession extends AppSessionResult {
       producers.add(toolsUseCase.dispose);
 
       return opened = AppSession._(
-        release,
-        producers,
+        resources,
         mcpStatus: report,
         agentRepository: agentRepository,
         agentsUseCase: agentsUseCase,
@@ -338,11 +313,51 @@ final class AppSession extends AppSessionResult {
         workingDirectory: workingDirectory,
       );
     } finally {
-      if (opened == null) {
-        await _unwind(producers);
-        await initializing?.dispose();
-        await _unwind(release);
+      if (opened == null && await resources.close() is RuntimeBindingFailed) {
+        app._pendingCleanup.add(resources);
       }
+    }
+  }
+}
+
+/// Retains each obligation until its producer acknowledges release. A retry
+/// resumes at the unfinished operation, also for a partially started session.
+final class _SessionResources {
+  _SessionResources(this.opening);
+
+  final saved.ConversationOpened opening;
+  final producers = <Future<void> Function()>[];
+  final release = <Future<void> Function()>[];
+  AgentRepository? repository;
+  AgentsUseCase? admission;
+
+  Future<RuntimeBinding> close({bool retainOpening = false}) async {
+    try {
+      final agents = admission;
+      if (agents != null) {
+        await agents.beginShutdown();
+        agents.cancel();
+        admission = null;
+      }
+      await _drain(producers);
+      final result = await repository?.dispose();
+      if (result is RuntimeBindingFailed) return result;
+      repository = null;
+      await _drain(release);
+      if (!retainOpening && opening.close() is saved.ConversationCloseFailed) {
+        return const RuntimeBindingFailed(AgentRuntimeRejectionReason.busy);
+      }
+      return const RuntimeDetached();
+    } on Object catch (error) {
+      Diagnostics.log('session', 'cleanup failed: ${error.runtimeType}');
+      return const RuntimeBindingFailed(AgentRuntimeRejectionReason.busy);
+    }
+  }
+
+  static Future<void> _drain(List<Future<void> Function()> stack) async {
+    while (stack.isNotEmpty) {
+      await stack.last();
+      stack.removeLast();
     }
   }
 }

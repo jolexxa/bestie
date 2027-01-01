@@ -1,14 +1,17 @@
 import 'dart:async';
 
-import 'package:agent_repository/agent_repository.dart';
+import 'package:agent_repository/src/agent/agent_configuration.dart';
 import 'package:agent_runtime_protocol/agent_runtime_protocol.dart';
+import 'package:agentic_session/agentic_session.dart';
+import 'package:agentic_session/testing.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
+import 'package:conversation_store/conversation_store.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:path/path.dart' as p;
 import 'package:prompt_builder/prompt_builder.dart';
 import 'package:tool_protocol/tool_protocol.dart';
 
-// ── Mocks ─────────────────────────────────────────────────
+export 'package:agentic_session/testing.dart';
 
 class MockAgentRuntime extends Mock implements AgentRuntime {
   MockAgentRuntime() {
@@ -41,34 +44,34 @@ final class FixedCompactionPromptContentBuilder
   }) => content;
 }
 
-/// Shared compaction prompt content for session/repository tests.
-const testCompactionPromptContent = CompactionPromptContent(
-  instruction: 'summarize',
-  prefill: '## Goal\n',
-  format: 'use this format',
-);
-
 class MockAgent extends Mock implements Agent {}
 
 class MockCompactionPromptContentBuilder extends Mock
     implements CompactionPromptContentBuilder {}
 
-class MockPendingToolCalls extends Mock implements PendingToolCalls {}
+class MockConversationStore extends Mock implements ConversationStore {
+  MockConversationStore() {
+    when(
+      () => commit(any()),
+    ).thenAnswer((_) async => const Committed());
+  }
+}
 
-/// What an agent is offered.
-ToolDefinitions offering([List<ToolDefinition> definitions = const []]) =>
-    ToolDefinitions(definitions);
+class MockSnapshotReader extends Mock implements SnapshotReader {}
 
-class MockConversationStore extends Mock implements ConversationStore {}
+class MockConversationImages extends Mock implements ConversationImages {
+  MockConversationImages() {
+    when(() => reader(any())).thenReturn(MockSnapshotReader());
+  }
+}
+
+class MockConversationCatalog extends Mock implements ConversationCatalog {}
 
 /// Where sessions and tool output land in session and repository tests.
 final testLayout = ConversationLayout(
   conversationsDir: '/conversations',
   path: p.posix,
 );
-
-const agentHandle = AgentHandle(id: 'primary', kind: AgentKind.primary);
-const subagentHandle = AgentHandle(id: 'subagent', kind: AgentKind.subagent);
 
 void registerFallbacks() {
   registerFallbackValue(emptyTranscript());
@@ -93,129 +96,27 @@ void registerFallbacks() {
   registerFallbackValue(
     const ToolCallSucceeded(callId: 'x', toolName: 'x', content: ''),
   );
-  registerFallbackValue(fallbackData());
+  final root = restoredSession();
+  registerFallbackValue(
+    SessionChange(
+      session: root.session,
+      revision: root.revision,
+      updatedAt: root.updatedAt,
+    ),
+  );
   registerFallbackValue(testCompactionPromptContent);
   registerFallbackValue(const <JobRunningInBackground>[]);
 }
 
-// ── Transcript builders ───────────────────────────────────
+AgenticSession openTestSession(
+  MockConversationStore store, {
+  SessionRestored? initial,
+}) => AgenticSession(store: store, initial: initial ?? restoredSession());
 
-Transcript emptyTranscript() =>
-    Transcript(id: TranscriptId.v7(), revision: 1, entries: const []);
-
-Transcript ts(List<TranscriptEntry> entries) => Transcript(
-  id: TranscriptId.v7(),
-  revision: entries.length,
-  entries: entries,
-);
-
-TranscriptEntry userTE(String text) => TranscriptEntry(
-  id: TranscriptEntryId.v7(),
-  role: Role.user,
-  blocks: [TranscriptParagraphBlock(id: TranscriptBlockId.v7(), text: text)],
-);
-
-TranscriptEntry asstTE(String text) => TranscriptEntry(
-  id: TranscriptEntryId.v7(),
-  role: Role.assistant,
-  blocks: [TranscriptParagraphBlock(id: TranscriptBlockId.v7(), text: text)],
-);
-
-TranscriptEntry toolCallTE(String callId, {String name = 'bash'}) =>
-    TranscriptEntry(
-      id: TranscriptEntryId.v7(),
-      role: Role.assistant,
-      blocks: [
-        TranscriptToolCallBlock(
-          id: TranscriptBlockId.v7(),
-          stat: BlockStat(
-            startedAt: DateTime.utc(2026),
-            endedAt: DateTime.utc(2026),
-          ),
-          toolCall: ToolCallDefault(
-            id: callId,
-            name: name,
-            arguments: const {},
-          ),
-        ),
-      ],
-    );
-
-TranscriptEntry toolResultTE(String callId, {String name = 'bash'}) =>
-    TranscriptEntry(
-      id: TranscriptEntryId.v7(),
-      role: Role.tool,
-      blocks: [
-        TranscriptToolCallResponseBlock(
-          id: TranscriptBlockId.v7(),
-          response: ToolCallSucceeded(
-            callId: callId,
-            toolName: name,
-            content: 'still running',
-          ),
-        ),
-      ],
-    );
-
-TranscriptEntry summaryTE(String text) => TranscriptEntry(
-  id: TranscriptEntryId.v7(),
-  role: Role.system,
-  blocks: [TranscriptSummaryBlock(id: TranscriptBlockId.v7(), text: text)],
-);
-
-// ── Persisted entry builders ──────────────────────────────
-
-var _eid = 0;
-String nextEid() => 'e${_eid++}';
-
-MessageEntry msgUser(String text, {int responseId = 1}) => MessageEntry(
-  id: nextEid(),
-  timestamp: DateTime.utc(2025),
-  responseId: responseId,
-  entry: userTE(text),
-);
-
-MessageEntry msgAsst(String text, {int responseId = 1}) => MessageEntry(
-  id: nextEid(),
-  timestamp: DateTime.utc(2025),
-  responseId: responseId,
-  entry: asstTE(text),
-);
-
-JobReport jobReport(String callId) => JobReport(
-  conversationId: 'conversation',
-  agentId: primaryAgentSessionId,
-  callId: callId,
-  toolName: 'bash',
-  arguments: const {},
-  outcome: const JobSucceeded('done'),
-  outstanding: 0,
-);
-
-DeliveredJobReport deliveredReport(String callId) =>
-    DeliveredJobReport.fromJobReport(jobReport(callId));
-
-AgentSessionData data(
-  List<ConversationEntry> entries, {
-  String id = '101',
-  String agentId = primaryAgentSessionId,
-}) => AgentSessionData(
-  conversationId: id,
-  agentId: agentId,
-  workingDirectory: '/elsewhere',
-  createdAt: DateTime.utc(2025),
-  updatedAt: DateTime.utc(2025),
-  entries: entries,
-);
-
-AgentSessionData fallbackData() => AgentSessionData(
-  conversationId: 'x',
-  agentId: primaryAgentSessionId,
-  workingDirectory: '/work',
-  createdAt: DateTime.utc(2025),
-  updatedAt: DateTime.utc(2025),
-  entries: const [],
-);
+Iterable<ConversationEntry> committedEntries(MockConversationStore store) =>
+    verify(
+      () => store.commit(captureAny()),
+    ).captured.cast<SessionChange>().expand((change) => change.entries.values);
 
 // ── View helpers ──────────────────────────────────────────
 
@@ -223,96 +124,6 @@ List<MessageTimelineItem> rowsOf(List<TimelineItem> items) => [
   for (final item in items)
     if (item is MessageTimelineItem) item,
 ];
-
-/// The committed assistant transcript entry in [session]'s transcript.
-TranscriptEntry committedAssistant(AgentSession session) => session
-    .transcript
-    .entries
-    .whereType<MessageEntry>()
-    .map((message) => message.entry)
-    .firstWhere((entry) => entry.role == Role.assistant);
-
-// ── Event builders ────────────────────────────────────────
-//
-// The runtime streams a growing assistant entry with stable entry/block
-// ids; deltas sharing an id coalesce into one block in the mirror.
-
-final asstEntryId = TranscriptEntryId.v7();
-final textBlockId = TranscriptBlockId.v7();
-final reasoningBlockId = TranscriptBlockId.v7();
-
-/// The runtime announcing a turn over [transcript] — what it was handed to
-/// run, which it mirrors back verbatim.
-AgentStarted started({
-  AgentHandle agent = agentHandle,
-  Transcript? transcript,
-}) => AgentStarted(
-  timestamp: DateTime.utc(2025),
-  agent: agent,
-  transcript: transcript ?? emptyTranscript(),
-);
-
-AgentTextDelta text(String value, {AgentHandle agent = agentHandle}) =>
-    AgentTextDelta(
-      timestamp: DateTime.utc(2025),
-      agent: agent,
-      entryId: asstEntryId,
-      blockId: textBlockId,
-      text: value,
-    );
-
-AgentReasoningDelta reasoning(String value) => AgentReasoningDelta(
-  timestamp: DateTime.utc(2025),
-  agent: agentHandle,
-  entryId: asstEntryId,
-  blockId: reasoningBlockId,
-  text: value,
-);
-
-AgentToolResponseApplied resultApplied(ToolCallResponse response) =>
-    AgentToolResponseApplied(
-      timestamp: DateTime.utc(2025),
-      agent: agentHandle,
-      entryId: TranscriptEntryId.v7(),
-      blockId: TranscriptBlockId.v7(),
-      response: response,
-    );
-
-AgentPrefillProgress prefill({required int completed, required int total}) =>
-    AgentPrefillProgress(
-      timestamp: DateTime.utc(2025),
-      agent: agentHandle,
-      completed: completed,
-      total: total,
-    );
-
-AgentCompactionStarted compactionStarted({
-  int tokensBefore = 1000,
-  int compactAt = 800,
-  int contextSize = 2048,
-}) => AgentCompactionStarted(
-  timestamp: DateTime.utc(2025),
-  agent: agentHandle,
-  tokensBefore: tokensBefore,
-  compactAt: compactAt,
-  contextSize: contextSize,
-);
-
-AgentCompactionSucceeded compaction(String summary) {
-  return AgentCompactionSucceeded(summary: summary, tokensAfter: 1);
-}
-
-ModelSnapshot modelSnapshot({
-  String modelId = 'model-a',
-  int contextSize = 4096,
-  ModelCardPhase phase = ModelCardPhase.loading,
-}) => ModelSnapshot(
-  modelId: modelId,
-  displayName: 'Model A',
-  contextSize: contextSize,
-  provider: 'OpenRouter',
-  phase: phase,
-);
 
 Future<void> pump([int times = 4]) async {
   for (var i = 0; i < times; i++) {

@@ -12,31 +12,43 @@ void main() {
     expect(layout.conversationDir('c-1'), '/home/j/.bestie/conversations/c-1');
     expect(
       layout.imagesDir('c-1'),
-      '/home/j/.bestie/conversations/c-1/.images',
-    );
-  });
-
-  test('an agent is a directory under its conversation', () {
-    expect(
-      layout.agentDir('c-1', 'sub-1'),
-      '/home/j/.bestie/conversations/c-1/sub-1',
+      '/home/j/.bestie/conversations/c-1/images',
     );
   });
 
   test('tool output lands under the agent that made the call', () {
     expect(
       layout.toolOutput(
-        conversationId: 'c-1',
-        agentId: 'sub-1',
-        callId: 'call-9',
+        const ToolCallIdentity(
+          conversationId: 'c-1',
+          agentId: 'sub-1',
+          responseId: 'r',
+          callId: 'call-9',
+        ),
       ),
-      '/home/j/.bestie/conversations/c-1/sub-1/tools/call-9',
+      '/home/j/.bestie/conversations/c-1/agents/sub-1/r/tools/call-9/output',
+    );
+  });
+
+  test('each scope stays inside one path segment', () {
+    const origin = ToolCallIdentity(
+      conversationId: 'c-1',
+      agentId: 'worker:1',
+      responseId: '..',
+      callId: '../peer',
+    );
+    expect(
+      layout.toolOutput(origin),
+      '/home/j/.bestie/conversations/c-1/agents/worker%3A1/'
+      '%2E%2E/tools/%2E%2E%2Fpeer/output',
     );
   });
 
   test('knows what lies under the conversations', () {
     expect(
-      layout.contains('/home/j/.bestie/conversations/c-1/sub-1/tools/call-9'),
+      layout.contains(
+        '/home/j/.bestie/conversations/c-1/agents/sub-1/r/tools/call-9/output',
+      ),
       isTrue,
     );
     expect(layout.contains('/home/j/.bestie/conversations'), isFalse);
@@ -52,11 +64,14 @@ void main() {
 
     expect(
       windows.toolOutput(
-        conversationId: 'c-1',
-        agentId: 'primary',
-        callId: 'call-1',
+        const ToolCallIdentity(
+          conversationId: 'c-1',
+          agentId: 'primary',
+          responseId: 'r',
+          callId: 'call-1',
+        ),
       ),
-      r'C:\Users\j\.bestie\conversations\c-1\primary\tools\call-1',
+      r'C:\Users\j\.bestie\conversations\c-1\agents\primary\r\tools\call-1\output',
     );
     expect(windows.contains(r'C:\Users\j\.bestie\conversations\c-1'), isTrue);
   });

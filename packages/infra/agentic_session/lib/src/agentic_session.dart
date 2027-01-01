@@ -5,10 +5,13 @@ import 'package:agentic_session/src/storage/session_writer.dart';
 import 'package:clock/clock.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:rxdart/rxdart.dart';
+import 'package:tool_protocol/tool_protocol.dart'
+    show ToolOutput, ToolOutputAccess;
 import 'package:uuid/uuid.dart';
 
 part 'rewind.dart';
 part 'turn.dart';
+part 'outputs.dart';
 
 /// Coordinates one open instance. A saved session can be opened many times.
 final class AgenticSession {
@@ -23,6 +26,8 @@ final class AgenticSession {
   final SessionWriter _writer;
   final Uuid _ids;
   final String openId;
+  late final _outputs = _Outputs(this);
+  ToolOutputAccess get outputs => _outputs;
   final _transcripts = <String, TranscriptId>{};
   final _live = <String, LiveReservation>{};
   final _revoked = <String>{};
@@ -38,13 +43,87 @@ final class AgenticSession {
   String _newId() => _ids.v7();
 
   AgentJournal? history(String agentId) =>
-      _revision.positions.containsKey(agentId)
-      ? AgentJournal(
-          selected.value,
-          agentId,
-          _transcripts.putIfAbsent(agentId, () => TranscriptId(_ids.v7obj())),
+      _revision.positions.containsKey(agentId) ? journal(agentId) : null;
+
+  AgentJournal journal(String agentId) => AgentJournal(
+    selected.value,
+    agentId,
+    _transcripts.putIfAbsent(agentId, () => TranscriptId(_ids.v7obj())),
+  );
+
+  Future<void> get settled => _writer.settled;
+
+  ValueStream<bool> get needsSave => _writer.blocked;
+
+  Future<CommitResult> receipt(
+    String agentId,
+    Future<CommitResult> write,
+  ) async => _writer.waitForReceipt(agentId, await write);
+
+  Future<bool> retryPending() async {
+    if (_writer.paused) await reconcile();
+    if (_writer.paused) return false;
+    for (final id in failedWriteIds) {
+      if (await retrySave(id) is! Committed) return false;
+    }
+    return !hasOutstandingWrites;
+  }
+
+  Future<CommitResult> annotate(String agentId, ConversationEntry row) =>
+      canDispatch
+      ? _writer.annotate(
+          id: _newId(),
+          operationId: _newId(),
+          agentId: agentId,
+          row: row,
         )
-      : null;
+      : Future.value(const WriteConflict());
+
+  Future<CommitResult> deliver(
+    String recipient, {
+    AgentMessage? message,
+    DeliveredJobReport? report,
+    String? producerId,
+  }) {
+    final sender = message?.from ?? recipient;
+    final producer =
+        producerId ??
+        (report == null ? null : _writer.result(report.callId)?.id) ??
+        _revision.positions[sender]?.id ??
+        _revision.positions[recipient]?.id;
+    if (!canDispatch || (message == null) == (report == null)) {
+      return Future.value(const WriteConflict());
+    }
+    final operations = <HistoryOperation>[];
+    final origin = producer ?? _newId();
+    if (producer == null) {
+      operations.add(
+        PositionChanged(
+          id: origin,
+          agentId: primaryId,
+          previousId: _revision.positions[primaryId]?.id,
+        ),
+      );
+    }
+    operations.add(
+      message != null
+          ? MessageDelivery(
+              id: _newId(),
+              agentId: sender,
+              producerId: origin,
+              recipientId: recipient,
+              message: message,
+            )
+          : ReportDelivery(
+              id: _newId(),
+              agentId: sender,
+              producerId: origin,
+              recipientId: recipient,
+              report: report!,
+            ),
+    );
+    return _writer.append(id: _newId(), operations: operations);
+  }
 
   /// Register synchronously before the host starts external work.
   bool register(LiveReservation work) {
@@ -90,6 +169,7 @@ final class AgenticSession {
     _closed = true;
     await _writer.settled;
     if (hasOutstandingWrites || _live.isNotEmpty) return false;
+    await _outputs.dispose();
     await _writer.dispose();
     return true;
   }

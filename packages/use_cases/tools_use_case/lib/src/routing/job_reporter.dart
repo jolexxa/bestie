@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:intentions/intentions.dart';
 import 'package:rxdart/rxdart.dart';
 import 'package:tool_protocol/tool_protocol.dart';
+import 'package:tools_use_case/src/records/tool_record_index.dart';
 import 'package:tools_use_case/src/routing/job_manager.dart';
 import 'package:tools_use_case/src/tools_use_case.dart';
 
@@ -12,7 +13,13 @@ import 'package:tools_use_case/src/tools_use_case.dart';
 /// waiting on, so it goes straight back to whoever made that call.
 @PartOf(ToolsUseCase)
 final class JobReporter {
-  JobReporter({required ToolRequester requester}) : _requester = requester;
+  JobReporter({
+    required ToolRequester requester,
+    required ToolRecordIndex records,
+  }) : _requester = requester,
+       _records = records;
+
+  final ToolRecordIndex _records;
 
   final ToolRequester _requester;
   final _held = BehaviorSubject<Map<String, List<JobEntry>>>.seeded(const {});
@@ -40,6 +47,10 @@ final class JobReporter {
   /// Delivers [entry]'s outcome once it settles.
   Future<void> _reportWhenSettled(JobEntry entry) async {
     final outcome = await entry.job.settled;
+    final bytes =
+        entry.call.name == 'bash' || outcome.contribution is RecordContribution
+        ? await _records.extent(entry.identity)
+        : null;
     final remaining = [
       for (final held in _held.value[entry.agentId] ?? const <JobEntry>[])
         if (!identical(held, entry)) held,
@@ -57,6 +68,7 @@ final class JobReporter {
         arguments: entry.call.arguments,
         outcome: outcome,
         outstanding: remaining.length,
+        readableBytes: bytes,
       ),
     );
   }

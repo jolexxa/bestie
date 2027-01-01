@@ -1,5 +1,5 @@
-import 'package:agent_repository/src/turn/tool_label_denormalizer.dart';
 import 'package:agent_runtime_protocol/agent_runtime_protocol.dart';
+import 'package:agentic_session/agentic_session.dart';
 import 'package:test/test.dart';
 
 const _definition = ToolDefinition(

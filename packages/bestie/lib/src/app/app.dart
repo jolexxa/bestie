@@ -5,6 +5,7 @@ import 'package:bestie/src/app/app_context.dart';
 import 'package:bestie/src/app/app_theme_provider.dart';
 import 'package:bestie/src/app/router/router_component.dart';
 import 'package:bestie/src/common/theme_effects/theme_effects_scope.dart';
+import 'package:bestie_chat_view/bestie_chat_view.dart';
 import 'package:bestie_ui/bestie_ui.dart';
 import 'package:blocterm/blocterm.dart';
 import 'package:config_protocol/config_protocol.dart';
@@ -25,25 +26,14 @@ Future<void> runBestieApp(
         RepositoryProvider.value(value: deps.appUseCase),
         RepositoryProvider.value(value: deps.mascotUseCase),
         RepositoryProvider.value(value: deps.app.terminalHost),
-        RepositoryProvider.value(value: deps.session.shellUseCase),
+        RepositoryProvider.value(value: deps.workspace),
         RepositoryProvider.value(value: deps.app.configUseCase),
         RepositoryProvider.value(value: deps.app.configKeys.app),
         RepositoryProvider.value(value: deps.app.configLayout),
         RepositoryProvider.value(value: deps.appInfo),
         RepositoryProvider.value(value: deps.credits),
-        RepositoryProvider.value(value: deps.providerUseCase),
-        RepositoryProvider<Map<String, ConfigCollectionEditor>>.value(
-          value: Map.unmodifiable({
-            deps.mcpConfigUseCase.collectionId: deps.mcpConfigUseCase,
-            deps.providerUseCase.collectionId: deps.providerUseCase,
-          }),
-        ),
-        RepositoryProvider.value(value: deps.session.agentsUseCase),
-        RepositoryProvider.value(value: deps.session.sandboxUseCase),
-        RepositoryProvider.value(value: deps.session.toolsUseCase),
-        RepositoryProvider.value(value: deps.commandsUseCase),
       ],
-      child: const BestieApp(),
+      child: BestieApp(deps: deps),
     ),
     backend: backend,
   );
@@ -51,7 +41,8 @@ Future<void> runBestieApp(
 
 @view
 class BestieApp extends StatefulComponent {
-  const BestieApp({super.key});
+  const BestieApp({required this.deps, super.key});
+  final TuiContext deps;
 
   @override
   State<BestieApp> createState() => _BestieAppState();
@@ -59,10 +50,17 @@ class BestieApp extends StatefulComponent {
 
 class _BestieAppState extends State<BestieApp> {
   StreamSubscription<int>? _exitSub;
+  late final StreamSubscription<TuiSessionState> _sessions;
+  late TuiSessionState _state;
 
   @override
   void initState() {
     super.initState();
+    _state = component.deps.sessions.value;
+    _sessions = component.deps.sessions.listen((value) {
+      if (identical(value, _state)) return;
+      setState(() => _state = value);
+    });
     final environment = RepositoryProvider.of<AppTerminalEnvironmentUseCase>(
       context,
     )..reassertInputCapture();
@@ -76,18 +74,52 @@ class _BestieAppState extends State<BestieApp> {
   @override
   void dispose() {
     unawaited(_exitSub?.cancel());
+    unawaited(_sessions.cancel());
     super.dispose();
   }
 
   @override
   Component build(BuildContext context) {
-    return const AppThemeProvider(
+    return AppThemeProvider(
       child: SizeClassProvider(
         child: Directionality(
           direction: TextDirection.ltr,
-          child: ThemeEffectsScope(child: Router()),
+          child: ThemeEffectsScope(
+            child: ShellWorkspaceScope(child: _sessionContent()),
+          ),
         ),
       ),
     );
   }
+
+  Component _sessionContent() => switch (_state) {
+    TuiOpening() => const Center(child: Text('Opening conversation…')),
+    final TuiUnavailable failure => Focusable(
+      focused: true,
+      onKeyEvent: (event) {
+        if (event.logicalKey != LogicalKey.enter) return false;
+        unawaited(component.deps.retry(failure));
+        return true;
+      },
+      child: Center(child: Text('${failure.reason} Press Enter to retry.')),
+    ),
+    final TuiSession graph => MultiRepositoryProvider(
+      key: ValueKey(graph.openId),
+      providers: [
+        RepositoryProvider.value(value: graph.session.shellUseCase),
+        RepositoryProvider.value(value: graph.providerUseCase),
+        RepositoryProvider<Map<String, ConfigCollectionEditor>>.value(
+          value: Map.unmodifiable({
+            graph.mcpConfigUseCase.collectionId: graph.mcpConfigUseCase,
+            graph.providerUseCase.collectionId: graph.providerUseCase,
+          }),
+        ),
+        RepositoryProvider.value(value: graph.session.agentsUseCase),
+        RepositoryProvider.value(value: graph.session.sandboxUseCase),
+        RepositoryProvider.value(value: graph.session.toolsUseCase),
+        RepositoryProvider.value(value: graph.commandsUseCase),
+      ],
+      child: const Router(),
+    ),
+  };
 }

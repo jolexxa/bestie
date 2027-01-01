@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:agent_repository/agent_repository.dart';
 import 'package:agentic_terminal/agentic_terminal.dart';
 import 'package:bestie_platform_abstractions/bestie_platform_abstractions.dart';
 import 'package:command_protocol/command_protocol.dart';
@@ -21,42 +20,7 @@ import 'package:tool_protocol/tool_protocol.dart';
 
 class _MockShellRepository extends Mock implements ShellRepository {}
 
-class _MockAgentSession extends Mock implements AgentSession {}
-
-class _MockAgentTranscript extends Mock implements AgentTranscript {}
-
-const _idle = ConversationIdle(
-  timeline: ConversationTimeline.empty,
-  conversationPhase: ConversationPhase.idle,
-);
-
-/// A transcript in which the primary made one `bash` call per id in
-/// [bashCalls], oldest first.
-Transcript _transcriptOf({List<String> bashCalls = const []}) => Transcript(
-  id: TranscriptId.v7(),
-  revision: 1,
-  entries: [
-    for (final callId in bashCalls)
-      TranscriptEntry(
-        id: TranscriptEntryId.v7(),
-        role: Role.assistant,
-        blocks: [
-          TranscriptToolCallBlock(
-            id: TranscriptBlockId.v7(),
-            stat: BlockStat(
-              startedAt: DateTime.utc(2026),
-              endedAt: DateTime.utc(2026),
-            ),
-            toolCall: ToolCallDefault(
-              id: callId,
-              name: bashName,
-              arguments: const {},
-            ),
-          ),
-        ],
-      ),
-  ],
-);
+class _Outputs extends Mock implements ToolOutputAccess {}
 
 final _layout = ConversationLayout(conversationsDir: '/out', path: p.posix);
 
@@ -66,9 +30,12 @@ String _outputPath(
   String agentId = 'agent-1',
   String conversationId = 'conversation-1',
 }) => _layout.toolOutput(
-  conversationId: conversationId,
-  agentId: agentId,
-  callId: callId,
+  ToolCallIdentity(
+    conversationId: conversationId,
+    agentId: agentId,
+    responseId: 'r',
+    callId: callId,
+  ),
 );
 
 class _MockTerminalHost extends Mock implements TerminalHost {}
@@ -202,12 +169,10 @@ void main() {
   late _MockShellRepository repository;
   late _MockSandboxRepository sandboxes;
   late ApprovalRepository approvals;
-  late _MockAgentSession primary;
-  late _MockAgentTranscript transcript;
-
-  /// The primary's conversation as the agent repository reports it moving.
-  late StreamController<ConversationState> states;
+  late _Outputs outputs;
   late String conversation;
+  late Set<String> running;
+  late Set<String> revoked;
 
   /// Where reaped shells have left their records, which is what makes a call
   /// readable once its shell is gone.
@@ -253,16 +218,40 @@ void main() {
     sandboxes = _MockSandboxRepository();
     approvals = ApprovalRepository();
     addTearDown(approvals.dispose);
-    primary = _MockAgentSession();
-    transcript = _MockAgentTranscript();
-    states = StreamController<ConversationState>.broadcast();
+    outputs = _Outputs();
     conversation = 'conversation-1';
+    running = {};
+    revoked = {};
     onDisk = {};
     extentOf = (path) => onDisk.contains(path) ? stored.body.text.length : null;
-    when(() => primary.transcript).thenReturn(transcript);
-    when(() => primary.stream).thenAnswer((_) => states.stream);
-    when(() => transcript.conversationId).thenAnswer((_) => conversation);
-    when(() => transcript.transcript).thenReturn(_transcriptOf());
+    ToolOutput? selected(Invocation invocation) {
+      final args = invocation.positionalArguments.cast<String>();
+      final identity = ToolCallIdentity(
+        conversationId: conversation,
+        agentId: args.first,
+        responseId: 'r',
+        callId: args.last,
+      );
+      final path = _layout.toolOutput(identity);
+      if (revoked.contains(args.last) ||
+          !running.contains(path) && !onDisk.contains(path)) {
+        return null;
+      }
+      return ToolOutput(
+        identity: identity,
+        toolName: bashName,
+        evidenceId: 'evidence-${args.last}',
+        readableBytes: extentOf(path),
+      );
+    }
+
+    when(() => outputs.newest).thenReturn([]);
+    when(
+      () => outputs.lookup(any(), any(), reader: any(named: 'reader')),
+    ).thenAnswer(selected);
+    when(() => outputs.watch(any(), any())).thenAnswer(
+      (invocation) => Stream.value(selected(invocation)),
+    );
     when(() => repository.historyExtent(any())).thenAnswer(
       (invocation) async =>
           extentOf(invocation.positionalArguments.single as String),
@@ -279,16 +268,19 @@ void main() {
     ).thenAnswer((_) => const Stream.empty());
   });
 
-  tearDown(() => states.close());
-
-  /// Moves the primary into conversation [id], whose bash calls so far are
-  /// [bashCalls], newest first.
   void enter(String id, {List<String> bashCalls = const []}) {
     conversation = id;
-    when(
-      () => transcript.transcript,
-    ).thenReturn(_transcriptOf(bashCalls: bashCalls.reversed.toList()));
-    states.add(_idle);
+    final newest = <ToolOutput>[];
+    for (final callId in bashCalls) {
+      final path = _outputPath(
+        callId,
+        agentId: primaryAgentSessionId,
+        conversationId: id,
+      );
+      onDisk.add(path);
+      newest.add(outputs.lookup(primaryAgentSessionId, callId)!);
+    }
+    when(() => outputs.newest).thenReturn(newest);
   }
 
   ShellUseCase useCaseWith({
@@ -306,9 +298,20 @@ void main() {
     sandboxes: sandboxes,
     approvals: approvals,
     allowUnsandboxedRequests: allowOutside,
-    primary: primary,
+    outputs: outputs,
     layout: _layout,
   );
+
+  WorkspaceShellUseCase workspace({int scrollbackMbValue = 32}) =>
+      WorkspaceShellUseCase(
+        repository: repository,
+        environment: environment,
+        config: _StubConfig(
+          scrollbackMb: scrollbackMbValue,
+          inspectorHistory: 8,
+        ),
+        configKeys: shellConfigKeys,
+      );
 
   ShellSessionRequest openedRequest() =>
       verify(() => repository.open(captureAny())).captured.single
@@ -355,7 +358,10 @@ void main() {
     void reap() {
       if (ending.isCompleted) return;
       final path = recordingAt;
-      if (path != null) onDisk.add(path);
+      if (path != null) {
+        running.remove(path);
+        onDisk.add(path);
+      }
       ending.complete(
         SingleUseShellEnd(page: stored, replay: handover, released: released),
       );
@@ -371,6 +377,7 @@ void main() {
     ).thenAnswer((invocation) async {
       recordingAt =
           (invocation.namedArguments[#recording] as ShellRecording).path;
+      running.add(recordingAt!);
       return session;
     });
     when(() => repository.close(id)).thenAnswer((_) async {
@@ -385,6 +392,7 @@ void main() {
     when(
       () => repository.recordedShellFor(
         any(),
+        readableBytes: any(named: 'readableBytes'),
         rows: any(named: 'rows'),
         cols: any(named: 'cols'),
         scrollbackBytes: any(named: 'scrollbackBytes'),
@@ -395,6 +403,7 @@ void main() {
   void expectNoParse() => verifyNever(
     () => repository.recordedShellFor(
       any(),
+      readableBytes: any(named: 'readableBytes'),
       rows: any(named: 'rows'),
       cols: any(named: 'cols'),
       scrollbackBytes: any(named: 'scrollbackBytes'),
@@ -405,6 +414,7 @@ void main() {
   List<String> parsedPaths() => verify(
     () => repository.recordedShellFor(
       captureAny(),
+      readableBytes: any(named: 'readableBytes'),
       rows: any(named: 'rows'),
       cols: any(named: 'cols'),
       scrollbackBytes: any(named: 'scrollbackBytes'),
@@ -426,7 +436,7 @@ void main() {
 
   group('openUserShell', () {
     test('opens a user shell at the size it was given', () {
-      useCaseWith().openUserShell(rows: 40, cols: 120);
+      workspace().openUserShell(rows: 40, cols: 120);
 
       final request = openedRequest();
       expect(request.rows, 40);
@@ -438,13 +448,13 @@ void main() {
       final session = interactiveShell();
       when(() => repository.open(any())).thenReturn(session);
 
-      expect(useCaseWith().openUserShell(rows: 1, cols: 1), same(session));
+      expect(workspace().openUserShell(rows: 1, cols: 1), same(session));
     });
   });
 
   group('scrollback', () {
     test('reads the configured value rather than a baked-in one', () {
-      useCaseWith(scrollbackMbValue: 250).openUserShell(rows: 24, cols: 80);
+      workspace(scrollbackMbValue: 250).openUserShell(rows: 24, cols: 80);
 
       expect(openedRequest().scrollbackBytes, 250 << 20);
     });
@@ -452,8 +462,8 @@ void main() {
     test('re-reads it for each session, so a change takes effect', () {
       // Changing the setting applies to shells opened afterwards, which
       // only holds if nothing cached the first answer.
-      useCaseWith(scrollbackMbValue: 100).openUserShell(rows: 24, cols: 80);
-      useCaseWith(scrollbackMbValue: 900).openUserShell(rows: 24, cols: 80);
+      workspace(scrollbackMbValue: 100).openUserShell(rows: 24, cols: 80);
+      workspace(scrollbackMbValue: 900).openUserShell(rows: 24, cols: 80);
 
       final requests = verify(
         () => repository.open(captureAny()),
@@ -490,7 +500,7 @@ void main() {
     test('userShells keeps only the shells the user drives', () {
       when(() => repository.sessions).thenReturn(const [user, agent]);
 
-      expect(useCaseWith().userShells, [user]);
+      expect(workspace().userShells, [user]);
     });
 
     test('userShellsStream filters each published roster', () {
@@ -498,19 +508,19 @@ void main() {
         () => repository.sessionsStream,
       ).thenAnswer((_) => Stream.value(const [agent, user]));
 
-      expect(useCaseWith().userShellsStream, emits([user]));
+      expect(workspace().userShellsStream, emits([user]));
     });
 
     test('resolves a session through the repository', () {
       final session = interactiveShell();
       when(() => repository.sessionFor('shell:0')).thenReturn(session);
 
-      expect(useCaseWith().sessionFor('shell:0'), same(session));
+      expect(workspace().sessionFor('shell:0'), same(session));
     });
   });
 
   test('closes through the repository', () async {
-    await useCaseWith().close('shell:0');
+    await workspace().close('shell:0');
 
     verify(() => repository.close('shell:0')).called(1);
   });
@@ -524,7 +534,7 @@ void main() {
       kind: ShellSessionKind.interactive,
     );
 
-    Command command(ShellUseCase useCase) =>
+    Command command(WorkspaceShellUseCase useCase) =>
         useCase.commands.firstWhere((c) => c.id == 'shell.closeTerminal');
 
     Future<Availability> firstGate(Command command) async {
@@ -536,7 +546,7 @@ void main() {
     }
 
     test('is unavailable when no terminal is open', () async {
-      final gate = await firstGate(command(useCaseWith()));
+      final gate = await firstGate(command(workspace()));
       expect(gate, isA<Unavailable>());
       expect((gate as Unavailable).reason, 'no open terminal');
     });
@@ -549,7 +559,7 @@ void main() {
         (_) async =>
             ShellHistoryPage.empty(at: 0, totalChars: 0, totalLines: 0),
       );
-      final useCase = useCaseWith();
+      final useCase = workspace();
       final cmd = command(useCase);
       expect(await firstGate(cmd), isA<Available>());
 
@@ -572,7 +582,7 @@ void main() {
         'shell:0',
       );
       expect(
-        await command(useCaseWith()).flow.invoke(answers),
+        await command(workspace()).flow.invoke(answers),
         isA<CommandRejected>(),
       );
     });
@@ -774,6 +784,7 @@ void main() {
       verify(
         () => repository.recordedShellFor(
           _outputPath('call-1'),
+          readableBytes: any(named: 'readableBytes'),
           rows: any(named: 'rows'),
           cols: any(named: 'cols'),
           scrollbackBytes: any(named: 'scrollbackBytes'),
@@ -806,24 +817,28 @@ void main() {
       expect(await _replayOf(useCase, 'call-1'), _recorded);
       expect(parses(), 1);
 
-      enter('conversation-2');
-      await _settle();
-      enter('conversation-1');
-      await _settle();
+      revoked.add('call-1');
+      expect(
+        await useCase.watchShell('call-1', agentId: 'agent-1').first,
+        isA<ShellCallNone>(),
+      );
+      await useCase.dispose();
+      revoked.clear();
+      final reopened = useCaseWith();
 
       // Nothing warm is left of it: asking again goes back to the record.
       expect(
-        await useCase.watchShell('call-1', agentId: 'agent-1').first,
+        await reopened.watchShell('call-1', agentId: 'agent-1').first,
         isA<ShellCallReading>(),
       );
-      expect(await _replayOf(useCase, 'call-1'), _recorded);
+      expect(await _replayOf(reopened, 'call-1'), _recorded);
       expect(parses(), 1, reason: 'one more parse since the last count');
     });
 
     test('never records the shells the user drives', () {
       // They are the user's own terminal, not a call with an output to
       // answer for, so there is nothing to keep about them.
-      useCaseWith().openUserShell(rows: 24, cols: 80);
+      workspace().openUserShell(rows: 24, cols: 80);
 
       verifyNever(
         () => repository.openSingleUse(
@@ -842,6 +857,7 @@ void main() {
       verifyNever(
         () => repository.recordedShellFor(
           any(),
+          readableBytes: any(named: 'readableBytes'),
           rows: any(named: 'rows'),
           cols: any(named: 'cols'),
           scrollbackBytes: any(named: 'scrollbackBytes'),
@@ -1541,6 +1557,7 @@ void main() {
       when(
         () => repository.recordedShellFor(
           any(),
+          readableBytes: any(named: 'readableBytes'),
           rows: any(named: 'rows'),
           cols: any(named: 'cols'),
           scrollbackBytes: any(named: 'scrollbackBytes'),
@@ -1713,9 +1730,8 @@ void main() {
 
     test('warms the newest calls of a conversation it enters', () async {
       stubStored('kept');
-      final useCase = useCaseWith();
-
       enter('conversation-2', bashCalls: ['call-3', 'call-1']);
+      final useCase = useCaseWith();
       await _settle();
       await _settle();
 
@@ -1752,7 +1768,10 @@ void main() {
       final useCase = useCaseWith();
       await useCase.respond(_invocation());
 
-      enter('conversation-2', bashCalls: ['call-1']);
+      expect(
+        await useCase.watchShell('call-1', agentId: 'agent-1').first,
+        _liveOn(shell.session),
+      );
       await _settle();
       await _settle();
 
@@ -1768,6 +1787,7 @@ void main() {
         any(),
         length: any(named: 'length'),
         at: any(named: 'at'),
+        readableBytes: any(named: 'readableBytes'),
       ),
     ).thenAnswer((_) async => page);
 
@@ -1778,6 +1798,7 @@ void main() {
           captureAny(),
           length: captureAny(named: 'length'),
           at: captureAny(named: 'at'),
+          readableBytes: any(named: 'readableBytes'),
         ),
       ).captured;
       return _ReadArgs(
@@ -2026,9 +2047,12 @@ ToolCallInvocation _invocation({
   String? outputPath,
   int maxOutputChars = 4000,
 }) => ToolCallInvocation(
-  conversationId: conversationId,
-  agentId: agentId,
-  callId: callId,
+  identity: ToolCallIdentity(
+    conversationId: conversationId,
+    agentId: agentId,
+    responseId: 'r',
+    callId: callId,
+  ),
   toolName: bashName,
   outputPath:
       outputPath ??
@@ -2046,9 +2070,12 @@ ToolCallInvocation _reading({
   Map<String, Object?> arguments = const {},
   int maxOutputChars = 4000,
 }) => ToolCallInvocation(
-  conversationId: 'conversation-1',
-  agentId: 'agent-1',
-  callId: 'call-2',
+  identity: const ToolCallIdentity(
+    conversationId: 'conversation-1',
+    agentId: 'agent-1',
+    responseId: 'r',
+    callId: 'call-2',
+  ),
   toolName: bashReadName,
   outputPath: _outputPath('call-2'),
   maxOutputChars: maxOutputChars,

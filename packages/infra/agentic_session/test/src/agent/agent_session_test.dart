@@ -1,17 +1,19 @@
 import 'dart:async';
 import 'dart:collection';
 
-import 'package:agent_repository/agent_repository.dart';
-import 'package:agent_repository/src/conversation/agent_journal.dart';
 import 'package:agent_runtime_protocol/agent_runtime_protocol.dart';
+import 'package:agentic_session/agentic_session.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
-import 'package:file/memory.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:prompt_builder/prompt_builder.dart';
 import 'package:test/test.dart';
 import 'package:tool_protocol/tool_protocol.dart';
 
 import 'agent_test_support.dart';
+
+class _Observer extends Mock implements TurnObserver {}
+
+class _Request extends Mock implements ToolCallRequest {}
 
 void main() {
   setUpAll(registerFallbacks);
@@ -27,6 +29,7 @@ void main() {
   late MockPendingToolCalls toolOrchestrator;
   late ToolDefinitions toolDefinitions;
   late MockConversationStore store;
+  late MockSnapshotReader snapshots;
 
   void wireAgent() {
     when(() => agent.handle).thenReturn(agentHandle);
@@ -69,35 +72,39 @@ void main() {
     wireAgent();
 
     toolOrchestrator = MockPendingToolCalls();
+    when(() => toolOrchestrator.answer(any())).thenAnswer(
+      (invocation) async => ToolCallSucceeded(
+        callId: invocation.positionalArguments.single as String,
+        toolName: 'bash',
+        content: 'ok',
+      ),
+    );
     toolDefinitions = offering();
     when(
       () => toolOrchestrator.join(any(), aborted: any(named: 'aborted')),
     ).thenAnswer((_) async => const <ToolCallResponse>[]);
 
     store = MockConversationStore();
-    when(() => store.save(any())).thenAnswer((_) async {});
-    when(
-      () => store.load(any(), agentId: any(named: 'agentId')),
-    ).thenAnswer((_) async => null);
+    snapshots = MockSnapshotReader();
   });
 
   tearDown(() async {
     if (!events.isClosed) await events.close();
   });
 
-  AgentJournal journal({List<ConversationEntry> entries = const []}) =>
-      AgentJournal.fromSessionData(
-        data(entries),
-        store: store,
-      );
+  AgenticSession journal({List<ConversationEntry> entries = const []}) =>
+      openTestSession(store, initial: restoredSession(entries: entries));
 
   AgentSession detached({
-    AgentJournal? history,
+    AgenticSession? history,
+    TurnObserver? observer,
   }) => AgentSession(
     id: primaryAgentSessionId,
     compactionRatio: testCompactionRatio,
     maxOutputChars: testMaxToolCallCharacters,
-    journal: history ?? journal(),
+    session: history ?? journal(),
+    observer: observer,
+    snapshots: snapshots,
     tools: toolOrchestrator,
   );
 
@@ -108,10 +115,10 @@ void main() {
     compactionPromptContentBuilder: const FixedCompactionPromptContentBuilder(
       testCompactionPromptContent,
     ),
-    runningSubagents: () => const [],
+    runningSubagents: const [],
   );
 
-  AgentSession live({AgentJournal? history}) {
+  AgentSession live({AgenticSession? history}) {
     final session = detached(history: history);
     attach(session);
     return session;
@@ -168,9 +175,9 @@ void main() {
     addTearDown(session.dispose);
     const ref = ImageRef(digest: 'a', mediaType: 'image/jpeg', byteCount: 3);
     when(
-      () => store.readImage(history.conversationId, ref),
+      () => snapshots.read(ref),
     ).thenAnswer((_) async => const ImageUnavailable());
-    expect(await history.read(ref), isA<ImageUnavailable>());
+    expect(await snapshots.read(ref), isA<ImageUnavailable>());
     final output = <TurnEvent>[];
     final sub = session.turnEvents.listen(output.add);
     addTearDown(sub.cancel);
@@ -211,13 +218,35 @@ void main() {
     },
   );
 
-  AgentAtBreakpoint breakpoint({List<ToolCall> toolCalls = const []}) =>
-      AgentAtBreakpoint(
-        timestamp: DateTime.utc(2025),
-        agent: agentHandle,
-        entry: null,
-        toolCalls: toolCalls,
+  Future<void> admitStep() async {
+    await pump();
+    final decision = await context!.admit(TranscriptEntryId.v7());
+    followUpMessages = (decision as StepAdmitted).entries;
+  }
+
+  Future<void> runTool() async {
+    final entry = toolCallTE('tc1');
+    final block = entry.toolCallBlocks.single;
+    events
+      ..add(
+        AgentToolCallEmitted(
+          timestamp: DateTime.utc(2025),
+          agent: agentHandle,
+          entryId: entry.id,
+          blockId: block.id,
+          toolCall: block.toolCall,
+        ),
+      )
+      ..add(
+        AgentAtBreakpoint(
+          timestamp: DateTime.utc(2025),
+          agent: agentHandle,
+          entry: entry,
+          toolCalls: [block.toolCall],
+        ),
       );
+    await pump();
+  }
 
   String textOf(TranscriptEntry entry) => entry.blocks
       .whereType<TranscriptParagraphBlock>()
@@ -275,7 +304,7 @@ void main() {
         ..submit('run it', origin: MessageOrigin.spoken)
         ..submit('only on macOS')
         ..submit('thanks', origin: MessageOrigin.spoken);
-      events.add(breakpoint());
+      await admitStep();
       await pump();
       final inputs = followUpMessages;
       expect(inputs.map(textOf), [
@@ -299,7 +328,7 @@ void main() {
         'thanks',
         'sure',
       ]);
-      expect(session.journal.transcript.entries.map(textOf), [
+      expect(session.transcript.transcript.entries.map(textOf), [
         'first',
         '[spoken] run it',
         'only on macOS',
@@ -310,17 +339,40 @@ void main() {
   );
 
   group('passive model notifications', () {
-    test('a journal swap starts a fresh live status history', () async {
+    test('updates that changed before launch must be sampled again', () async {
+      final session = live()
+        ..updateContext(const ModelContextUpdate('sandbox', 1, 'preparing'));
+      addTearDown(session.dispose);
+      await begin(session);
+      final offer = context!.pending(const []);
+      session.updateContext(const ModelContextUpdate('sandbox', 2, 'ready'));
+      expect(context!.launch(offer), isFalse);
+      final fresh = context!.pending(const []);
+      expect(textOf(fresh.single), contains('ready'));
+      expect(context!.launch(fresh), isTrue);
+      session.updateContext(const ModelContextUpdate('sandbox', 3, 'stopping'));
+      expect(await context!.accept(fresh), isTrue);
+      expect(
+        textOf(context!.pending([fresh.single.id]).single),
+        contains('stopping'),
+      );
+    });
+
+    test('a new open starts a fresh live status history', () async {
       final session = detached()
         ..updateContext(const ModelContextUpdate('sandbox', 1, 'ready'));
       addTearDown(session.dispose);
       attach(session);
       await begin(session);
       final old = context!.pending(const []);
-      context!.accept(old);
+      expect(context!.launch(old), isTrue);
+      expect(await context!.accept(old), isTrue);
       expect(context!.pending([old.single.id]), isEmpty);
-      session.loadJournal(journal(), MockPendingToolCalls());
-      await begin(session, message: 'new conversation');
+      await session.dispose();
+      final replacement = live()
+        ..updateContext(const ModelContextUpdate('sandbox', 1, 'ready'));
+      addTearDown(replacement.dispose);
+      await begin(replacement, message: 'new conversation');
       final current = context!.pending([old.single.id]).single;
       expect(textOf(current), contains('ready'));
       expect(current.id, isNot(old.single.id));
@@ -352,14 +404,15 @@ void main() {
     );
 
     test(
-      'accepted updates survive resume without becoming user rows',
+      'accepted updates stay out of restored history',
       () async {
         final session = live()..notifyModel(key: 'sandbox', text: 'ready');
         addTearDown(session.dispose);
         await begin(session);
         final offered = context!.pending(const []);
-        context!.accept(offered);
-        final mirrored = ts([...handedToRun!.entries, ...offered]);
+        expect(context!.launch(offered), isTrue);
+        expect(await context!.accept(offered), isTrue);
+        final mirrored = handedToRun!;
         events.add(
           AgentUpdated(
             timestamp: DateTime.utc(2026),
@@ -381,7 +434,6 @@ void main() {
         expect(session.isAtRest, isTrue);
         expect(session.transcript.entries.map((e) => e.runtimeType), [
           MessageEntry,
-          ModelNotificationEntry,
           MessageEntry,
         ]);
         expect(rowsOf(session.timeline.items).map((row) => row.text), [
@@ -389,14 +441,17 @@ void main() {
           'done',
         ]);
         final restored = journal(entries: session.transcript.entries);
-        expect(restored.transcript.entries[1], offered.single);
         expect(
-          restored.previewRewind(restored.entries.first.id)!.followUps,
+          restored.history(primaryAgentSessionId)!.transcript.entries,
+          isNot(contains(offered.single)),
+        );
+        expect(
+          restored.selected.value.revision.waiting(primaryAgentSessionId),
           isEmpty,
         );
         await begin(session, message: 'again');
         expect(context!.pending(const []), isEmpty);
-        expect(handedToRun!.entries[1], offered.single);
+        expect(handedToRun!.entries, isNot(contains(offered.single)));
       },
     );
 
@@ -406,7 +461,7 @@ void main() {
       await begin(session);
       expect(context!.pending(const []), isEmpty);
       session.notifyModel(key: 'status', text: 'ready now');
-      events.add(breakpoint());
+      await admitStep();
       await pump();
       expect(followUpMessages, isEmpty);
       expect(textOf(context!.pending(const []).single), contains('ready now'));
@@ -443,7 +498,9 @@ void main() {
       await session.detach();
       attach(session);
       await begin(session);
-      stale.accept(offered);
+      expect(stale.launch(offered), isFalse);
+      expect(await stale.accept(offered), isFalse);
+      expect(await stale.admit(TranscriptEntryId.v7()), isA<StepRefused>());
       expect(stale.pending(const []), isEmpty);
       expect(context!.pending(const []), offered);
       expect(
@@ -453,16 +510,20 @@ void main() {
     });
 
     test(
-      'an immediate cancel still files a previously admitted update',
+      'an immediate cancel keeps admitted updates out of history',
       () async {
         final session = live()..notifyModel(key: 'status', text: 'ready');
         addTearDown(session.dispose);
         await begin(session);
         final offered = context!.pending(const []);
-        context!.accept(offered);
+        expect(context!.launch(offered), isTrue);
+        expect(await context!.accept(offered), isTrue);
         session.cancel();
         await pump();
-        expect(session.transcript.transcript.entries.last, offered.single);
+        expect(
+          session.transcript.transcript.entries,
+          isNot(contains(offered.single)),
+        );
         await begin(session);
         expect(context!.pending(const []), isEmpty);
       },
@@ -476,15 +537,17 @@ void main() {
         await begin(session);
         final stale = context!;
         final old = stale.pending(const []);
-        session
-          ..loadJournal(journal(), MockPendingToolCalls())
-          ..notifyModel(key: 'status', text: 'new');
-        stale.accept(old);
+        await session.dispose();
+        final replacement = live()..notifyModel(key: 'status', text: 'new');
+        addTearDown(replacement.dispose);
+        expect(stale.launch(old), isFalse);
+        expect(await stale.accept(old), isFalse);
+        expect(await stale.admit(TranscriptEntryId.v7()), isA<StepRefused>());
         expect(stale.pending(const []), isEmpty);
-        await begin(session, message: 'next');
+        await begin(replacement, message: 'next');
         expect(textOf(context!.pending(const []).single), contains('new'));
         expect(textOf(handedToRun!.entries.single), 'next');
-        expect(session.transcript.entries.single, isA<MessageEntry>());
+        expect(replacement.transcript.entries.single, isA<MessageEntry>());
       },
     );
 
@@ -494,7 +557,8 @@ void main() {
       )..notifyModel(key: 'status', text: 'ready');
       addTearDown(session.dispose);
       expect(await session.beginCompactionTurn(options), isTrue);
-      expect(context, isNull);
+      expect(context!.launch(const []), isTrue);
+      expect(await context!.accept(const []), isTrue);
       session.cancel();
       await begin(session);
       expect(textOf(context!.pending(const []).single), contains('ready'));
@@ -564,6 +628,7 @@ void main() {
 
     test('a report waits for an agent, then starts its turn', () async {
       session.deliver(JobReportFollowUp(deliveredReport('call')));
+      await pump();
       expect(session.followUps.state.waiting, hasLength(1));
       expect(session.transcript.entries, isEmpty);
 
@@ -598,14 +663,12 @@ void main() {
       );
     });
 
-    test('loadTranscript swaps in fresh history', () {
-      session
-        ..addNotice('old')
-        ..loadJournal(
-          journal(entries: [msgUser('u'), msgAsst('a')]),
-          MockPendingToolCalls(),
-        );
-
+    test('a new session reads only its own history', () async {
+      session.addNotice('old');
+      await session.dispose();
+      session = detached(
+        history: journal(entries: [msgUser('u'), msgAsst('a')]),
+      );
       expect(rows(session), hasLength(2));
       expect(session.timeline.items.whereType<NoticeTimelineItem>(), isEmpty);
     });
@@ -723,7 +786,7 @@ void main() {
             const FixedCompactionPromptContentBuilder(
               testCompactionPromptContent,
             ),
-        runningSubagents: () => const [],
+        runningSubagents: const [],
       );
 
       expect(session.agentHandle, subagentHandle);
@@ -843,10 +906,7 @@ void main() {
       'seeds the transcript with history plus the new user message',
       () async {
         final session = live(
-          history: AgentJournal.fromSessionData(
-            store: store,
-            data([msgUser('earlier'), msgAsst('a')]),
-          ),
+          history: journal(entries: [msgUser('earlier'), msgAsst('a')]),
         );
         addTearDown(session.dispose);
 
@@ -898,6 +958,252 @@ void main() {
   });
 
   group('turn admission', () {
+    test(
+      'a prompt cancelled during its write never starts the model',
+      () async {
+        final gate = Completer<CommitResult>();
+        when(() => store.commit(any())).thenAnswer((_) => gate.future);
+        final session = live();
+        addTearDown(session.dispose);
+        addTearDown(() {
+          if (!gate.isCompleted) gate.complete(const Committed());
+        });
+        final prompt = session.prompt('question', options) as PromptReserved;
+        expect(session.prompt('second', options), isA<PromptRejected>());
+        await pump();
+        expect(session.transcript.entries, isEmpty);
+        expect(handedToRun, isNull);
+        session.cancelPrompt(prompt.sequence);
+        gate.complete(const Committed());
+        expect(await prompt.accepted, isFalse);
+        expect(handedToRun, isNull);
+        expect(
+          (session.transcript as AgentJournal).position!.outcome,
+          HistoryOutcome.stopped,
+        );
+        expect(session.isAtRest, isTrue);
+
+        final next = session.prompt('new question', options) as PromptReserved;
+        expect(next.sequence, greaterThan(prompt.sequence));
+        expect(await next.accepted, isTrue);
+        session.cancelPrompt(prompt.sequence);
+        expect(textOf(handedToRun!.entries.last), 'new question');
+        verifyNever(agent.cancel);
+      },
+    );
+
+    test(
+      'only an exact draft can start a retry and reuse its original input',
+      () async {
+        final state = journal();
+        final session = live(history: state);
+        addTearDown(session.dispose);
+        expect(await session.submitInput('hello', options), isTrue);
+        final first = handedToRun!.entries.single;
+        events.add(
+          AgentCompleted(
+            agent: agentHandle,
+            timestamp: DateTime.utc(2026),
+            transcript: ts([first, asstTE('done')]),
+          ),
+        );
+        await pump();
+        final result = await state.rewindTo(state.targets.single) as Rewound;
+        session.selectionChanged();
+        expect(session.submit('wrong'), isFalse);
+        expect(session.prompt('wrong', options), isA<PromptRejected>());
+        expect(
+          await session.submitInput('wrong', options, draftId: 'stale'),
+          isFalse,
+        );
+        session.holdUpdates(hold: true);
+        expect(
+          await session.submitInput('hello', options, draftId: result.draft.id),
+          isFalse,
+        );
+        session.holdUpdates(hold: false);
+        expect(session.transcript.entries, isEmpty);
+        expect(
+          await session.submitInput('hello', options, draftId: result.draft.id),
+          isTrue,
+        );
+        expect(handedToRun!.entries.single.id, first.id);
+        expect(state.selected.value.draft, isNull);
+        expect(await session.submitInput('next', options), isTrue);
+        expect(session.followUps.state.draft, 'next');
+      },
+    );
+
+    test(
+      'a prompt rejected by storage cannot start a turn or queue a retry',
+      () async {
+        when(
+          () => store.commit(any()),
+        ).thenAnswer((_) async => const RolledBack('disk full'));
+        final session = live();
+        addTearDown(session.dispose);
+        expect(await session.submitInput('ask', options), isFalse);
+        expect(session.followUps.isEmpty, isTrue);
+        expect(session.transcript.entries, isEmpty);
+        expect(handedToRun, isNull);
+        expect(session.isAtRest, isTrue);
+      },
+    );
+
+    test(
+      'failed steering restores the draft and a pending watch exactly once',
+      () async {
+        final observer = _Observer();
+        final session = detached(observer: observer);
+        attach(session);
+        addTearDown(session.dispose);
+        await begin(session);
+        final notice = WatchFollowUp(
+          ids: const ['watch-1'],
+          agent: 'worker',
+          events: const ['turn_completed'],
+          target: 'ref',
+          outcome: 'done',
+          summary: 'Worker finished.',
+        );
+        session
+          ..deliver(notice)
+          ..submit('next');
+        when(
+          () => store.commit(any()),
+        ).thenAnswer((_) async => const WriteConflict());
+        final step = TranscriptEntryId.v7();
+        expect(await context!.admit(step), isA<StepRefused>());
+        expect(session.followUps.state.draft, 'next');
+        expect(session.followUps.state.waiting, [notice]);
+        when(
+          () => store.commit(any()),
+        ).thenAnswer((_) async => const Committed());
+        expect(await context!.admit(step), isA<StepRefused>());
+        await admitStep();
+        expect(followUpMessages.map(textOf), [
+          contains('Worker finished.'),
+          'next',
+        ]);
+        expect(session.followUps.isEmpty, isTrue);
+        final received =
+            verify(
+                  () => observer.received(primaryAgentSessionId, captureAny()),
+                ).captured.single
+                as Iterable<String>;
+        expect(received, [notice.source]);
+      },
+    );
+
+    test('a failed delivery never becomes visible input', () async {
+      final session = live();
+      addTearDown(session.dispose);
+      when(
+        () => store.commit(any()),
+      ).thenAnswer((_) async => const WriteConflict());
+      session.deliver(JobReportFollowUp(deliveredReport('call')));
+      await pump();
+      expect(session.followUps.isEmpty, isTrue);
+      expect(handedToRun, isNull);
+      expect((session.state as ConversationIdle).failure, isNotNull);
+    });
+
+    test('a blocked terminal write publishes only after its retry', () async {
+      final state = journal();
+      final session = live(history: state);
+      addTearDown(session.dispose);
+      final output = <TurnEvent>[];
+      final sub = session.turnEvents.listen(output.add);
+      addTearDown(sub.cancel);
+      await begin(session);
+      when(
+        () => store.commit(any()),
+      ).thenAnswer((_) async => const RolledBack('full'));
+      events.add(
+        AgentCompleted(
+          agent: agentHandle,
+          timestamp: DateTime.utc(2026),
+          transcript: ts([...handedToRun!.entries, asstTE('answer')]),
+        ),
+      );
+      await pump();
+      expect(state.needsSave.value, isTrue);
+      expect(await state.retryPending(), isFalse);
+      expect(output, isEmpty);
+      expect(rowsOf(session.transcript.timeline.items).map((row) => row.text), [
+        'hello',
+      ]);
+      when(
+        () => store.commit(any()),
+      ).thenAnswer((_) async => const Committed());
+      expect(await state.retryPending(), isTrue);
+      await pump();
+      expect(output.single, isA<TurnFinished>());
+      expect(rowsOf(session.transcript.timeline.items).map((row) => row.text), [
+        'hello',
+        'answer',
+      ]);
+    });
+
+    test(
+      'an uncertain write must reconcile before any other operation',
+      () async {
+        final state = journal();
+        addTearDown(state.close);
+        when(
+          () => store.commit(any()),
+        ).thenAnswer((_) async => const CommitUnknown('interrupted'));
+        final first = await state.beginTurn(
+          agentId: primaryAgentSessionId,
+          messages: [msgUser('question')],
+        );
+        expect(first, isA<AdmissionFailed>());
+        expect(state.needsSave.value, isTrue);
+        expect(
+          await state.annotate(primaryAgentSessionId, msgUser('stale')),
+          isA<WriteConflict>(),
+        );
+        expect(
+          await state.deliver(
+            primaryAgentSessionId,
+            report: deliveredReport('stale'),
+          ),
+          isA<WriteConflict>(),
+        );
+        when(
+          () => store.reconcile(any()),
+        ).thenAnswer((_) async => const CommitUnknown('offline'));
+        expect(await state.retryPending(), isFalse);
+        when(
+          () => store.reconcile(any()),
+        ).thenAnswer((_) async => const RolledBack('absent'));
+        expect(await state.retryPending(), isTrue);
+        expect(state.needsSave.value, isFalse);
+      },
+    );
+
+    test(
+      'a conflicting answer produces a failure instead of a finished turn',
+      () async {
+        final session = live();
+        addTearDown(session.dispose);
+        await begin(session);
+        when(
+          () => store.commit(any()),
+        ).thenAnswer((_) async => const WriteConflict());
+        final output = session.turnEvents.first;
+        events.add(
+          AgentCompleted(
+            agent: agentHandle,
+            timestamp: DateTime.utc(2026),
+            transcript: ts([...handedToRun!.entries, asstTE('conflict')]),
+          ),
+        );
+        expect(await output, isA<TurnErrored>());
+        expect(session.transcript.entries, hasLength(1));
+      },
+    );
+
     test(
       'buffered events from a cancelled turn cannot end its successor',
       () async {
@@ -1002,10 +1308,8 @@ void main() {
         final session = live();
         addTearDown(session.dispose);
         await begin(session);
-        events
-          ..add(started(transcript: handedToRun))
-          ..add(breakpoint());
-        await pump();
+        events.add(started(transcript: handedToRun));
+        await runTool();
         session
           ..submit('next')
           ..holdUpdates(hold: true);
@@ -1015,7 +1319,7 @@ void main() {
         expect(session.followUps.state.draft, 'next');
 
         session.holdUpdates(hold: false);
-        events.add(breakpoint());
+        await admitStep();
         await pump();
         expect(followUpMessages.map(textOf), ['next']);
         expect(handedToRun!.entries.map(textOf), ['hello']);
@@ -1093,23 +1397,22 @@ void main() {
 
   group('follow-ups', () {
     test('a report while idle starts a turn after prior replies', () async {
-      final transcript = journal()
-        ..append(msgAsst('earlier', responseId: 4))
-        ..append(
+      final transcript = journal(
+        entries: [
+          msgAsst('earlier', responseId: 4),
           NoticeEntry(
             id: 'notice',
             timestamp: DateTime.utc(2025),
             text: 'context',
           ),
-        )
-        ..append(
           JobReportEntry(
-            id: 'prior-report',
+            id: nextEid(),
             timestamp: DateTime.utc(2025),
             responseId: 7,
             reports: const [],
           ),
-        );
+        ],
+      );
       final session = live(history: transcript);
       addTearDown(session.dispose);
 
@@ -1129,7 +1432,7 @@ void main() {
               as Transcript;
       expect(submitted.entries, hasLength(3));
       final report = session.transcript.entries.last as JobReportEntry;
-      expect(report.responseId, 8);
+      expect(report.responseId, 2);
       expect(submitted.entries.last.id.value.uuid, report.id);
     });
 
@@ -1194,12 +1497,12 @@ void main() {
         ..submit('one more thing')
         ..deliver(JobReportFollowUp(deliveredReport('call')))
         ..submit('and another');
-      // Only the message that opened the turn; nothing joined it yet.
+      await pump();
       expect(session.transcript.entries, hasLength(1));
       expect(session.followUps.state.waiting, hasLength(1));
       expect(session.followUps.state.draft, 'one more thing\nand another');
 
-      events.add(breakpoint());
+      await admitStep();
       await pump();
 
       final delivered = followUpMessages;
@@ -1209,8 +1512,7 @@ void main() {
       expect(session.followUps.isEmpty, isTrue);
     });
 
-    test('follow-ups go in as one entry per run of a kind, in the order '
-        'they came', () async {
+    test('consecutive deliveries of one kind are grouped in order', () async {
       AgentMessageFollowUp message(String text) => AgentMessageFollowUp(
         AgentMessage(
           from: 'sub',
@@ -1230,15 +1532,19 @@ void main() {
         ..deliver(message('first'))
         ..deliver(message('second'))
         ..deliver(JobReportFollowUp(deliveredReport('c')));
-      events.add(breakpoint());
+      await admitStep();
       await pump();
 
       final delivered = followUpMessages.map(textOf).toList();
-      expect(delivered, hasLength(3));
-      expect(delivered[0], allOf(contains('id="a"'), contains('id="b"')));
-      expect(delivered[1], allOf(contains('first'), contains('second')));
-      expect(delivered[1], startsWith(agentMessagePreamble));
-      expect(delivered[2], contains('id="c"'));
+      expect(delivered, [
+        allOf(contains('id="a"'), contains('id="b"')),
+        allOf(
+          startsWith(agentMessagePreamble),
+          contains('first'),
+          contains('second'),
+        ),
+        contains('id="c"'),
+      ]);
     });
 
     test('a message at rest starts a turn to answer it', () async {
@@ -1293,11 +1599,10 @@ void main() {
       session
         ..deliver(JobReportFollowUp(deliveredReport('call')))
         ..submit('go on');
-      events.add(breakpoint());
+      await admitStep();
       await pump();
       final delivered = followUpMessages;
 
-      // Handed to the runtime, not yet mirrored back: shown trailing.
       expect(
         session.timeline.items.whereType<JobReportTimelineItem>(),
         hasLength(1),
@@ -1345,7 +1650,7 @@ void main() {
       events.add(started(transcript: handedToRun));
       await pump();
       session.submit('after the fold');
-      events.add(breakpoint());
+      await admitStep();
       await pump();
 
       session.cancel();
@@ -1439,19 +1744,17 @@ void main() {
       final session = live();
       addTearDown(session.dispose);
       await begin(session);
-      session
-        ..submit('for the old one')
-        ..loadJournal(journal(), MockPendingToolCalls());
-
-      expect(session.followUps.isEmpty, isTrue);
+      session.submit('for the old one');
+      await session.dispose();
+      final replacement = live();
+      addTearDown(replacement.dispose);
+      expect(replacement.followUps.isEmpty, isTrue);
     });
   });
 
   group('beginCompactionTurn', () {
-    AgentJournal foldable() => AgentJournal.fromSessionData(
-      store: store,
-      data([msgUser('earlier'), msgAsst('a')]),
-    );
+    AgenticSession foldable() =>
+        journal(entries: [msgUser('earlier'), msgAsst('a')]);
 
     test('only one turn starts after cancellation settles', () async {
       final cancelled = Completer<CancelResult>();
@@ -1465,6 +1768,7 @@ void main() {
       cancelled.complete(const CancelAccepted());
 
       expect(await compacting, isFalse);
+      await pump();
       expect(textOf(handedToRun!.entries.last), 'user input');
       expect(session.conversationPhase, ConversationPhase.turnInFlight);
     });
@@ -1561,8 +1865,9 @@ void main() {
       session.cancel();
 
       final compacting = session.beginCompactionTurn(options);
-      await session.detach();
+      final detaching = session.detach();
       cancelled.complete(const CancelAccepted());
+      await detaching;
 
       expect(await compacting, isFalse);
     });
@@ -1632,44 +1937,22 @@ void main() {
       addTearDown(session.dispose);
 
       expect(await session.beginCompactionTurn(options), isFalse);
+      await pump();
       final state = session.state as ConversationIdle;
       expect(state.failure?.message, contains('nothingToCompact'));
     });
   });
 
-  group('loadTranscript on a live session', () {
-    late AgentSession session;
-    late MockPendingToolCalls next;
-
-    setUp(() {
-      session = live();
-      next = MockPendingToolCalls();
-      when(
-        () => next.join(any(), aborted: any(named: 'aborted')),
-      ).thenAnswer((_) async => const <ToolCallResponse>[]);
-    });
-    tearDown(() => session.dispose());
-
-    test('retires the orchestrator it replaces', () {
-      session.loadJournal(
-        journal(),
-        next,
-      );
-
-      verify(toolOrchestrator.dispose).called(1);
-    });
-
-    test('routes later tool work to the orchestrator it was given', () async {
-      session.loadJournal(
-        journal(),
-        next,
-      );
-
-      await begin(session);
-
-      verify(next.reset).called(1);
-      verifyNever(toolOrchestrator.reset);
-    });
+  test('a replacement routes tool work to a new orchestrator', () async {
+    final previous = live();
+    await previous.dispose();
+    verify(toolOrchestrator.dispose).called(1);
+    verifyNever(toolOrchestrator.reset);
+    toolOrchestrator = MockPendingToolCalls();
+    final replacement = live();
+    addTearDown(replacement.dispose);
+    await begin(replacement);
+    verify(toolOrchestrator.reset).called(1);
   });
 
   group('turn projection', () {
@@ -1690,8 +1973,10 @@ void main() {
           id: TranscriptBlockId.v7(),
           text: 'earlier',
         );
-        session.loadJournal(
-          journal(
+        await session.dispose();
+        toolOrchestrator = MockPendingToolCalls();
+        session = live(
+          history: journal(
             entries: [
               for (var i = 0; i < 100; i++)
                 MessageEntry(
@@ -1711,7 +1996,6 @@ void main() {
                 ),
             ],
           ),
-          toolOrchestrator,
         );
         await begin(session);
         events.add(started(transcript: handedToRun));
@@ -1735,7 +2019,7 @@ void main() {
         expect(second.live?.promptIndex, initial.live?.promptIndex);
         expect(session.headline, 'one two');
         expect(reads, 0);
-        verifyNever(() => store.save(any()));
+        verifyNever(() => store.commit(any()));
       },
     );
 
@@ -1933,29 +2217,26 @@ void main() {
         callId: 'fresh',
         toolName: 'bash',
       );
-      final history = journal()
-        ..append(
+      final history = journal(
+        entries: [
           JobRunningInBackgroundEntry(
             id: 'bg-filed',
             timestamp: DateTime.utc(2025),
             job: filed,
           ),
-        )
-        ..append(
           JobRunningInBackgroundEntry(
             id: 'bg-reported',
             timestamp: DateTime.utc(2025),
             job: reported,
           ),
-        )
-        ..append(
           JobReportEntry(
-            id: 'reports',
+            id: nextEid(),
             timestamp: DateTime.utc(2025),
             responseId: 2,
             reports: [deliveredReport('reported')],
           ),
-        );
+        ],
+      );
       final promptBuilder = MockCompactionPromptContentBuilder();
       when(
         () => promptBuilder.build(
@@ -1970,13 +2251,15 @@ void main() {
           options: const TurnOptions.baseline('baseline prompt'),
           toolDefinitions: toolDefinitions,
           compactionPromptContentBuilder: promptBuilder,
-          runningSubagents: () => const [scout],
+          runningSubagents: const [],
         );
       addTearDown(session.dispose);
       await begin(session);
       events.add(started(transcript: handedToRun));
       await pump();
-      session.noteRunningInBackground(fresh);
+      session
+        ..updateWorkers(const [scout])
+        ..noteRunningInBackground(fresh);
       events.add(
         AgentNeedsCompactionPrompt(
           timestamp: DateTime.utc(2025),
@@ -2000,6 +2283,89 @@ void main() {
       ).called(1);
     });
 
+    test('a rejected tool group launches nothing', () async {
+      await begin(session);
+      events.add(started());
+      await pump();
+      when(
+        () => store.commit(any()),
+      ).thenAnswer((_) async => const WriteConflict());
+      await runTool();
+      verifyNever(
+        () => toolOrchestrator.start(
+          any(),
+          responseId: any(named: 'responseId'),
+          definitions: toolDefinitions,
+          maxOutputChars: any(named: 'maxOutputChars'),
+          onProgress: any(named: 'onProgress'),
+        ),
+      );
+      expect((session.state as ConversationIdle).failure, isNotNull);
+    });
+
+    test(
+      'a mismatched result cannot enter the next model submission',
+      () async {
+        await begin(session);
+        when(() => toolOrchestrator.answer('tc1')).thenAnswer(
+          (_) async => const ToolCallSucceeded(
+            callId: 'tc1',
+            toolName: 'different',
+            content: 'wrong',
+          ),
+        );
+        events.add(started(transcript: handedToRun));
+        await runTool();
+        verifyNever(() => agent.submitToolResults(any()));
+        expect((session.state as ConversationIdle).failure, isNotNull);
+      },
+    );
+
+    test('only an owned request may report progress during its turn', () async {
+      final request = _Request();
+      when(() => toolOrchestrator.owns(request)).thenReturn(true);
+      when(() => toolOrchestrator.artifact('tc1')).thenReturn(request);
+      when(() => request.outputPath).thenReturn('/work/output');
+      when(() => request.readableBytes).thenReturn(3);
+      expect(session.ownsRequest(request), isFalse);
+      expect(session.acceptsTool('missing'), isFalse);
+      final busy = <bool>[];
+      final activity = session.activityChanges.listen(
+        (_) => busy.add(session.busy),
+      );
+      addTearDown(activity.cancel);
+      final output = <TurnEvent>[];
+      final sub = session.turnEvents.listen(output.add);
+      addTearDown(sub.cancel);
+      await begin(session);
+      events.add(started(transcript: handedToRun));
+      await runTool();
+      expect(session.ownsRequest(request), isTrue);
+      final report =
+          verify(
+                () => toolOrchestrator.start(
+                  any(),
+                  responseId: any(named: 'responseId'),
+                  definitions: toolDefinitions,
+                  maxOutputChars: any(named: 'maxOutputChars'),
+                  onProgress: captureAny(named: 'onProgress'),
+                ),
+              ).captured.single
+              as void Function(JobProgress);
+      report(const JobProgress('reading'));
+      session.cancel();
+      await pump();
+      report(const JobProgress('late'));
+      await pump();
+      expect(session.ownsRequest(request), isFalse);
+      expect(busy.first, isTrue);
+      expect(busy.last, isFalse);
+      expect(
+        output.whereType<TurnToolProgress>().single.update.label,
+        'reading',
+      );
+    });
+
     test(
       'starts a tool only once the group finishes, then joins and submits',
       () async {
@@ -2011,6 +2377,9 @@ void main() {
         when(
           () => toolOrchestrator.join(any(), aborted: any(named: 'aborted')),
         ).thenAnswer((_) async => [result]);
+        when(
+          () => toolOrchestrator.answer('tc1'),
+        ).thenAnswer((_) async => result);
 
         await begin(session);
         events.add(started(transcript: handedToRun));
@@ -2031,6 +2400,7 @@ void main() {
         verifyNever(
           () => toolOrchestrator.start(
             call,
+            responseId: any(named: 'responseId'),
             definitions: toolDefinitions,
             onProgress: any(named: 'onProgress'),
             maxOutputChars: any(named: 'maxOutputChars'),
@@ -2063,6 +2433,8 @@ void main() {
         verify(
           () => toolOrchestrator.start(
             call,
+            responseId:
+                (session.transcript as AgentJournal).position!.responseId!,
             definitions: toolDefinitions,
             onProgress: any(named: 'onProgress'),
             maxOutputChars: any(named: 'maxOutputChars'),
@@ -2130,22 +2502,8 @@ void main() {
           final session = live();
           addTearDown(session.dispose);
           await begin(session);
-          events
-            ..add(started(transcript: handedToRun))
-            ..add(
-              AgentToolCallEmitted(
-                timestamp: DateTime.utc(2025),
-                agent: agentHandle,
-                entryId: TranscriptEntryId.v7(),
-                blockId: TranscriptBlockId.v7(),
-                toolCall: const ToolCallDefault(
-                  id: 'tc1',
-                  name: 'search',
-                  arguments: {},
-                ),
-              ),
-            );
-          await pump();
+          events.add(started(transcript: handedToRun));
+          await runTool();
           session
             ..setLiveModelStatus(modelSnapshot())
             ..recordModelResume(modelSnapshot(phase: ModelCardPhase.ready));
@@ -2153,16 +2511,33 @@ void main() {
             session.timeline.items.whereType<ModelCardTimelineItem>(),
             hasLength(1),
           );
+          final answered = ts([
+            ...session.transcript.transcript.entries,
+            asstTE('answer'),
+          ]);
+          events.add(
+            AgentUpdated(
+              timestamp: DateTime.utc(2025),
+              agent: agentHandle,
+              transcript: answered,
+            ),
+          );
+          await pump();
+          final liveItems = session.timeline.items;
+          expect(liveItems.whereType<ModelCardTimelineItem>(), hasLength(1));
+          expect(
+            liveItems.indexWhere((item) => item is ModelCardTimelineItem),
+            lessThan(
+              liveItems.indexWhere(
+                (item) => item is MessageTimelineItem && item.text == 'answer',
+              ),
+            ),
+          );
           events.add(
             AgentCompleted(
               timestamp: DateTime.utc(2025),
               agent: agentHandle,
-              transcript: ts([
-                userTE('q'),
-                toolCallTE('tc1'),
-                toolResultTE('tc1'),
-                asstTE('answer'),
-              ]),
+              transcript: answered,
             ),
           );
           await pump();
@@ -2185,18 +2560,38 @@ void main() {
         events.add(started(transcript: handedToRun));
         await pump();
 
+        await runTool();
         session.noteRunningInBackground(job);
 
+        final answered = ts([
+          ...session.transcript.transcript.entries,
+          asstTE('I started that for you.'),
+        ]);
+        events.add(
+          AgentUpdated(
+            timestamp: DateTime.utc(2025),
+            agent: agentHandle,
+            transcript: answered,
+          ),
+        );
+        await pump();
+        final liveItems = session.timeline.items;
+        expect(liveItems.whereType<BackgroundJobTimelineItem>(), hasLength(1));
+        expect(
+          liveItems.indexWhere((item) => item is BackgroundJobTimelineItem),
+          lessThan(
+            liveItems.indexWhere(
+              (item) =>
+                  item is MessageTimelineItem &&
+                  item.text == 'I started that for you.',
+            ),
+          ),
+        );
         events.add(
           AgentCompleted(
             timestamp: DateTime.utc(2025),
             agent: agentHandle,
-            transcript: ts([
-              userTE('q'),
-              toolCallTE('tc1'),
-              toolResultTE('tc1'),
-              asstTE('I started that for you.'),
-            ]),
+            transcript: answered,
           ),
         );
         await pump();
@@ -2212,8 +2607,6 @@ void main() {
       });
 
       test('files one from a live turn after the turn it came from', () async {
-        // The turn's own entries are not appended until it commits, so a job
-        // filed on announcement would sit above the call that started it.
         final session = live();
         addTearDown(session.dispose);
         await begin(session);
@@ -2249,6 +2642,7 @@ void main() {
         addTearDown(session.dispose);
 
         session.noteRunningInBackground(job);
+        await pump();
 
         expect(
           session.transcript.entries.single,
@@ -2508,7 +2902,7 @@ void main() {
       );
     });
 
-    test('loadTranscript on a live session clears turn state', () async {
+    test('a new session starts without the preceding failure', () async {
       await begin(session, message: 'q');
       events.add(started(transcript: handedToRun));
       await pump();
@@ -2524,10 +2918,8 @@ void main() {
       verify(toolOrchestrator.abortTurn).called(1);
       expect((session.state as ConversationIdle).failure, isNotNull);
 
-      session.loadJournal(
-        journal(),
-        MockPendingToolCalls(),
-      );
+      await session.dispose();
+      session = live();
 
       expect((session.state as ConversationIdle).failure, isNull);
     });
@@ -2556,7 +2948,7 @@ void main() {
       expect(user.text, 'question');
       expect(assistant.text, 'answer');
       // Once for the message that opened the turn, once for what it produced.
-      verify(() => store.save(any())).called(2);
+      verify(() => store.commit(any())).called(2);
     });
 
     test('a failed turn surfaces a typed failure and idles', () async {
@@ -2703,14 +3095,14 @@ void main() {
       final session = live();
       addTearDown(session.dispose);
       await begin(session);
+      events.add(started(transcript: handedToRun));
+      await runTool();
       events.add(
         AgentCompleted(
           timestamp: DateTime.utc(2025),
           agent: agentHandle,
           transcript: ts([
-            ...handedToRun!.entries,
-            toolCallTE('tc1'),
-            toolResultTE('tc1'),
+            ...session.transcript.transcript.entries,
             asstTE('All green now.'),
           ]),
         ),
@@ -2959,7 +3351,7 @@ void main() {
     setUp(() => session = live());
     tearDown(() => session.dispose());
 
-    test('cancels the active turn and idles immediately', () async {
+    test('idles after cancelling the active turn', () async {
       await begin(session);
       events
         ..add(started(transcript: handedToRun))
@@ -2967,6 +3359,7 @@ void main() {
       await pump();
 
       session.cancel();
+      await pump();
 
       verify(() => agent.cancel()).called(1);
       expect(session.state, isA<ConversationIdle>());
@@ -3006,6 +3399,7 @@ void main() {
         ..add(text('half'));
       await pump();
       session.cancel();
+      await pump();
       final committed = session.timeline.items.length;
 
       events.add(
@@ -3026,9 +3420,8 @@ void main() {
     });
 
     test('a second cancel while the first settles is a no-op', () async {
-      when(
-        () => agent.cancel(),
-      ).thenAnswer((_) => Completer<CancelResult>().future);
+      final cancelled = Completer<CancelResult>();
+      when(agent.cancel).thenAnswer((_) => cancelled.future);
       await begin(session);
       events.add(started(transcript: handedToRun));
       await pump();
@@ -3036,7 +3429,8 @@ void main() {
       session
         ..cancel()
         ..cancel();
-
+      cancelled.complete(const CancelAccepted());
+      await pump();
       verify(() => agent.cancel()).called(1);
       expect(session.conversationPhase, ConversationPhase.idle);
     });
@@ -3071,6 +3465,7 @@ void main() {
       await pump();
 
       session.cancel();
+      await pump();
 
       final blocks = committedAssistant(
         session,
@@ -3091,6 +3486,7 @@ void main() {
       await pump();
 
       session.cancel();
+      await pump();
 
       final blocks = committedAssistant(
         session,
@@ -3240,6 +3636,7 @@ void main() {
 
       gate.complete(const CancelAccepted());
       await next;
+      await pump();
       verify(
         () => agent.run(
           any(),
@@ -3266,7 +3663,7 @@ void main() {
         state.timelineItems.whereType<ModelCardTimelineItem>(),
         hasLength(1),
       );
-      verifyNever(() => store.save(any()));
+      verifyNever(() => store.commit(any()));
     });
 
     test('setLiveModelStatus(null) clears the live status row', () {
@@ -3292,16 +3689,17 @@ void main() {
           session.timeline.items.whereType<ModelCardTimelineItem>(),
           hasLength(1),
         );
-        verify(() => store.save(any())).called(1);
+        verify(() => store.commit(any())).called(1);
       },
     );
 
-    test('consecutive resumes survive the next model selection', () {
+    test('consecutive resumes survive the next model selection', () async {
       final card = modelSnapshot(phase: ModelCardPhase.ready);
       session
         ..recordModelResume(card)
         ..recordModelResume(card)
         ..recordModelChange(card);
+      await pump();
       expect(
         session.transcript.entries.whereType<ModelChangeEntry>().map(
           (e) => e.resumed,
@@ -3321,7 +3719,7 @@ void main() {
         hasLength(1),
       );
       // Back-to-back changes settle into the one write that records them.
-      verify(() => store.save(any())).called(1);
+      verify(() => store.commit(any())).called(1);
     });
   });
 
@@ -3332,14 +3730,21 @@ void main() {
         final session = live();
         addTearDown(session.dispose);
 
-        await begin(session, message: 'will it survive');
+        final gate = Completer<CommitResult>();
+        when(() => store.commit(any())).thenAnswer((_) => gate.future);
+        addTearDown(() {
+          if (!gate.isCompleted) gate.complete(const Committed());
+        });
+        final admitted = session.submitInput('will it survive', options);
         await pump();
+        expect(handedToRun, isNull);
+        expect(session.transcript.entries, isEmpty);
+        gate.complete(const Committed());
+        expect(await admitted, isTrue);
+        expect(textOf(handedToRun!.entries.single), 'will it survive');
 
-        final saved =
-            verify(() => store.save(captureAny())).captured.first
-                as AgentSessionData;
         expect(
-          saved.entries
+          committedEntries(store)
               .whereType<MessageEntry>()
               .single
               .entry
@@ -3375,10 +3780,7 @@ void main() {
 
       await session.dispose();
 
-      final saved =
-          verify(() => store.save(captureAny())).captured.last
-              as AgentSessionData;
-      final texts = saved.entries.whereType<MessageEntry>().map(
+      final texts = committedEntries(store).whereType<MessageEntry>().map(
         (entry) => entry.entry.blocks
             .whereType<TranscriptParagraphBlock>()
             .map((block) => block.text)
@@ -3402,9 +3804,10 @@ void main() {
     test('dispose does not complete until the history is written', () async {
       final written = Completer<void>();
       var landed = false;
-      when(() => store.save(any())).thenAnswer((_) async {
+      when(() => store.commit(any())).thenAnswer((_) async {
         await written.future;
         landed = true;
+        return const Committed();
       });
 
       final session = live();
@@ -3416,56 +3819,41 @@ void main() {
     });
   });
 
-  test('a turn cut short by a quit is on disk to be loaded again', () async {
-    // The whole chain for real: journal, store, filesystem. What the user
-    // asked and what the model had said by then both survive.
-    final fileSystem = MemoryFileSystem.test();
-    final realStore = ConversationStore(
-      layout: ConversationLayout(
-        conversationsDir: '/conversations',
-        path: fileSystem.path,
-      ),
-      fileSystem: fileSystem,
-    );
-    final session = detached(
-      history: AgentJournal.fromSessionData(data(const []), store: realStore),
-    );
-    attach(session);
-
+  test('a quit preserves the interrupted answer on a fresh open', () async {
+    final state = journal();
+    final session = live(history: state);
     await begin(session, message: 'what happened here');
     events
       ..add(started(transcript: handedToRun))
       ..add(text('It looks like'));
     await pump();
-
-    // The app going away takes the session with it.
     await session.dispose();
-
-    final reloaded = await realStore.load(
-      '101',
-      agentId: primaryAgentSessionId,
+    final restored = openTestSession(
+      MockConversationStore(),
+      initial: state.selected.value,
     );
-    final texts = reloaded!.entries.whereType<MessageEntry>().map(
-      (entry) => entry.entry.blocks
-          .whereType<TranscriptParagraphBlock>()
-          .map((block) => block.text)
-          .join(),
-    );
-    expect(texts, ['what happened here', 'It looks like']);
+    final rows = restored.history(primaryAgentSessionId)!.entries;
+    expect(rows.whereType<MessageEntry>().map((row) => textOf(row.entry)), [
+      'what happened here',
+      'It looks like',
+    ]);
   });
 
   group('persistence + dispose', () {
     test(
-      'a failing store save is caught and the session keeps running',
+      'a rejected turn write keeps the draft without invoking the model',
       () async {
-        when(() => store.save(any())).thenThrow(StateError('disk full'));
+        when(
+          () => store.commit(any()),
+        ).thenAnswer((_) async => const RolledBack('disk full'));
 
         final session = live();
         addTearDown(session.dispose);
-        session.addNotice('x');
-        await pump();
-
-        verify(() => store.save(any())).called(1);
+        await begin(session);
+        expect(session.followUps.state.draft, 'hello');
+        expect(handedToRun, isNull);
+        expect(session.transcript.entries, isEmpty);
+        verify(() => store.commit(any())).called(1);
         expect(session.state, isA<ConversationIdle>());
       },
     );

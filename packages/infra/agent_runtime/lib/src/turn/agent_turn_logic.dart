@@ -21,6 +21,7 @@ final class AgentTurnLogic extends LogicBlock<AgentTurnState> {
     set(ResolvingImagesState());
     set(PlanningSubmissionState());
     set(AwaitingAdmissionState());
+    set(AcknowledgingSubmissionState());
     set(StreamingState());
     set(AtBreakpointState());
     set(AwaitingCompactionPromptState());
@@ -161,6 +162,7 @@ sealed class ActiveState extends AgentTurnState {
     output(
       CompletionRequested(
         completionId: ++data.completionId,
+        entries: data.step?.candidate?.includedEntries ?? const [],
         request: request,
       ),
     );
@@ -327,8 +329,8 @@ final class AwaitingAdmissionState extends StreamingState {
   @override
   Transition onEvent(CompletionEvent event) {
     final candidate = step.candidate;
-    step.candidate = null;
     if (event case CompletionFailed(:final failure)) {
+      step.candidate = null;
       if (candidate != null &&
           failure.kind == CompletionFailureKind.contextLengthExceeded) {
         requestCompletion(candidate.requiredRequest);
@@ -337,15 +339,10 @@ final class AwaitingAdmissionState extends StreamingState {
       return _reject(failure);
     }
     if (candidate != null) {
-      data.append(candidate.includedEntries);
-      output(SubmissionAccepted(candidate.includedEntries));
       output(
-        AgentUpdated(
-          timestamp: stamp,
-          agent: data.handle,
-          transcript: data.transcript,
-        ),
+        SubmissionAccepted(data.completionId, candidate.includedEntries, event),
       );
+      return to<AcknowledgingSubmissionState>();
     }
     input(
       CompletionEventReceived(completionId: data.completionId, event: event),
@@ -396,6 +393,29 @@ final class AwaitingAdmissionState extends StreamingState {
       ..admissionFailure = failure
       ..step = null;
     return to<AwaitingCompactionPromptState>();
+  }
+}
+
+/// Pause output until the owner acknowledges this exact submission.
+final class AcknowledgingSubmissionState extends PreparingSubmissionState {
+  AcknowledgingSubmissionState() {
+    on<SubmissionAcknowledged>((acknowledgment) {
+      if (acknowledgment.completionId != data.completionId) return toSelf();
+      if (!acknowledgment.saved) {
+        return fail(
+          AgentRunFailureReason.loopFailed,
+          'Could not save the submitted context.',
+        );
+      }
+      data.step!.candidate = null;
+      input(
+        CompletionEventReceived(
+          completionId: acknowledgment.completionId,
+          event: acknowledgment.first,
+        ),
+      );
+      return to<StreamingState>();
+    });
   }
 }
 
@@ -493,7 +513,7 @@ final class StreamingState extends ReceivingState {
     final mapping = toToolCall(
       call,
       definitions: data.config.tools,
-      mint: data.callIdMinter.mint,
+      mint: data.mintCallId,
     );
     switch (mapping) {
       case InvalidCall(:final reason):

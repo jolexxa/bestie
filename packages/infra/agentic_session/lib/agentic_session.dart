@@ -1,5 +1,13 @@
+export 'src/agent/agent_session.dart';
+export 'src/agent/follow_up_queue.dart';
+export 'src/agent/model_notification_queue.dart';
 export 'src/agentic_session.dart';
 export 'src/history/agent_journal.dart';
 export 'src/history/session_revision.dart';
 export 'src/storage/conversation_store.dart';
 export 'src/storage/session_writer.dart';
+export 'src/turn/interrupted_tool_reconciler.dart';
+export 'src/turn/pending_tool_calls.dart';
+export 'src/turn/tool_label_denormalizer.dart';
+export 'src/turn/turn_options.dart';
+export 'src/turn/turn_projector.dart';

@@ -1,39 +1,32 @@
 import 'dart:async';
 
-import 'package:agent_repository/agent_repository.dart';
 import 'package:config_repository/config_repository.dart';
 import 'package:conversation_cache/conversation_cache.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:intentions/intentions.dart';
+import 'package:rxdart/rxdart.dart';
 import 'package:tool_protocol/tool_protocol.dart';
 import 'package:tool_record_repository/tool_record_repository.dart';
 import 'package:tools_use_case/src/records/tool_record_attachment.dart';
 import 'package:tools_use_case/src/tools_config_keys.dart';
 import 'package:tools_use_case/src/tools_use_case.dart';
 
-/// Keeps the text records of the newest settled calls warm for as long as
-/// the primary stays in its conversation, and reads the rest on demand.
+/// Text records selected by this open session.
 @PartOf(ToolsUseCase)
-class ToolRecordIndex extends ConversationCache<String> {
+class ToolRecordIndex extends ConversationCache<ToolOutput, String> {
   ToolRecordIndex({
-    required AgentSession primary,
+    required ToolOutputAccess outputs,
     required ToolRecordRepository records,
     required ConversationLayout layout,
     required ConfigKeyResolver config,
     required ToolsConfigKeys configKeys,
-  }) : _primary = primary,
+  }) : _outputs = outputs,
        _records = records,
        _layout = layout,
        _config = config,
-       _configKeys = configKeys,
-       super(
-         conversation: primary.transcript.conversationId,
-         conversations: primary.stream
-             .map((_) => primary.transcript.conversationId)
-             .distinct(),
-       );
+       _configKeys = configKeys;
 
-  final AgentSession _primary;
+  final ToolOutputAccess _outputs;
   final ToolRecordRepository _records;
   final ConversationLayout _layout;
   final ConfigKeyResolver _config;
@@ -42,52 +35,55 @@ class ToolRecordIndex extends ConversationCache<String> {
   @override
   int get capacity => _config.resolve(_configKeys.inspectorHistory.global);
 
-  @override
-  List<String> newestKeys() => [
-    for (final callId in _primary.transcript.recordedCallIds())
-      _layout.toolOutput(
-        conversationId: conversation,
-        agentId: primaryAgentSessionId,
-        callId: callId,
-      ),
-  ];
+  static bool _text(ToolOutput output) =>
+      output.readableBytes != null && output.toolName != 'bash';
 
   @override
-  Future<String?> load(String key) => _records.textOf(key);
+  Iterable<ToolOutput> newestKeys() => _outputs.newest.where(_text);
 
-  /// Warms what [request] left on disk when [response] says it left a text
-  /// record in the conversation being looked at.
+  @override
+  bool authorized(ToolOutput key) =>
+      _text(key) &&
+      _outputs.lookup(key.identity.agentId, key.identity.callId) == key;
+
+  @override
+  Future<String?> load(ToolOutput key) => _records.textOf(
+    _layout.toolOutput(key.identity),
+    readableBytes: key.readableBytes!,
+  );
+
+  /// Capture the settled extent before the result is published.
+  Future<int?> extent(ToolCallIdentity identity) =>
+      _records.sizeOf(_layout.toolOutput(identity));
+
   void settled(ToolCallRequest request, ToolCallResponse response) {
-    if (disposed || request.conversationId != conversation) return;
-    if (response.contribution is! RecordContribution) return;
-    unawaited(fetch(request.outputPath));
+    if (disposed || response.contribution is! RecordContribution) return;
+    final key = _outputs.lookup(request.agentId, request.call.id);
+    if (key != null && key.identity == request.identity) {
+      unawaited(fetch(key));
+    }
   }
 
-  /// What the call [callId] of [agentId] has to show of the text it left, as
-  /// it is read back.
   Stream<ToolRecordAttachment> watch(
     String callId, {
     required String agentId,
-  }) async* {
-    final path = _layout.toolOutput(
-      conversationId: conversation,
-      agentId: agentId,
-      callId: callId,
-    );
-    final warm = take(path);
+  }) => _outputs.watch(agentId, callId).distinct().switchMap(_attachments);
+
+  Stream<ToolRecordAttachment> _attachments(ToolOutput? key) async* {
+    if (key == null || !current(key)) {
+      yield const ToolRecordNone();
+      return;
+    }
+    final warm = take(key);
     if (warm != null) {
       yield ToolRecordReady(warm);
       return;
     }
-    final bytes = await _records.sizeOf(path);
-    if (bytes == null) {
-      yield const ToolRecordNone();
-      return;
-    }
-    yield ToolRecordReading(bytes: bytes);
-    yield* fetch(path).then(_attachmentOf).asStream();
+    yield ToolRecordReading(bytes: key.readableBytes!);
+    yield* fetch(key).asStream().map(
+      (text) => text == null || !current(key)
+          ? const ToolRecordNone()
+          : ToolRecordReady(text),
+    );
   }
-
-  static ToolRecordAttachment _attachmentOf(String? text) =>
-      text == null ? const ToolRecordNone() : ToolRecordReady(text);
 }

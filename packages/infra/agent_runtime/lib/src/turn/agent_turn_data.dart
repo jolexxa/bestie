@@ -3,10 +3,8 @@ import 'dart:convert';
 import 'package:agent_runtime/src/submission/submission_plan.dart';
 import 'package:agent_runtime/src/turn/step_images.dart';
 import 'package:agent_runtime_protocol/agent_runtime_protocol.dart';
-import 'package:clock/clock.dart';
 import 'package:completion_protocol/completion_protocol.dart';
 import 'package:meta/meta.dart';
-import 'package:tool_protocol/tool_protocol.dart' show CallIdMinter;
 
 /// Token usage reported by the last completion.
 @immutable
@@ -219,9 +217,7 @@ final class AgentTurnData {
     this.exactAdmission = false,
     this.supportsImages = false,
     this.usage,
-  }) {
-    callIdMinter.seedAll(_existingCallIds());
-  }
+  });
 
   final AgentHandle handle;
   final AgentConfig config;
@@ -265,7 +261,10 @@ final class AgentTurnData {
   }
 
   final int summaryMaxOutputTokens;
-  late final CallIdMinter callIdMinter = CallIdMinter(now: () => clock.now());
+  late final String _responseId =
+      config.responseId ?? TranscriptEntryId.v7().value.uuid;
+  int _ordinal = 0;
+  String mintCallId() => '${_responseId}_${_ordinal++}';
 
   Transcript transcript;
   AgentUsage? usage;
@@ -296,16 +295,5 @@ final class AgentTurnData {
       revision: transcript.revision + entries.length,
       entries: [...transcript.entries, ...entries],
     );
-  }
-
-  static final _mintedCallId = RegExp(r'^[0-9a-z]{6}$');
-
-  Iterable<String> _existingCallIds() sync* {
-    for (final entry in transcript.entries) {
-      for (final block in entry.toolCallBlocks) {
-        final id = block.toolCall.id;
-        if (_mintedCallId.hasMatch(id)) yield id;
-      }
-    }
   }
 }

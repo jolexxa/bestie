@@ -76,6 +76,23 @@ void main() {
     }
   });
 
+  test('unknown settlement survives storage without claiming failure', () {
+    const pending = DeliveredJobReport(
+      callId: 'call',
+      toolName: 'shell',
+      succeeded: false,
+      unknown: true,
+      body: 'No recorded outcome',
+      outstanding: 0,
+    );
+    final restored = DeliveredJobReportMapper.fromJson(pending.toJson());
+    expect(restored.status, DeliveredJobStatus.unknown);
+    expect(restored.unknown, isTrue);
+    expect(restored.succeeded, isFalse);
+    expect(restored.cancelled, isFalse);
+    expect(composeJobReportText([restored]), contains('status="unknown"'));
+  });
+
   test('keeps what the job produced for the user, however it ended', () {
     const exit = ExitContribution(status: ExitedWithCode(1));
 

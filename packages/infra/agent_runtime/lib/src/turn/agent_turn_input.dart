@@ -22,6 +22,17 @@ final class SubmissionPlanned extends AgentTurnInput {
   final SubmissionPlanningResult result;
 }
 
+final class SubmissionAcknowledged extends AgentTurnInput {
+  const SubmissionAcknowledged(
+    this.completionId,
+    this.first, {
+    required this.saved,
+  });
+  final int completionId;
+  final CompletionEvent first;
+  final bool saved;
+}
+
 /// One event from the completion stream tagged [completionId].
 final class CompletionEventReceived extends AgentTurnInput {
   const CompletionEventReceived({

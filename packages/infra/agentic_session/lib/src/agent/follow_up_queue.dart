@@ -1,14 +1,11 @@
 import 'dart:async';
 
-import 'package:agent_repository/src/agent/agent_repository.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:dart_mappable/dart_mappable.dart';
-import 'package:intentions/intentions.dart';
 
 part 'follow_up_queue.mapper.dart';
 
 /// Something waiting to go in to the model besides the user's draft.
-@model
 @MappableClass(
   generateMethods: GenerateMethods.equals | GenerateMethods.stringify,
 )
@@ -20,7 +17,6 @@ sealed class FollowUp with FollowUpMappable {
 }
 
 /// A background job settled.
-@model
 @MappableClass(
   generateMethods: GenerateMethods.equals | GenerateMethods.stringify,
 )
@@ -34,7 +30,6 @@ final class JobReportFollowUp extends FollowUp with JobReportFollowUpMappable {
 }
 
 /// Another agent said something.
-@model
 @MappableClass(
   generateMethods: GenerateMethods.equals | GenerateMethods.stringify,
 )
@@ -50,7 +45,6 @@ final class AgentMessageFollowUp extends FollowUp
 
 /// A one-shot notification, journaled with automated messages so that it
 /// cannot be mistaken for a user instruction.
-@model
 final class WatchFollowUp extends AgentMessageFollowUp {
   WatchFollowUp({
     required this.ids,
@@ -82,7 +76,6 @@ final class WatchFollowUp extends AgentMessageFollowUp {
 }
 
 /// Adjacent submissions from one input source form a single message.
-@model
 @MappableClass(
   generateMethods: GenerateMethods.equals | GenerateMethods.stringify,
 )
@@ -94,7 +87,6 @@ final class UserDraft with UserDraftMappable {
 }
 
 /// Automated follow-ups arrive first. User input stays in submission order.
-@model
 @MappableClass(
   generateMethods: GenerateMethods.equals | GenerateMethods.stringify,
 )
@@ -110,6 +102,10 @@ final class FollowUpQueueState with FollowUpQueueStateMappable {
   String? get draft =>
       drafts.isEmpty ? null : drafts.map((item) => item.text).join('\n');
 
+  List<AgentMessage> get notices => [
+    for (final notice in waiting.whereType<WatchFollowUp>()) notice.message,
+  ];
+
   Iterable<AgentSessionId> get senders => waiting
       .whereType<AgentMessageFollowUp>()
       .map((input) => input.message.from);
@@ -119,8 +115,6 @@ final class FollowUpQueueState with FollowUpQueueStateMappable {
 
 /// Follow-ups waiting for a session's next breakpoint, or for it to come to
 /// rest. A value holder: the session alone decides when it drains.
-@model
-@PartOf(AgentRepository)
 class FollowUpQueue {
   final _controller = StreamController<FollowUpQueueState>.broadcast();
   final _discarded = <String>{};
@@ -161,17 +155,22 @@ class FollowUpQueue {
     );
   }
 
-  /// Replay retained deliveries before anything still waiting. Watch notices
-  /// refer to positions in the previous history.
-  void rewind(Iterable<String> removed, List<FollowUp> replay) {
-    _discarded.addAll(removed);
+  void restoreDrafts(List<UserDraft> drafts) {
     _set(
       FollowUpQueueState(
-        waiting: [
-          for (final item in replay.followedBy(_state.waiting))
-            if (item is! WatchFollowUp && !_discarded.contains(item.source))
-              item,
-        ],
+        waiting: _state.waiting,
+        drafts: [...drafts, ..._state.drafts],
+      ),
+    );
+  }
+
+  void project(Iterable<FollowUp> waiting) {
+    _set(
+      FollowUpQueueState(
+        waiting: List.unmodifiable([
+          ...waiting,
+          ..._state.waiting.whereType<WatchFollowUp>(),
+        ]),
         drafts: _state.drafts,
       ),
     );

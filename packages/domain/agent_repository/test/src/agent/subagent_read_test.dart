@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:agent_repository/agent_repository.dart';
 import 'package:agent_runtime_protocol/agent_runtime_protocol.dart';
+import 'package:agentic_session/agentic_session.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
@@ -17,12 +18,25 @@ void main() {
   late StreamController<AgentRuntimeEvent> events;
   late AgentRepository repository;
 
+  AgentRepository build({SessionRestored? initial}) => AgentRepository(
+    workingDirectory: '/work',
+    configuration: testAgentConfiguration,
+    toolDefinitions: offering(),
+    subagentToolDefinitions: offering(),
+    session: openTestSession(store, initial: initial),
+    images: MockConversationImages(),
+    catalog: MockConversationCatalog(),
+    layout: testLayout,
+    subagentSystemPromptBuilder: const FixedSubagentSystemPromptBuilder(
+      'subagent prompt',
+    ),
+    compactionPromptContentBuilder: const FixedCompactionPromptContentBuilder(
+      testCompactionPromptContent,
+    ),
+  );
+
   setUp(() {
     store = MockConversationStore();
-    when(() => store.save(any())).thenAnswer((_) async {});
-    when(
-      () => store.load(any(), agentId: any(named: 'agentId')),
-    ).thenAnswer((_) async => null);
     events = StreamController<AgentRuntimeEvent>.broadcast();
     runtime = MockAgentRuntime();
     primary = MockAgent();
@@ -47,20 +61,7 @@ void main() {
     when(
       () => runtime.startPrimary(config: any(named: 'config')),
     ).thenAnswer((_) async => StartPrimaryStarted(primary));
-    repository = AgentRepository(
-      workingDirectory: '/work',
-      configuration: testAgentConfiguration,
-      toolDefinitions: offering(),
-      subagentToolDefinitions: offering(),
-      conversationStore: store,
-      layout: testLayout,
-      subagentSystemPromptBuilder: const FixedSubagentSystemPromptBuilder(
-        'subagent prompt',
-      ),
-      compactionPromptContentBuilder: const FixedCompactionPromptContentBuilder(
-        testCompactionPromptContent,
-      ),
-    );
+    repository = build();
   });
 
   tearDown(() async {
@@ -85,15 +86,10 @@ void main() {
       : fail('Expected a page, got ${read.runtimeType}.');
 
   void storeEntries(List<ConversationEntry> entries) {
-    when(() => store.load(any(), agentId: 'call')).thenAnswer(
-      (_) async => AgentSessionData(
-        conversationId: repository.primary.transcript.conversationId,
-        agentId: 'call',
-        workingDirectory: '/work',
-        createdAt: DateTime.utc(2025),
-        updatedAt: DateTime.utc(2025),
-        entries: entries,
-      ),
+    final old = repository;
+    addTearDown(old.dispose);
+    repository = build(
+      initial: restoredSession(agentId: 'call', entries: entries),
     );
   }
 
@@ -160,36 +156,20 @@ void main() {
     await pump();
 
     expect(await read(), isA<SubagentReadBusy>());
-    verifyNever(() => store.load(any(), agentId: 'call'));
+    verifyNever(store.read);
   });
 
   test(
-    'rejects an archived journal for a different agent or conversation',
+    'an archived transcript is scoped to its producing agent and open',
     () async {
-      final current = repository.primary.transcript.conversationId;
-      for (final agent in ['call', 'voice-archived']) {
-        when(() => store.load(current, agentId: 'call')).thenAnswer(
-          (_) async => AgentSessionData(
-            conversationId: agent == 'call' ? 'other' : current,
-            agentId: agent,
-            workingDirectory: '/work',
-            createdAt: DateTime.utc(2025),
-            updatedAt: DateTime.utc(2025),
-            entries: [msgUser('private')],
-          ),
-        );
-        expect(await read(wholeTranscript: true), isA<SubagentReadUnknown>());
-      }
-    },
-  );
-
-  test(
-    'a read cannot disclose archived content after history changes',
-    () async {
-      storeAnswer(['from old conversation']);
-      final pending = read();
-      repository.clear();
-      expect(await pending, isA<SubagentReadCursorLost>());
+      storeAnswer(['old answer']);
+      expect(
+        await read(id: 'other', wholeTranscript: true),
+        isA<SubagentReadUnknown>(),
+      );
+      await repository.dispose();
+      repository = build();
+      expect(await read(wholeTranscript: true), isA<SubagentReadUnknown>());
     },
   );
 
@@ -231,12 +211,7 @@ void main() {
 
     await read();
 
-    verify(
-      () => store.load(
-        repository.primary.transcript.conversationId,
-        agentId: 'call',
-      ),
-    ).called(1);
+    verifyNever(store.read);
   });
 
   test('names no cursor when the whole answer fits', () async {

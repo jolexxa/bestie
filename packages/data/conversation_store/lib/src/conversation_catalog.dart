@@ -1,14 +1,18 @@
 import 'package:agentic_session/agentic_session.dart';
+import 'package:clock/clock.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:conversation_store/src/migrations.dart';
+import 'package:conversation_store/src/session_path.dart';
 import 'package:conversation_store/src/sqlite_conversation_store.dart';
 import 'package:file/file.dart';
 import 'package:file/local.dart';
 import 'package:intentions/intentions.dart';
 import 'package:sqlite3/common.dart';
 import 'package:sqlite3/sqlite3.dart' show sqlite3;
+import 'package:uuid/uuid.dart';
 
 part 'catalog_result.dart';
+part 'recovery.dart';
 
 typedef InitializeStore =
     Future<ConversationStore> Function(
@@ -19,18 +23,21 @@ typedef InitializeStore =
 /// Each saved ID has a separate SQLite lock outside its removable directory.
 /// An exclusive transaction also excludes other connections in this process.
 @dataSource
-final class ConversationCatalog {
+class ConversationCatalog {
   ConversationCatalog({
     required String directory,
     FileSystem fileSystem = const LocalFileSystem(),
     CommonSqlite3? sqlite,
+    Uuid ids = const Uuid(),
     InitializeStore initialize = SqliteConversationStore.initialize,
   }) : _root = fileSystem.directory(directory),
        _sqlite = sqlite ?? sqlite3,
+       _ids = ids,
        _initialize = initialize;
 
   final Directory _root;
   final CommonSqlite3 _sqlite;
+  final Uuid _ids;
   final InitializeStore _initialize;
 
   Future<OpenConversationResult> create(
@@ -44,15 +51,16 @@ final class ConversationCatalog {
     revisionId: revisionId,
   );
 
-  Future<OpenConversationResult> open(String id) => _open(id);
+  Future<OpenConversationResult> open(String id) => _open(id, recover: true);
 
   Future<OpenConversationResult> _open(
     String id, {
+    bool recover = false,
     SessionIdentity? create,
     String? primaryId,
     String? revisionId,
   }) async {
-    if (!_validId.hasMatch(id)) {
+    if (!validSessionId(id)) {
       return const ConversationUnavailable('Invalid session ID.');
     }
     final owner = _Owner();
@@ -108,13 +116,16 @@ final class ConversationCatalog {
         );
       }
       final store = await _initialize(db, id);
-      final result = create == null
+      final loaded = create == null
           ? await store.read()
           : await store.create(
               session: create,
               rootId: revisionId!,
               primaryId: primaryId!,
             );
+      final result = recover && loaded is SessionRestored
+          ? await _Recovery(loaded, _ids).apply(store)
+          : loaded;
       return switch (result) {
         SessionRestored() => ConversationOpened._(store, result, owner),
         SessionUnreadable(:final reason) => owner.release(
@@ -128,8 +139,6 @@ final class ConversationCatalog {
       return owner.release(ConversationUnavailable(error.toString()));
     }
   }
-
-  static final _validId = RegExp(r'^[a-zA-Z0-9_-]{1,128}$');
 
   static FileSystemEntityType _type(FileSystemEntity entity) =>
       entity.fileSystem.typeSync(entity.path, followLinks: false);
@@ -166,7 +175,7 @@ final class ConversationCatalog {
   }
 
   Future<ClearConversationResult> clear(String id) async {
-    final result = await open(id);
+    final result = await _open(id);
     if (result is ConversationOpenFailure) return result;
     final owner = (result as ConversationOpened)._owner;
     try {
@@ -205,14 +214,14 @@ final class ConversationCatalog {
     return true;
   }
 
-  Iterable<String> _ids() sync* {
+  Iterable<String> _storedIds() sync* {
     if (_type(_root) == FileSystemEntityType.notFound) return;
     if (_type(_root) != FileSystemEntityType.directory) {
       throw const FileSystemException('Invalid storage directory.');
     }
     for (final item
         in _root.listSync(followLinks: false).whereType<Directory>()) {
-      if (_validId.hasMatch(item.basename) &&
+      if (validSessionId(item.basename) &&
           _type(item.childFile('session.db')) == FileSystemEntityType.file) {
         yield item.basename;
       }
@@ -224,8 +233,8 @@ final class ConversationCatalog {
     final issues = <String, ConversationOpenFailure>{};
     ConversationUnavailable? failure;
     try {
-      for (final id in _ids()) {
-        switch (await open(id)) {
+      for (final id in _storedIds()) {
+        switch (await _open(id)) {
           case final ConversationOpenFailure problem:
             issues[id] = problem;
           case final ConversationOpened session:
@@ -242,7 +251,7 @@ final class ConversationCatalog {
       failure = ConversationUnavailable(error.toString());
     }
     summaries.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
-    return ConversationListing._(summaries, issues, failure);
+    return ConversationListing(summaries, issues, failure);
   }
 
   Future<ConversationClearance> clearAll({String? activeId}) async {
@@ -250,7 +259,7 @@ final class ConversationCatalog {
     final issues = <String, ConversationOpenFailure>{};
     ConversationUnavailable? failure;
     try {
-      for (final id in _ids()) {
+      for (final id in _storedIds()) {
         final result = id == activeId
             ? const ConversationBusy()
             : await clear(id);
@@ -264,7 +273,7 @@ final class ConversationCatalog {
     } on FileSystemException catch (error) {
       failure = ConversationUnavailable(error.toString());
     }
-    return ConversationClearance._(cleared, issues, failure);
+    return ConversationClearance(cleared, issues, failure);
   }
 }
 

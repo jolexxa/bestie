@@ -68,9 +68,12 @@ ToolWorkRequest _request({
   Map<String, Object?> arguments = const {},
 }) => ToolWorkRequest(
   ToolCallInvocation(
-    conversationId: 'conversation',
-    agentId: 'agent',
-    callId: 'call-1',
+    identity: const ToolCallIdentity(
+      conversationId: 'conversation',
+      agentId: 'agent',
+      responseId: 'r',
+      callId: 'call-1',
+    ),
     toolName: toolName,
     outputPath: 'output',
     maxOutputChars: 4000,

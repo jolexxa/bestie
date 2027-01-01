@@ -3,7 +3,13 @@ import 'dart:typed_data';
 
 import 'package:agent_repository/agent_repository.dart';
 import 'package:agent_runtime_protocol/agent_runtime_protocol.dart';
+import 'package:agentic_session/agentic_session.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
+import 'package:conversation_store/conversation_store.dart'
+    hide ConversationBusy;
+import 'package:conversation_store/conversation_store.dart'
+    as storage
+    show ConversationBusy;
 import 'package:mocktail/mocktail.dart';
 import 'package:prompt_content_protocol/prompt_content_protocol.dart';
 import 'package:test/test.dart';
@@ -21,16 +27,19 @@ void main() {
   late MockAgent agent;
   late ToolDefinitions toolDefinitions;
   late MockConversationStore store;
+  late MockConversationImages images;
+  late MockConversationCatalog catalog;
   late AgentRepository repo;
 
-  AgentRepository buildRepository({AgentSessionData? history}) =>
+  AgentRepository buildRepository({SessionRestored? history}) =>
       AgentRepository(
-        history: history,
+        session: openTestSession(store, initial: history),
+        images: images,
+        catalog: catalog,
         workingDirectory: '/work',
         configuration: testAgentConfiguration,
         toolDefinitions: toolDefinitions,
         subagentToolDefinitions: toolDefinitions,
-        conversationStore: store,
         layout: testLayout,
         subagentSystemPromptBuilder: const FixedSubagentSystemPromptBuilder(
           'subagent prompt',
@@ -72,11 +81,8 @@ void main() {
     toolDefinitions = offering();
 
     store = MockConversationStore();
-    when(() => store.save(any())).thenAnswer((_) async {});
-    when(() => store.delete(any())).thenAnswer((_) async {});
-    when(
-      () => store.load(any(), agentId: any(named: 'agentId')),
-    ).thenAnswer((_) async => null);
+    images = MockConversationImages();
+    catalog = MockConversationCatalog();
 
     repo = buildRepository();
   });
@@ -87,22 +93,125 @@ void main() {
     if (!pool.isClosed) await pool.close();
   });
 
+  test('load failures are distinct from busy or superseded requests', () {
+    const results = <LoadConversationResult>[
+      ConversationLoaded(),
+      ConversationBusy(),
+      ConversationSuperseded(),
+      InvalidConversationId(),
+      ConversationUnreadable(),
+      ConversationNotFound(),
+    ];
+    expect(results.whereType<ConversationLoadFailure>(), [
+      isA<InvalidConversationId>(),
+      isA<ConversationUnreadable>(),
+      isA<ConversationNotFound>(),
+    ]);
+  });
+
   test(
-    'clears history except the active primary and serializes a later load',
+    'a prompt reservation owns only its turn and leaves new drafts editable',
     () async {
-      final id = repo.primary.transcript.conversationId;
-      final done = Completer<ClearConversationsResult>();
-      when(() => store.deleteOthers(keep: id)).thenAnswer((_) => done.future);
-      final clearing = repo.clearOtherConversations();
-      final loading = repo.load('123');
-      await pumpEventQueue();
-      verifyNever(() => store.load('123', agentId: primaryAgentSessionId));
-      done.complete(const ConversationsCleared());
-      expect(await clearing, isA<ConversationsCleared>());
-      expect(await loading, isA<ConversationNotFound>());
-      expect(repo.primary.transcript.conversationId, id);
+      await repo.bindRuntime(runtime);
+      const options = TurnOptions.baseline('test');
+      final output = repo.sequencedEvents.first;
+      final prompt = repo.prompt('first', options) as PromptReserved;
+      expect(await prompt.accepted, isTrue);
+      expect(await repo.submit('next', options), isTrue);
+      expect(repo.takeDraft(primaryAgentSessionId), 'next');
+      expect(repo.takeDraft(primaryAgentSessionId), isNull);
+      repo.cancelPrompt(prompt.sequence);
+      final terminal = await output;
+      expect(terminal.sequence, prompt.sequence);
+      expect(terminal.event, isA<TurnStopped>());
+      expect(repo.outputs.lookup(primaryAgentSessionId, 'missing'), isNull);
+      expect(repo.outputs.newest, isEmpty);
     },
   );
+
+  test(
+    'unconfirmed writes block close and keep the same response for retry',
+    () async {
+      await repo.bindRuntime(runtime);
+      await repo.submit('first', const TurnOptions.baseline('test'));
+      when(
+        () => store.commit(any()),
+      ).thenAnswer((_) async => const RolledBack('disk full'));
+      events.add(
+        AgentCompleted(
+          agent: agentHandle,
+          timestamp: DateTime.utc(2026),
+          transcript: ts([
+            ...repo.primary.transcript.transcript.entries,
+            asstTE('saved answer'),
+          ]),
+        ),
+      );
+      await pump();
+      expect(repo.needsSave.value, isTrue);
+      expect(await repo.dispose(), isA<RuntimeBindingFailed>());
+      verifyNever(() => runtime.disposeAgent(agent));
+      when(
+        () => store.commit(any()),
+      ).thenAnswer((_) async => const Committed());
+      expect(await repo.retrySave(), isTrue);
+      await pump();
+      expect(repo.needsSave.value, isFalse);
+      expect(rowsOf(repo.primary.timeline.items).map((row) => row.text), [
+        'first',
+        'saved answer',
+      ]);
+      expect(await repo.dispose(), isA<RuntimeDetached>());
+      verify(() => runtime.disposeAgent(agent)).called(1);
+    },
+  );
+
+  test(
+    'failed cancellation writes report a blocked close before retry',
+    () async {
+      await repo.bindRuntime(runtime);
+      await repo.submit('first', const TurnOptions.baseline('test'));
+      when(
+        () => store.commit(any()),
+      ).thenAnswer((_) async => const RolledBack('disk full'));
+      final closing = repo.dispose();
+      expect(repo.dispose(), same(closing));
+      expect(await closing, isA<RuntimeBindingFailed>());
+      expect(repo.needsSave.value, isTrue);
+      verifyNever(() => runtime.disposeAgent(agent));
+      final release = Completer<DisposeAgentResult>();
+      when(() => runtime.disposeAgent(agent)).thenAnswer((_) => release.future);
+      when(
+        () => store.commit(any()),
+      ).thenAnswer((_) async => const Committed());
+      final retry = repo.dispose();
+      await pump();
+      expect(repo.needsSave.value, isFalse);
+      expect(repo.dispose(), same(retry));
+      release.complete(const DisposeAgentDisposed());
+      expect(await retry, isA<RuntimeDetached>());
+      verify(agent.cancel).called(1);
+      verify(() => runtime.disposeAgent(agent)).called(1);
+    },
+  );
+
+  test('clears other sessions while retaining the current open', () async {
+    final id = repo.primary.transcript.conversationId;
+    when(
+      () => catalog.clearAll(activeId: id),
+    ).thenAnswer((_) async => ConversationClearance({'elsewhere'}, {}, null));
+    expect(await repo.clearOtherConversations(), isA<ConversationsCleared>());
+    expect(repo.primary.transcript.conversationId, id);
+    when(() => catalog.clearAll(activeId: id)).thenAnswer(
+      (_) async => ConversationClearance({}, {
+        'busy': const storage.ConversationBusy(),
+      }, null),
+    );
+    expect(
+      await repo.clearOtherConversations(),
+      isA<ClearConversationsFailed>(),
+    );
+  });
 
   test(
     'switch availability spans binding and shutdown, including queued binds',
@@ -178,6 +287,7 @@ void main() {
     expect(repo.availableTools.value.definitions.single.name, 'view_image');
     final call = repo.toolRequests.first;
     repo.primary.submit('read image');
+    await pump();
     const imageCall = ToolCallDefault(
       id: 'call',
       name: 'view_image',
@@ -215,10 +325,10 @@ void main() {
     final image = PromptImage(Uint8List.fromList([255, 216, 255]));
     final pending = Completer<SaveImageResult>();
     final id = request.conversationId;
-    when(() => store.saveImage(id, image)).thenAnswer((_) => pending.future);
+    when(() => images.saveImage(id, image)).thenAnswer((_) => pending.future);
     final accepting = repo.acceptImage(request, image);
     await pump();
-    verify(() => store.saveImage(id, image)).called(1);
+    verify(() => images.saveImage(id, image)).called(1);
     repo.primary.cancel();
     pending.complete(
       const ImageSaved(
@@ -227,47 +337,53 @@ void main() {
     );
     expect(await accepting, isA<ImageRequestExpired>());
     expect(await repo.acceptImage(request, image), isA<ImageRequestExpired>());
-    verifyNever(() => store.saveImage(id, image));
+    verifyNever(() => images.saveImage(id, image));
   });
 
-  test('load offers current context again and ignores old replies', () async {
-    when(
-      () => store.load('101', agentId: primaryAgentSessionId),
-    ).thenAnswer((_) async => data([msgUser('old')]));
-    await repo.bindRuntime(runtime);
-    repo.updateContext(const ModelContextUpdate('sandbox', 1, 'preparing'));
+  test(
+    'a new open reacquires current context and ignores old replies',
+    () async {
+      await repo.bindRuntime(runtime);
+      repo.updateContext(const ModelContextUpdate('sandbox', 1, 'preparing'));
 
-    SubmissionContext submit() {
-      repo.primary.submit('go');
-      return verify(
-            () => agent.run(
-              any(),
-              config: any(named: 'config'),
-              snapshots: any(named: 'snapshots'),
-              context: captureAny(named: 'context'),
-              goal: any(named: 'goal'),
-            ),
-          ).captured.single
-          as SubmissionContext;
-    }
+      Future<SubmissionContext> submit() async {
+        repo.primary.submit('go');
+        await pump();
+        return verify(
+              () => agent.run(
+                any(),
+                config: any(named: 'config'),
+                snapshots: any(named: 'snapshots'),
+                context: captureAny(named: 'context'),
+                goal: any(named: 'goal'),
+              ),
+            ).captured.single
+            as SubmissionContext;
+      }
 
-    final old = submit();
-    final prior = old.pending(const []);
-    old.accept(prior);
-    repo.updateContext(const ModelContextUpdate('sandbox', 2, 'ready'));
-    final replacement = old.pending([prior.single.id]);
-    expect(await repo.load('101'), isA<ConversationLoaded>());
-    await pump();
-    final active = submit();
-    old.accept(replacement);
-    expect(old.pending(const []), isEmpty);
-    final current = active.pending(const []).single;
-    expect(current.id, isNot(replacement.single.id));
-    expect(
-      (current.blocks.single as TranscriptParagraphBlock).text,
-      contains('ready'),
-    );
-  });
+      final old = await submit();
+      final prior = old.pending(const []);
+      expect(old.launch(prior), isTrue);
+      expect(await old.accept(prior), isTrue);
+      repo.updateContext(const ModelContextUpdate('sandbox', 2, 'ready'));
+      final replacement = old.pending([prior.single.id]);
+      await repo.dispose();
+      repo = buildRepository(
+        history: restoredSession(entries: [msgUser('old')]),
+      )..updateContext(const ModelContextUpdate('sandbox', 2, 'ready'));
+      await repo.bindRuntime(runtime);
+      final active = await submit();
+      expect(old.launch(replacement), isFalse);
+      expect(await old.accept(replacement), isFalse);
+      expect(old.pending(const []), isEmpty);
+      final current = active.pending(const []).single;
+      expect(current.id, isNot(replacement.single.id));
+      expect(
+        (current.blocks.single as TranscriptParagraphBlock).text,
+        contains('ready'),
+      );
+    },
+  );
 
   group('construction', () {
     test('starts with a primary that has no agent to run turns', () {
@@ -407,12 +523,21 @@ void main() {
 
   group('conversations', () {
     test('lists what the store has saved', () async {
-      final summary = ConversationSummary.fromSessionData(
-        data([msgUser('hi')], id: 'c-9'),
-      );
-      when(() => store.summaries()).thenAnswer((_) async => [summary]);
-
-      expect(await repo.conversations(), [summary]);
+      final saved = restoredSession(
+        entries: [msgUser('hi')],
+        id: 'c-9',
+      ).summary;
+      final shadow = restoredSession(
+        entries: [msgUser('out of date')],
+        id: repo.conversationId,
+      ).summary;
+      when(
+        catalog.list,
+      ).thenAnswer((_) async => ConversationListing([saved, shadow], {}, null));
+      final listed = await repo.conversations();
+      expect(listed.map((row) => row.id), [repo.conversationId, 'c-9']);
+      expect(listed.first.firstUserMessage, isEmpty);
+      expect(listed.last.firstUserMessage, 'hi');
     });
   });
 
@@ -425,45 +550,17 @@ void main() {
           entry: toolCallTE(callId, name: name),
         );
 
-    test(
-      'follows the conversation id as the primary moves between them',
-      () async {
-        when(
-          () => store.load('101', agentId: primaryAgentSessionId),
-        ).thenAnswer((_) async => data([msgUser('old')]));
-        final seen = <String>[];
-        final sub = repo.primaryConversationStream
-            .map((_) => repo.primary.transcript.conversationId)
-            .distinct()
-            .listen(seen.add);
-        await pump();
-        final first = repo.primary.transcript.conversationId;
-
-        // A change inside the conversation is not a move to another one.
-        repo.primary.addNotice('welcome');
-        await pump();
-        await repo.load('101');
-        await pump();
-        repo.clear();
-        await pump();
-
-        expect(seen, [first, '101', repo.primary.transcript.conversationId]);
-        expect(seen.toSet(), hasLength(3));
-        await sub.cancel();
-      },
-    );
-
     test('lists the primary calls of one tool, newest first', () async {
-      when(
-        () => store.load('101', agentId: primaryAgentSessionId),
-      ).thenAnswer(
-        (_) async => data([
-          toolCall('call-1'),
-          toolCall('call-2', name: 'web'),
-          toolCall('call-3'),
-        ]),
+      await repo.dispose();
+      repo = buildRepository(
+        history: restoredSession(
+          entries: [
+            toolCall('call-1'),
+            toolCall('call-2', name: 'web'),
+            toolCall('call-3'),
+          ],
+        ),
       );
-      await repo.load('101');
 
       final transcript = repo.primary.transcript;
       expect(transcript.toolCallIds(toolName: 'bash'), ['call-3', 'call-1']);
@@ -499,26 +596,28 @@ void main() {
     test(
       'restoring a checkpoint preserves the unanswered tool exchange once',
       () async {
-        final saved = data([
-          msgUser('old'),
-          msgAsst('done'),
-          msgUser('inspect'),
-          toolCall('call-1', name: 'web_fetch'),
-          toolResponse('call-1'),
-          CompactionEntry(
-            id: nextEid(),
-            timestamp: DateTime.utc(2025),
-            summary: 'memory',
-            tokensBefore: 60,
-            retainedEntries: 3,
-          ),
-          msgAsst('answer'),
-        ]);
+        final saved = restoredSession(
+          entries: [
+            msgUser('old'),
+            msgAsst('done'),
+            msgUser('inspect'),
+            toolCall('call-1', name: 'web_fetch'),
+            toolResponse('call-1'),
+            CompactionEntry(
+              id: nextEid(),
+              timestamp: DateTime.utc(2025),
+              summary: 'memory',
+              tokensBefore: 60,
+              retainedEntries: 3,
+            ),
+            msgAsst('answer'),
+          ],
+        );
         final restored = buildRepository(
-          history: AgentSessionDataMapper.fromJson(saved.toJson()),
+          history: saved,
         );
         addTearDown(restored.dispose);
-        final window = restored.primary.journal.transcript.activeWindow;
+        final window = restored.primary.transcript.transcript.activeWindow;
         expect(window.map((entry) => entry.role), [
           Role.system,
           Role.user,
@@ -536,20 +635,10 @@ void main() {
           (window.last.blocks.single as TranscriptParagraphBlock).text,
           'answer',
         );
-        restored.primary.addNotice('updated');
-        when(
-          () => store.load('101', agentId: primaryAgentSessionId),
-        ).thenAnswer((_) async => saved);
-        final result = await AgentRepository.restore(
-          store,
-          '101',
-          active: restored,
+        expect(
+          window.first.id.value.uuid,
+          saved.entries.values.whereType<CompactionEntry>().single.id,
         );
-        expect(result, isA<ConversationRestored>());
-        verifyInOrder([
-          () => store.save(any()),
-          () => store.load('101', agentId: primaryAgentSessionId),
-        ]);
       },
     );
 
@@ -562,526 +651,156 @@ void main() {
     test(
       'lists the primary calls that left a text record, newest first',
       () async {
-        when(
-          () => store.load('101', agentId: primaryAgentSessionId),
-        ).thenAnswer(
-          (_) async => data([
-            toolCall('call-1', name: 'web_fetch'),
-            toolResponse('call-1', contribution: stored),
-            toolCall('call-2', name: 'web_fetch'),
-            toolResponse(
-              'call-2',
-              contribution: const ExitContribution(status: ExitedWithCode(0)),
-            ),
-            toolCall('call-3', name: 'web_fetch'),
-            toolResponse('call-3', contribution: stored),
-          ]),
+        await repo.dispose();
+        repo = buildRepository(
+          history: restoredSession(
+            entries: [
+              toolCall('call-1', name: 'web_fetch'),
+              toolResponse('call-1', contribution: stored),
+              toolCall('call-2', name: 'web_fetch'),
+              toolResponse(
+                'call-2',
+                contribution: const ExitContribution(status: ExitedWithCode(0)),
+              ),
+              toolCall('call-3', name: 'web_fetch'),
+              toolResponse('call-3', contribution: stored),
+            ],
+          ),
         );
-        await repo.load('101');
 
         expect(repo.primary.transcript.recordedCallIds(), ['call-3', 'call-1']);
       },
     );
 
     test('lists no recorded calls when no response left a record', () async {
-      when(
-        () => store.load('101', agentId: primaryAgentSessionId),
-      ).thenAnswer(
-        (_) async => data([toolCall('call-1'), toolResponse('call-1')]),
+      await repo.dispose();
+      repo = buildRepository(
+        history: restoredSession(
+          entries: [toolCall('call-1'), toolResponse('call-1')],
+        ),
       );
-      await repo.load('101');
 
       expect(repo.primary.transcript.recordedCallIds(), isEmpty);
-    });
-  });
-
-  group('load', () {
-    test('a clear supersedes both reading and queued loads', () async {
-      final reading = Completer<void>();
-      final pending = Completer<AgentSessionData?>();
-      when(() => store.load('101', agentId: primaryAgentSessionId)).thenAnswer(
-        (_) {
-          reading.complete();
-          return pending.future;
-        },
-      );
-      final loading = repo.load('101');
-      final queued = repo.load('102');
-      await reading.future;
-
-      repo.clear();
-      final fresh = repo.primary.transcript.conversationId;
-      repo.primary.addNotice('new history');
-      pending.complete(data([msgUser('stale')]));
-
-      expect(await loading, isA<ConversationSuperseded>());
-      expect(await queued, isA<ConversationSuperseded>());
-      verifyNever(() => store.load('102', agentId: primaryAgentSessionId));
-      expect(repo.primary.transcript.conversationId, fresh);
-      expect(repo.primary.transcript.entries.single, isA<NoticeEntry>());
-    });
-
-    test('a refused rewind leaves successive loads in request order', () async {
-      final pending = Completer<AgentSessionData?>();
-      when(
-        () => store.load('101', agentId: primaryAgentSessionId),
-      ).thenAnswer((_) => pending.future);
-      when(
-        () => store.load('102', agentId: primaryAgentSessionId),
-      ).thenAnswer((_) async => data([msgUser('second')], id: '102'));
-
-      final first = repo.load('101');
-      final second = repo.load('102');
-      await pump();
-      verifyNever(() => store.load('102', agentId: primaryAgentSessionId));
-      expect(repo.rewindTo('missing'), isA<RewindTargetNotFound>());
-      pending.complete(data([msgUser('first')]));
-
-      expect(await first, isA<ConversationLoaded>());
-      expect(await second, isA<ConversationLoaded>());
-      expect(repo.primary.transcript.conversationId, '102');
-    });
-
-    test(
-      'disposal waits for a pending read without adopting its result',
-      () async {
-        final pending = Completer<AgentSessionData?>();
-        when(
-          () => store.load('101', agentId: primaryAgentSessionId),
-        ).thenAnswer((_) => pending.future);
-        final current = repo.primary.journal;
-        final loading = repo.load('101');
-        await pump();
-        final closing = repo.dispose();
-        pending.complete(data([msgUser('stale')]));
-        expect(await loading, isA<ConversationSuperseded>());
-        await closing;
-        expect(repo.primary.journal, same(current));
-      },
-    );
-
-    test('rejects invalid IDs before accessing storage', () async {
-      expect(await repo.load('../101'), isA<InvalidConversationId>());
-      verifyNever(() => store.load(any(), agentId: any(named: 'agentId')));
-    });
-
-    test('keeps the current session when history is invalid', () async {
-      final before = repo.primary.transcript.conversationId;
-      for (final invalid in [data([], id: '102'), data([], agentId: 'other')]) {
-        when(
-          () => store.load('101', agentId: primaryAgentSessionId),
-        ).thenAnswer((_) async => invalid);
-        expect(await repo.load('101'), isA<ConversationUnreadable>());
-      }
-      when(
-        () => store.load('101', agentId: primaryAgentSessionId),
-      ).thenThrow(const FormatException());
-      expect(await repo.load('101'), isA<ConversationUnreadable>());
-      expect(repo.primary.transcript.conversationId, before);
-    });
-
-    test('swaps the saved conversation into the current session', () async {
-      when(
-        () => store.load('101', agentId: primaryAgentSessionId),
-      ).thenAnswer((_) async => data([msgUser('old'), msgAsst('prior')]));
-
-      expect(await repo.load('101'), isA<ConversationLoaded>());
-
-      expect(repo.primary.transcript.conversationId, '101');
-      expect(repo.primary.transcript.workingDirectory, '/elsewhere');
-      expect(
-        rowsOf(
-          repo.primary.timeline.items,
-        ).firstWhere((m) => m.role == Role.user).text,
-        'old',
-      );
-    });
-
-    test('reports a missing conversation and keeps the current one', () async {
-      repo.primary.addNotice('welcome');
-      final before = repo.primary.transcript.conversationId;
-
-      expect(await repo.load('404'), isA<ConversationNotFound>());
-
-      expect(repo.primary.transcript.conversationId, before);
-      expect(repo.primary.timeline.items, hasLength(1));
-    });
-  });
-
-  group('clear', () {
-    test('resets the current session to a fresh conversation', () {
-      repo.primary.addNotice('welcome');
-      expect(
-        repo.primary.timeline.items.whereType<NoticeTimelineItem>(),
-        hasLength(1),
-      );
-
-      repo.clear();
-
-      expect(repo.primary.timeline.items, isEmpty);
     });
   });
 
   group('rewindTo', () {
     late MessageEntry first;
     late MessageEntry second;
-
+    late RewindTarget target;
     setUp(() async {
+      await repo.dispose();
       first = msgUser('first');
       second = msgUser('second', responseId: 2);
-      when(
-        () => store.load('101', agentId: primaryAgentSessionId),
-      ).thenAnswer(
-        (_) async => data([first, msgAsst('reply'), second, msgAsst('more')]),
+      repo = buildRepository(
+        history: restoredSession(
+          entries: [
+            first,
+            msgAsst('reply'),
+            second,
+            msgAsst('more', responseId: 2),
+          ],
+        ),
       );
-      await repo.load('101');
+      target = repo.rewindTargets.singleWhere(
+        (item) => item.entryId == second.id,
+      );
       clearInteractions(store);
     });
 
-    test('a running primary cannot be truncated', () async {
+    test('a running primary cannot be rewound', () async {
       await repo.bindRuntime(runtime);
       repo.primary.submit('one more thing');
       await pump();
       final before = repo.primary.transcript.entries;
-      expect(repo.rewindTo(first.id), isA<RewindUnavailable>());
+      expect(await repo.rewindTo(target), isA<RewindUnavailable>());
       expect(repo.primary.transcript.entries, before);
     });
 
-    test(
-      'a late reload cannot undo a rewind within the same journal',
-      () async {
-        final reading = Completer<void>();
-        final pending = Completer<AgentSessionData?>();
-        when(
-          () => store.load('101', agentId: primaryAgentSessionId),
-        ).thenAnswer(
-          (_) {
-            reading.complete();
-            return pending.future;
-          },
-        );
-        final loading = repo.load('101');
-        await reading.future;
-        expect(repo.rewindTo(second.id), isA<Rewound>());
-        pending.complete(data([first, msgAsst('reply'), second]));
-
-        expect(await loading, isA<ConversationSuperseded>());
-        expect(repo.primary.transcript.conversationId, '101');
-        expect(rowsOf(repo.primary.timeline.items).map((row) => row.text), [
-          'first',
-          'reply',
-        ]);
-      },
-    );
-
-    test('cuts the history before the message and hands its text back', () {
-      final result = repo.rewindTo(second.id);
-
-      expect(
-        result,
-        isA<Rewound>().having((r) => r.message, 'message', 'second'),
-      );
-      expect(rowsOf(repo.primary.timeline.items).map((row) => row.text), [
-        'first',
-        'reply',
-      ]);
-      expect(repo.primary.transcript.conversationId, '101');
-    });
-
-    test('saves the truncated conversation', () async {
-      repo.rewindTo(second.id);
+    test('displays the new selection only after its draft commits', () async {
+      final writing = Completer<CommitResult>();
+      when(() => store.commit(any())).thenAnswer((_) => writing.future);
+      final changing = repo.rewindTo(target);
       await pump();
-
+      expect(repo.draft, isNull);
+      expect(repo.primary.transcript.entries, hasLength(4));
+      writing.complete(const Committed());
+      expect(await changing, isA<Rewound>());
+      expect(repo.draft!.text, 'second');
+      expect(repo.primary.transcript.entries, hasLength(2));
       final saved =
-          verify(() => store.save(captureAny())).captured.single
-              as AgentSessionData;
-      expect(saved.conversationId, '101');
-      expect(saved.entries, hasLength(2));
-    });
-
-    test('persists an empty rewind under the same conversation id', () async {
-      repo.rewindTo(first.id);
-      await pump();
-
-      expect(repo.primary.timeline.items, isEmpty);
-      expect(repo.primary.transcript.conversationId, '101');
-      final saved =
-          verify(() => store.save(captureAny())).captured.single
-              as AgentSessionData;
-      expect(saved.conversationId, '101');
+          verify(() => store.commit(captureAny())).captured.single
+              as SessionChange;
+      expect(saved.session.id, repo.conversationId);
+      expect(saved.draft!.original.id, target.admissionId);
       expect(saved.entries, isEmpty);
-      verifyNever(() => store.delete(any()));
-    });
-
-    test('survives a failed write', () async {
-      when(() => store.save(any())).thenThrow(Exception('disk'));
-
-      repo.rewindTo(second.id);
-      await pump();
-
-      expect(rowsOf(repo.primary.timeline.items), hasLength(2));
+      expect(
+        await repo.rewindTo(repo.rewindTargets.single),
+        isA<RewindUnavailable>(),
+      );
+      expect(await repo.discardDraft('other draft'), isFalse);
+      expect(await repo.discardDraft(repo.draft!.id), isTrue);
+      expect(repo.draft, isNull);
     });
 
     test(
-      'a new prompt after an empty rewind cannot be deleted by a late write',
+      'an empty rewind preserves the saved id and offers a root draft',
       () async {
-        final writing = Completer<void>();
-        when(() => store.save(any())).thenAnswer((_) => writing.future);
-        repo.rewindTo(first.id);
-        await pump();
-        repo.primary.journal.append(msgUser('edited'));
-        writing.complete();
-        await repo.primary.journal.flush();
-        final saves = verify(
-          () => store.save(captureAny()),
-        ).captured.cast<AgentSessionData>();
-        expect(saves.map((save) => save.conversationId), ['101', '101']);
-        expect(saves.first.entries, isEmpty);
-        expect(saves.last.entries, hasLength(1));
-        verifyNever(() => store.delete(any()));
+        final id = repo.conversationId;
+        final draft = repo.drafts.firstWhere((item) => item != null);
+        final root = repo.rewindTargets.singleWhere(
+          (item) => item.entryId == first.id,
+        );
+        expect(await repo.rewindTo(root), isA<Rewound>());
+        expect((await draft)!.text, 'first');
+        expect(repo.primary.transcript.isEmpty, isTrue);
+        expect(repo.conversationId, id);
+        when(
+          catalog.list,
+        ).thenAnswer((_) async => ConversationListing([], {}, null));
+        final listed = (await repo.conversations()).single;
+        expect(listed.firstUserMessage, 'Draft');
+        expect(listed.searchText, isEmpty);
       },
     );
 
-    test('refuses an assistant message and keeps the history', () {
-      final reply = repo.primary.transcript.entries[1];
-
-      expect(repo.rewindTo(reply.id), isA<RewindTargetNotFound>());
-
-      expect(rowsOf(repo.primary.timeline.items), hasLength(4));
-      verifyNever(() => store.save(any()));
-    });
-
-    test('refuses an unknown id', () {
-      expect(repo.rewindTo('nope'), isA<RewindTargetNotFound>());
-    });
-
-    test('abandons no calls when the cut holds none', () async {
-      final abandoned = <ToolCallsAbandoned>[];
-      final subscription = repo.abandonedCalls.listen(abandoned.add);
-      addTearDown(subscription.cancel);
-
-      repo.rewindTo(second.id);
-      await pump();
-
-      expect(abandoned, isEmpty);
-    });
-
-    test('refuses a follow-up that joined a turn under way', () async {
-      final joined = msgUser('and also');
-      when(
-        () => store.load('102', agentId: primaryAgentSessionId),
-      ).thenAnswer(
-        (_) async => data([first, msgAsst('reply'), joined], id: '102'),
-      );
-      await repo.load('102');
-
-      expect(repo.previewRewind(joined.id), isNull);
-      expect(repo.rewindTo(joined.id), isA<RewindTargetNotFound>());
-      expect(rowsOf(repo.primary.timeline.items), hasLength(3));
-    });
-
-    group('with jobs in the cut', () {
-      MessageEntry calling(String callId, {required int responseId}) =>
-          MessageEntry(
-            id: nextEid(),
-            timestamp: DateTime.utc(2025),
-            responseId: responseId,
-            entry: toolCallTE(callId),
-          );
-
-      JobReportEntry reporting(String callId, {required int responseId}) =>
-          JobReportEntry(
-            id: nextEid(),
-            timestamp: DateTime.utc(2025),
-            responseId: responseId,
-            reports: [deliveredReport(callId)],
-          );
-
-      AgentMessageEntry messaging(String from, {required int responseId}) =>
-          AgentMessageEntry(
-            id: nextEid(),
-            timestamp: DateTime.utc(2025),
-            responseId: responseId,
-            messages: [
-              AgentMessage(
-                from: from,
-                name: const AgentName('SUB'),
-                body: const TextBody('hi'),
-              ),
-            ],
-          );
-
-      setUp(() async {
-        when(
-          () => store.load('103', agentId: primaryAgentSessionId),
-        ).thenAnswer(
-          (_) async => data([
-            first,
-            calling('kept', responseId: 1),
-            second,
-            reporting('kept', responseId: 3),
-            messaging('kept', responseId: 3),
-            calling('cut', responseId: 2),
-            reporting('cut', responseId: 4),
-            messaging('cut', responseId: 4),
-          ], id: '103'),
-        );
-        await repo.load('103');
-      });
-
-      test('previews what the cut would take without cutting', () {
-        final preview = repo.previewRewind(second.id)!;
-
-        expect(preview.entryId, second.id);
-        expect(preview.message, 'second');
-        expect(preview.toolCallIds, ['cut']);
-        expect(preview.followUps.map((followUp) => followUp.source), [
-          'kept',
-          'kept',
-          'cut',
-          'cut',
-        ]);
-        expect(preview.followUps[1], isA<AgentMessageFollowUp>());
-        expect(repo.primary.transcript.entries, hasLength(8));
-      });
-
-      JobRunningInBackground job(String callId) => JobRunningInBackground(
-        conversationId: '103',
-        agentId: primaryAgentSessionId,
-        callId: callId,
-        toolName: 'bash',
-      );
-
-      test('only live jobs removed by this cut require confirmation', () async {
-        repo
-          ..noteRunningInBackground(job('kept'))
-          ..noteRunningInBackground(job('cut'));
+    test(
+      'rollback preserves the previous selected transcript and target',
+      () async {
         final before = repo.primary.transcript.entries;
-        final prompt = repo.rewindTo(second.id) as RewindConfirmation;
-        expect(prompt.jobs, {
-          primaryAgentSessionId: {'cut'},
-        });
-        expect(prompt.jobCount, 1);
+        when(
+          () => store.commit(any()),
+        ).thenAnswer((_) async => const RolledBack('disk full'));
+        expect(await repo.rewindTo(target), isA<RewindSaveFailed>());
+        expect(repo.draft, isNull);
         expect(repo.primary.transcript.entries, before);
-        expect(
-          repo.rewindTo(first.id, confirmed: prompt),
-          isA<RewindConfirmation>(),
+        when(
+          () => store.commit(any()),
+        ).thenAnswer((_) async => const Committed());
+        expect(await repo.rewindTo(target), isA<Rewound>());
+      },
+    );
+
+    test(
+      'a stale open cannot target a subsequent incarnation of the same save',
+      () async {
+        final old = repo.openId;
+        await repo.dispose();
+        repo = buildRepository(
+          history: restoredSession(entries: [first, second]),
         );
-        expect(repo.rewindTo(second.id, confirmed: prompt), isA<Rewound>());
-        expect((await repo.abandonedCalls.first).callIds, ['cut']);
-        expect((repo.rewindTo(first.id) as RewindConfirmation).jobs, {
-          primaryAgentSessionId: {'kept'},
-        });
-      });
+        expect(repo.openId, isNot(old));
+        expect(await repo.rewindTo(target), isA<RewindUnavailable>());
+        expect(repo.primary.transcript.entries, hasLength(2));
+        verifyNever(() => store.commit(any()));
+      },
+    );
 
-      test('a model reload keeps jobs in the rewind warning', () async {
-        await repo.bindRuntime(runtime);
-        repo.noteRunningInBackground(job('cut'));
-        await repo.bindRuntime(null);
-        await repo.bindRuntime(runtime);
-
-        final warning = repo.rewindTo(second.id) as RewindConfirmation;
-        expect(warning.jobs, {
-          primaryAgentSessionId: {'cut'},
-        });
-      });
-
-      test('a queued result from an earlier call survives a rewind', () {
-        repo.primary.followUps.add(
-          JobReportFollowUp(deliveredReport('earlier')),
-        );
-        repo.rewindTo(second.id);
-        expect(
-          repo.primary.followUps.state.waiting.map((item) => item.source),
-          ['kept', 'kept', 'earlier'],
-        );
-      });
-
-      test('puts reports and messages back in the queue when their call '
-          'survives', () {
-        repo.rewindTo(second.id);
-
-        final waiting = repo.primary.followUps.state.waiting;
-        expect(waiting.map((followUp) => followUp.source), ['kept', 'kept']);
-        expect(waiting.last, isA<AgentMessageFollowUp>());
-      });
-
-      test('drops what a cut call sends, now and when it comes again', () {
-        repo
-          ..rewindTo(second.id)
-          ..deliverReport(jobReport('cut'))
-          ..primary.deliver(
-            const AgentMessageFollowUp(
-              AgentMessage(
-                from: 'cut',
-                name: AgentName('CUT'),
-                body: TextBody('x'),
-              ),
-            ),
-          );
-
-        expect(
-          repo.primary.followUps.state.waiting.map(
-            (followUp) => followUp.source,
-          ),
-          ['kept', 'kept'],
-        );
-      });
-
-      test('abandons the cut calls to the tool system', () async {
-        repo.rewindTo(second.id);
-
-        final abandoned = await repo.abandonedCalls.first;
-        expect(abandoned.conversationId, '103');
-        expect(abandoned.agentId, primaryAgentSessionId);
-        expect(abandoned.callIds, ['cut']);
-      });
-
-      test('what is put back waits for the next message', () async {
-        await repo.bindRuntime(runtime, contextSize: 2048);
-        repo
-          ..rewindTo(second.id)
-          ..deliverReport(jobReport('cut'));
-        await pump();
-
-        verifyNever(
-          () => agent.run(
-            any(),
-            config: any(named: 'config'),
-            snapshots: any(named: 'snapshots'),
-            context: any(named: 'context'),
-            goal: any(named: 'goal'),
-          ),
-        );
-
-        repo.primary.submit('second, edited');
-        await pump();
-
-        final handed =
-            verify(
-                  () => agent.run(
-                    captureAny(),
-                    config: any(named: 'config'),
-                    snapshots: any(named: 'snapshots'),
-                    context: any(named: 'context'),
-                    goal: any(named: 'goal'),
-                  ),
-                ).captured.single
-                as Transcript;
-        expect(handed.entries.map((entry) => entry.role), [
-          Role.user,
-          Role.assistant,
-          Role.user,
-          Role.user,
-          Role.user,
-        ]);
-        expect(
-          repo.primary.transcript.entries
-              .skip(2)
-              .map((entry) => entry.runtimeType),
-          [JobReportEntry, AgentMessageEntry, MessageEntry],
-        );
-      });
+    test('only admitted user rows expose targets', () {
+      expect(
+        repo.rewindTargets.map((item) => item.entryId),
+        unorderedEquals([first.id, second.id]),
+      );
     });
   });
 
@@ -1170,8 +889,9 @@ void main() {
         .whereType<BackgroundJobTimelineItem>()
         .singleOrNull;
 
-    test('gives the agent a row for the job, as it was labeled', () {
+    test('gives the agent a row for the job, as it was labeled', () async {
       repo.noteRunningInBackground(job());
+      await pump();
 
       final row = rowOn(repo.primary)!;
       expect(row.job.callId, 'call-1');
@@ -1198,9 +918,10 @@ void main() {
       expect(charges, [0.25]);
     });
 
-    test('keeps the row out of what the model reads', () {
+    test('keeps the row out of what the model reads', () async {
       // The model was already told in the call's own response.
       repo.noteRunningInBackground(job());
+      await pump();
 
       // Persisted, so the row survives a reload — but absent from the prompt.
       expect(repo.primary.transcript.entries, hasLength(1));
@@ -1460,6 +1181,7 @@ void main() {
     test('parking a live primary commits the turn it had in flight', () async {
       await repo.bindRuntime(runtime, contextSize: 2048);
       repo.primary.submit('asked mid-reload');
+      await pump();
       events.add(
         AgentTextDelta(
           timestamp: DateTime.utc(2025),
@@ -1474,10 +1196,7 @@ void main() {
       // What a reload does: drop the runtime before its handle is torn down.
       await repo.bindRuntime(null);
 
-      final saved =
-          verify(() => store.save(captureAny())).captured.last
-              as AgentSessionData;
-      final texts = saved.entries.whereType<MessageEntry>().map(
+      final texts = committedEntries(store).whereType<MessageEntry>().map(
         (entry) => entry.entry.blocks
             .whereType<TranscriptParagraphBlock>()
             .map((block) => block.text)

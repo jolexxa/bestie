@@ -28,10 +28,16 @@ final class AgentJournal implements AgentTranscript {
   @override
   late final List<ConversationEntry> entries = List.unmodifiable(_project());
 
+  final _groups = <String, int>{};
+  int group(String responseId) {
+    final rows = entries;
+    return _groups[responseId] ?? rows.length;
+  }
+
   Iterable<ConversationEntry> _project() sync* {
     // The timeline's integer identifies a group within this projection.
     // Reused inputs take the group of the attempt that admitted them.
-    final groups = <String, int>{};
+    final groups = _groups;
     for (final op in _state.revision.operations.whereType<PositionChanged>()) {
       if (op.agentId != agentId) continue;
       final response = op.responseId;
@@ -65,8 +71,12 @@ final class AgentJournal implements AgentTranscript {
   late final Transcript transcript = Transcript(
     id: _transcriptId,
     revision: _state.revision.version,
-    entries: List.unmodifiable(entries.map(_asTranscript).nonNulls),
+    entries: promptEntries(entries),
   );
+
+  static List<TranscriptEntry> promptEntries(
+    Iterable<ConversationEntry> rows,
+  ) => List.unmodifiable(rows.map(_asTranscript).nonNulls);
 
   static TranscriptEntry? _asTranscript(ConversationEntry entry) =>
       switch (entry) {

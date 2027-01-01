@@ -9,8 +9,6 @@ environment:
   sdk: ^3.11.0
 
 dependencies:
-  agent_repository:
-    path: ../../domain/agent_repository
   arxiv_tools:
     path: ../../domain/arxiv_tools
   bestie_platform_abstractions:

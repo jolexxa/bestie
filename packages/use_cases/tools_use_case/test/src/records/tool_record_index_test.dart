@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:agent_repository/agent_repository.dart';
 import 'package:config_repository/config_repository.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:mocktail/mocktail.dart';
@@ -11,35 +10,7 @@ import 'package:tool_record_repository/tool_record_repository.dart';
 import 'package:tools_use_case/src/records/tool_record_index.dart';
 import 'package:tools_use_case/tools_use_case.dart';
 
-class _MockAgentSession extends Mock implements AgentSession {}
-
-class _MockAgentTranscript extends Mock implements AgentTranscript {}
-
-/// A transcript in which one call per id in [recorded] answered with a text
-/// record, oldest first.
-Transcript _transcriptOf({List<String> recorded = const []}) => Transcript(
-  id: TranscriptId.v7(),
-  revision: 1,
-  entries: [
-    for (final callId in recorded)
-      TranscriptEntry(
-        id: TranscriptEntryId.v7(),
-        role: Role.tool,
-        blocks: [
-          TranscriptToolCallResponseBlock(
-            id: TranscriptBlockId.v7(),
-            response: ToolCallSucceeded(
-              callId: callId,
-              toolName: 'web_fetch',
-              content: 'page',
-              elapsedMs: 1,
-              contribution: _stored,
-            ),
-          ),
-        ],
-      ),
-  ],
-);
+class _Outputs extends Mock implements ToolOutputAccess {}
 
 class _MockToolRecordRepository extends Mock implements ToolRecordRepository {}
 
@@ -63,8 +34,12 @@ ToolCallRequest _request(
     onSuccess: 'Fetched',
     onError: 'Fetch failed',
   ),
-  conversationId: conversationId,
-  agentId: agentId,
+  identity: ToolCallIdentity(
+    conversationId: conversationId,
+    agentId: agentId,
+    responseId: 'r',
+    callId: id,
+  ),
   outputPath: '/out/$conversationId/$agentId/tools/$id',
   maxOutputChars: 4000,
 );
@@ -81,11 +56,10 @@ ToolCallResponse _response(String id, {Contribution? contribution = _stored}) =>
 void main() {
   final configKeys = ToolsConfigKeys.defaults();
 
-  late _MockAgentSession primary;
-  late _MockAgentTranscript transcript;
+  late _Outputs outputs;
+  late Set<String> revoked;
   late _MockToolRecordRepository records;
   late _MockConfig config;
-  late StreamController<ConversationState> states;
 
   /// What is on disk, by output path.
   late Map<String, String> onDisk;
@@ -98,31 +72,58 @@ void main() {
 
   String pathOf(String conversationId, String agentId, String callId) =>
       _layout.toolOutput(
-        conversationId: conversationId,
-        agentId: agentId,
-        callId: callId,
+        ToolCallIdentity(
+          conversationId: conversationId,
+          agentId: agentId,
+          responseId: 'r',
+          callId: callId,
+        ),
       );
 
   String pathFrom(Invocation invocation) =>
       invocation.positionalArguments.single as String;
 
+  ToolOutput? selected(String agent, String id) {
+    final identity = ToolCallIdentity(
+      conversationId: 'conversation-1',
+      agentId: agent,
+      responseId: 'r',
+      callId: id,
+    );
+    if (revoked.contains(id)) return null;
+    final extent = onDisk[_layout.toolOutput(identity)]?.length;
+    if (extent == null) return null;
+    return ToolOutput(
+      identity: identity,
+      toolName: 'web_fetch',
+      evidenceId: 'receipt-$id',
+      readableBytes: extent,
+    );
+  }
+
   setUp(() {
-    primary = _MockAgentSession();
-    transcript = _MockAgentTranscript();
+    outputs = _Outputs();
     records = _MockToolRecordRepository();
     config = _MockConfig();
-    states = StreamController<ConversationState>.broadcast();
+    revoked = {};
     onDisk = {};
     pending = {};
     reads = {};
-    when(() => primary.transcript).thenReturn(transcript);
-    when(() => primary.stream).thenAnswer((_) => states.stream);
-    when(() => transcript.conversationId).thenReturn('conversation-1');
-    when(() => transcript.transcript).thenReturn(_transcriptOf());
+    when(() => outputs.newest).thenReturn([]);
+    when(() => outputs.lookup(any(), any())).thenAnswer((invocation) {
+      final args = invocation.positionalArguments.cast<String>();
+      return selected(args.first, args.last);
+    });
+    when(() => outputs.watch(any(), any())).thenAnswer((invocation) {
+      final args = invocation.positionalArguments.cast<String>();
+      return Stream.value(selected(args.first, args.last));
+    });
     when(
       () => records.sizeOf(any()),
     ).thenAnswer((invocation) async => onDisk[pathFrom(invocation)]?.length);
-    when(() => records.textOf(any())).thenAnswer((invocation) {
+    when(
+      () => records.textOf(any(), readableBytes: any(named: 'readableBytes')),
+    ).thenAnswer((invocation) {
       final path = pathFrom(invocation);
       reads[path] = (reads[path] ?? 0) + 1;
       final held = pending[path];
@@ -134,16 +135,16 @@ void main() {
     ).thenReturn(2);
   });
 
-  tearDown(() => states.close());
-
-  /// Makes [recorded], newest first, the calls that left a record.
-  void recordedCalls(List<String> recorded) => when(
-    () => transcript.transcript,
-  ).thenReturn(_transcriptOf(recorded: recorded.reversed.toList()));
+  void recordedCalls(List<String> recorded) =>
+      when(
+        () => outputs.newest,
+      ).thenAnswer(
+        (_) => recorded.map((id) => selected(primaryAgentSessionId, id)!),
+      );
 
   ToolRecordIndex indexWith() {
     final index = ToolRecordIndex(
-      primary: primary,
+      outputs: outputs,
       records: records,
       layout: _layout,
       config: config,
@@ -184,6 +185,53 @@ void main() {
       const ToolRecordReady('hello'),
     ]);
     expect(reads[path], 1);
+  });
+
+  test(
+    'a displaced warm record cannot be read through a surviving request',
+    () async {
+      final path = pathOf('conversation-1', 'sub-1', 'call-1');
+      onDisk[path] = 'hello';
+      final index = indexWith();
+      expect(
+        await index.watch('call-1', agentId: 'sub-1').last,
+        const ToolRecordReady('hello'),
+      );
+      revoked.add('call-1');
+      onDisk[path] = 'hello displaced';
+      expect(
+        await index.watch('call-1', agentId: 'sub-1').single,
+        const ToolRecordNone(),
+      );
+      expect(reads[path], 1);
+    },
+  );
+
+  test('an old read cannot warm or publish after losing authority', () async {
+    final path = pathOf('conversation-1', 'sub-1', 'call-1');
+    onDisk[path] = 'hello';
+    pending[path] = Completer<String?>();
+    final index = indexWith();
+    final shown = index.watch('call-1', agentId: 'sub-1').toList();
+    await settle();
+    revoked.add('call-1');
+    pending.remove(path)!.complete('hello');
+    expect(await shown, [
+      const ToolRecordReading(bytes: 5),
+      const ToolRecordNone(),
+    ]);
+    revoked.clear();
+    expect(
+      await index.watch('call-1', agentId: 'sub-1').last,
+      const ToolRecordReady('hello'),
+    );
+    expect(reads[path], 2);
+  });
+
+  test('measures the qualified record at settlement', () async {
+    final identity = _request('call-1').identity;
+    onDisk[_layout.toolOutput(identity)] = 'work';
+    expect(await indexWith().extent(identity), 4);
   });
 
   test('a record that vanishes mid-read ends as nothing', () async {

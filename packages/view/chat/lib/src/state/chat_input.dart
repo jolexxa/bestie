@@ -1,5 +1,5 @@
-import 'package:agents_use_case/agents_use_case.dart'
-    show ConversationReplacement;
+import 'package:agent_repository/agent_repository.dart'
+    show ComposerDraft, RewindResult, RewindTarget;
 import 'package:bestie_chat_view/src/state/selection/selection_position.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:intentions/intentions.dart';
@@ -23,7 +23,8 @@ final class Start extends ChatInput {
 /// Submit a user message.
 @model
 final class Submit extends ChatInput {
-  const Submit(this.message, {this.revision = 0});
+  const Submit(this.message, {this.revision = 0, this.draftId});
+  final String? draftId;
 
   final String message;
   final int revision;
@@ -31,7 +32,13 @@ final class Submit extends ChatInput {
 
 @model
 final class SubmissionResolved extends ChatInput {
-  const SubmissionResolved(this.id, this.revision, {required this.accepted});
+  const SubmissionResolved(
+    this.id,
+    this.revision, {
+    required this.accepted,
+    this.draftId,
+  });
+  final String? draftId;
 
   final AgentSessionId id;
   final int revision;
@@ -312,13 +319,17 @@ final class ProviderStatusChanged extends ChatInput {
   final ProviderStatus status;
 }
 
-/// The primary's history was swapped out wholesale — pushed in from the use
-/// case stream once the new history is in place.
 @model
-final class ConversationReplaced extends ChatInput {
-  const ConversationReplaced(this.replacement);
+final class RewindResolved extends ChatInput {
+  const RewindResolved(this.target, this.result);
+  final RewindTarget target;
+  final RewindResult result;
+}
 
-  final ConversationReplacement replacement;
+@model
+final class DraftChanged extends ChatInput {
+  const DraftChanged(this.draft);
+  final ComposerDraft? draft;
 }
 
 /// Conversation repository state changed.

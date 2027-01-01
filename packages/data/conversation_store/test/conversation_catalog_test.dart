@@ -1,3 +1,5 @@
+import 'package:agent_runtime_protocol/agent_runtime_protocol.dart'
+    show ToolCallDefault;
 import 'package:agentic_session/agentic_session.dart';
 import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:conversation_store/conversation_store.dart';
@@ -183,6 +185,209 @@ void main() {
     verifyInOrder([db.close, lock.close]);
   });
 
+  test('only open repairs unfinished turns and it does so once', () async {
+    prepare();
+    final state = _interrupted();
+    when(store.read).thenAnswer((_) async => state);
+    when(() => store.commit(any())).thenAnswer((_) async => const Committed());
+    expect((await catalog.list()).summaries.single.id, 'saved');
+    verifyNever(() => store.commit(any()));
+    final opened = await catalog.open('saved') as ConversationOpened;
+    final restored = opened.restored;
+    final revision = restored.revision;
+    expect(revision.parentId, state.revision.id);
+    expect(revision.version, state.revision.version + 1);
+    expect(revision.positions['primary']!.outcome, HistoryOutcome.interrupted);
+    expect(revision.positions['worker']!.outcome, HistoryOutcome.interrupted);
+    expect(revision.positions['worker']!.assignmentId, 'task');
+    final change =
+        verify(() => store.commit(captureAny())).captured.single
+            as SessionChange;
+    expect(change.revision, same(revision));
+    expect(change.entries, hasLength(3));
+    final join = revision.changes.whereType<PositionChanged>().first;
+    expect(join.entries.map((row) => row.callId), ['A', 'B', 'C']);
+    expect(join.entries.map((row) => row.evidenceId), ['known', null, 'job']);
+    expect(join.entries.map((row) => row.parentId), [
+      'assistant',
+      join.entries.first.id,
+      join.entries[1].id,
+    ]);
+    final responses = change.entries.values
+        .cast<MessageEntry>()
+        .map((row) => row.entry.toolResponseBlocks.single.response)
+        .toList();
+    expect((responses.first as ToolCallSucceeded).content, 'done');
+    expect((responses[1] as ToolCallCanceled).message, contains('unknown'));
+    expect(responses.last, isA<ToolCallInBackground>());
+    final pending = revision.waiting('primary').single as ReportDelivery;
+    expect(pending.producerId, 'job');
+    expect(pending.report.callId, 'C');
+    expect(pending.report.unknown, isTrue);
+    expect(revision.waiting('worker'), isEmpty);
+    expect(opened.close(), isA<ConversationClosed>());
+
+    when(store.read).thenAnswer((_) async => restored);
+    final reopened = await catalog.open('saved') as ConversationOpened;
+    expect(reopened.restored.revision.id, revision.id);
+    verifyNever(() => store.commit(any()));
+    final session = AgenticSession(store: reopened.store, initial: restored);
+    final next = await session.beginTurn(
+      agentId: 'primary',
+      messages: [_message('new', 'continue')],
+    );
+    expect(next, isA<TurnAdmitted>());
+    expect(session.selected.value.revision.waiting('primary'), isEmpty);
+    final jobs = session.journal('primary').entries.whereType<JobReportEntry>();
+    expect(jobs.single.reports.single.unknown, isTrue);
+    expect(await session.close(), isTrue);
+    expect(reopened.close(), isA<ConversationClosed>());
+  });
+
+  test('unsettled handoffs survive closed assignments and drafts', () async {
+    prepare();
+    final state = _interrupted();
+    final draft = RewindDraft(
+      id: 'draft',
+      original: PositionChanged(
+        id: 'original',
+        agentId: 'primary',
+        previousId: null,
+      ),
+    );
+    final completed = state.revision.append(
+      id: 'closed',
+      operations: [
+        PositionChanged(
+          id: 'joined',
+          previousId: 'step',
+          agentId: 'primary',
+          entries: const [
+            HistoryEntry(
+              id: 'first',
+              parentId: 'assistant',
+              callId: 'A',
+              evidenceId: 'known',
+            ),
+            HistoryEntry(id: 'second', parentId: 'first', callId: 'B'),
+            HistoryEntry(
+              id: 'third',
+              parentId: 'second',
+              callId: 'C',
+              evidenceId: 'job',
+            ),
+          ],
+          outcome: HistoryOutcome.completed,
+        ),
+        PositionChanged(
+          id: 'finished',
+          previousId: 'worker',
+          agentId: 'worker',
+          outcome: HistoryOutcome.stopped,
+        ),
+      ],
+    );
+    when(store.read).thenAnswer(
+      (_) async => _restored(
+        revision: completed,
+        draft: draft,
+        entries: state.entries,
+      ),
+    );
+    when(
+      () => store.commit(any()),
+    ).thenAnswer((_) async => const CommitUnknown('io'));
+    when(
+      () => store.reconcile(any()),
+    ).thenAnswer((_) async => const Committed());
+    final opened = await catalog.open('saved') as ConversationOpened;
+    final restored = opened.restored;
+    expect(restored.revision.changes.single, isA<ReportDelivery>());
+    expect(
+      restored.revision.positions['primary']!.outcome,
+      HistoryOutcome.completed,
+    );
+    expect(
+      restored.revision.positions['worker']!.outcome,
+      HistoryOutcome.stopped,
+    );
+    expect(restored.draft, same(draft));
+    final change =
+        verify(() => store.commit(captureAny())).captured.single
+            as SessionChange;
+    expect(change.draft, same(draft));
+    verify(() => store.reconcile(change)).called(1);
+    expect(opened.close(), isA<ConversationClosed>());
+  });
+
+  test('a known job result is never replaced with uncertainty', () async {
+    prepare();
+    final known = ReportDelivery(
+      id: 'report',
+      agentId: 'primary',
+      producerId: 'job',
+      recipientId: 'primary',
+      report: const DeliveredJobReport(
+        callId: 'C',
+        toolName: 'shell',
+        succeeded: true,
+        body: 'completed',
+        outstanding: 0,
+      ),
+    );
+    when(store.read).thenAnswer((_) async => _interrupted(extra: [known]));
+    when(() => store.commit(any())).thenAnswer((_) async => const Committed());
+    final opened = await catalog.open('saved') as ConversationOpened;
+    expect(opened.restored.revision.waiting('primary').single, same(known));
+    expect(opened.close(), isA<ConversationClosed>());
+  });
+
+  test('malformed steps and partial joins cannot fabricate outcomes', () async {
+    prepare();
+    for (final bad in [
+      _interrupted(calls: ['A', 'C']),
+      _interrupted(calls: ['missing']),
+      _interrupted(
+        extra: [
+          PositionChanged(
+            id: 'partial',
+            agentId: 'primary',
+            previousId: 'step',
+            entries: const [
+              HistoryEntry(id: 'first', parentId: 'assistant', callId: 'A'),
+            ],
+          ),
+        ],
+      ),
+    ]) {
+      when(store.read).thenAnswer((_) async => bad);
+      expect(await catalog.open('saved'), isA<ConversationUnavailable>());
+    }
+    verifyNever(() => store.commit(any()));
+    verify(lock.close).called(3);
+  });
+
+  test('failed recovery releases ownership without publishing a tip', () async {
+    prepare();
+    when(store.read).thenAnswer((_) async => _interrupted());
+    when(
+      () => store.reconcile(any()),
+    ).thenAnswer((_) async => const CommitUnknown('io'));
+    for (final result in [
+      const WriteConflict(),
+      const RolledBack('rollback'),
+      const CommitUnknown('uncertain'),
+    ]) {
+      when(() => store.commit(any())).thenAnswer((_) async => result);
+      expect(await catalog.open('saved'), isA<ConversationUnavailable>());
+    }
+    verify(() => store.reconcile(any())).called(1);
+    verify(db.close).called(3);
+    verify(lock.close).called(3);
+    expect(await catalog.clear('saved'), isA<ConversationCleared>());
+    verify(() => store.commit(any())).called(3);
+  });
+
   test('only removes a verified store under its external lock', () async {
     prepare();
     fs.directory('/sessions/saved/agents').createSync();
@@ -332,3 +537,77 @@ MessageEntry _message(String id, String text, {Role role = Role.user}) =>
         ],
       ),
     );
+
+SessionRestored _interrupted({
+  List<String> calls = const ['A', 'B', 'C'],
+  List<HistoryOperation> extra = const [],
+}) => _restored(
+  revision: _root.append(
+    id: 'active',
+    operations: [
+      PositionChanged(
+        id: 'step',
+        agentId: 'primary',
+        previousId: null,
+        responseId: 'attempt',
+        entries: const [HistoryEntry(id: 'assistant', parentId: null)],
+        calls: calls,
+      ),
+      CallEvidence(
+        id: 'job',
+        stepId: 'step',
+        agentId: 'primary',
+        response: const ToolCallInBackground(
+          callId: 'C',
+          toolName: 'shell',
+          content: 'started',
+        ),
+      ),
+      CallEvidence(
+        id: 'known',
+        stepId: 'step',
+        agentId: 'primary',
+        response: const ToolCallSucceeded(
+          callId: 'A',
+          toolName: 'shell',
+          content: 'done',
+        ),
+      ),
+      HistoryEffect(id: 'receipt', agentId: 'primary', originId: 'job'),
+      PositionChanged(
+        id: 'worker',
+        agentId: 'worker',
+        previousId: null,
+        assignmentId: 'task',
+        outcome: HistoryOutcome.stopping,
+      ),
+      ...extra,
+    ],
+  ),
+  entries: {
+    'assistant': MessageEntry(
+      id: 'assistant',
+      timestamp: _session.createdAt,
+      responseId: 0,
+      entry: TranscriptEntry(
+        id: TranscriptEntryId.v7(),
+        role: Role.assistant,
+        blocks: [
+          for (final id in ['A', 'B', 'C'])
+            TranscriptToolCallBlock(
+              id: TranscriptBlockId.v7(),
+              toolCall: ToolCallDefault(
+                id: id,
+                name: 'shell',
+                arguments: const {},
+              ),
+              stat: BlockStat(
+                startedAt: _session.createdAt,
+                endedAt: _session.createdAt,
+              ),
+            ),
+        ],
+      ),
+    ),
+  },
+);

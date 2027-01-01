@@ -9,16 +9,24 @@ environment:
   sdk: ^3.11.0
 
 dependencies:
+  agent_runtime_protocol:
+    path: ../../infra/agent_runtime_protocol
   agentic_session:
     path: ../../infra/agentic_session
+  clock:
   conversation_protocol:
     path: ../../infra/conversation_protocol
   crypto: ^3.0.6
   file:
   intentions:
+  prompt_content_protocol:
+    path: ../../infra/prompt_content_protocol
   raindrop: ^0.1.1
   raindrop_sqlite: ^0.1.1
   sqlite3: ^3.5.2
+  tool_protocol:
+    path: ../../infra/tool_protocol
+  uuid:
 
 dev_dependencies:
   mocktail:
