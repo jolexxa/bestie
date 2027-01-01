@@ -3317,6 +3317,28 @@ void main() {
       );
     });
 
+    test('a refused send cannot change a pending settlement', () async {
+      await spawnRunning();
+      when(() => store.commit(any())).thenAnswer(
+        (_) async => const RolledBack('disk full'),
+      );
+      subagentEvents.add(_completed());
+      await state.needsSave.firstWhere((pending) => pending);
+      expect(await send(), isNot(isA<Sent>()));
+      expect(state.failedWriteIds, hasLength(1));
+      final heard = _heard(repository);
+      when(() => store.commit(any())).thenAnswer(
+        (_) async => const Committed(),
+      );
+      expect(await state.retryPending(), isTrue);
+      expect(((await heard).body as SettledBody).outcome, isA<RunFinished>());
+      expect(repository.subagents.single.status, WorkerStatus.completed);
+      expect(
+        state.selected.value.revision.positions['call']!.outcome,
+        HistoryOutcome.completed,
+      );
+    });
+
     test('an idle observer cannot restart a task after settlement', () async {
       await spawnRunning();
       final lateMessage = Completer<SendResult>();
