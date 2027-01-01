@@ -16,21 +16,17 @@ import 'package:nocterm/nocterm.dart';
 part 'top_bar.mapper.dart';
 
 /// Where the chat content and the workspace sit on a split screen, so the
-/// top bar's brand, toggle and chips line up with them.
+/// top bar's brand and chips line up with them.
 @model
 @MappableClass()
 final class TopBarGeometry with TopBarGeometryMappable {
   const TopBarGeometry({
     required this.contentLeft,
-    required this.contentRight,
     required this.workspaceLeft,
   });
 
   /// The chat text's first column.
   final int contentLeft;
-
-  /// One past the chat text's last column.
-  final int contentRight;
 
   /// The workspace content's first column.
   final int workspaceLeft;
@@ -80,16 +76,11 @@ final class ViewsContent extends TopBarContent {
   final void Function(int delta) onCycle;
 }
 
-/// The split: the collapse toggle at the chat content's right edge, then the
-/// Ctrl+T hint, the inspector's tabs and the shell tabs over the workspace,
-/// wrapping onto more rows as they run out of room. Collapsed, the toggle
-/// tucks in beside the gear.
+/// The workspace tabs wrap onto additional rows as needed.
 @model
 final class SplitContent extends TopBarContent {
   const SplitContent({
     required this.geometry,
-    required this.collapsed,
-    required this.onToggle,
     required this.inspectorTabs,
     required this.shellTabs,
     required this.activeId,
@@ -99,8 +90,6 @@ final class SplitContent extends TopBarContent {
   });
 
   final TopBarGeometry geometry;
-  final bool collapsed;
-  final VoidCallback onToggle;
 
   /// The pinned tabs, every one keeping its slot.
   final List<TopBarTab> inspectorTabs;
@@ -149,7 +138,6 @@ class TopBar extends StatelessComponent {
   static const String brand = '♥ bestie';
   static const String gear = '⚙';
   static const KeyHint configHint = KeyHint('Ctrl+O', gear, icon: true);
-  static const String toggleKey = 'Ctrl+D';
   static const KeyHint newShellHint = KeyHint('Ctrl+N', '+', icon: true);
 
   /// Steps the workspace tabs, named before them.
@@ -157,8 +145,6 @@ class TopBar extends StatelessComponent {
 
   /// Closes the shown shell, named in its chip's hovered close button.
   static const String closeShellKey = 'Ctrl+W';
-  static const String panesOpen = '─►';
-  static const String panesClosed = '◄─';
 
   /// Cells after the gear's chip.
   static const int gearMargin = 1;
@@ -171,12 +157,10 @@ class TopBar extends StatelessComponent {
 
   static final int brandWidth = UnicodeWidth.stringWidth(brand);
   static final int nextTabHintWidth = UnicodeWidth.stringWidth(nextTabKey);
-  static final int toggleWidth = UnicodeWidth.stringWidth(panesOpen);
 
   /// The cells a key takes before its button, the space after it included.
   static final int configKeyWidth =
       UnicodeWidth.stringWidth(configHint.key) + 1;
-  static final int toggleKeyWidth = UnicodeWidth.stringWidth(toggleKey) + 1;
 
   @override
   Component build(BuildContext context) {
@@ -220,13 +204,6 @@ class TopBar extends StatelessComponent {
     final geometry = split.geometry;
     final layout = _SplitLayout(split, width);
     final room = layout.room;
-    final brandRight = geometry.contentLeft + brandWidth + labelGap;
-    final toggleEnd = split.collapsed
-        ? room - configKeyWidth
-        : geometry.contentRight;
-    final toggleKeyed = brandRight + toggleKeyWidth + toggleWidth <= toggleEnd;
-    final toggleLeft =
-        toggleEnd - toggleWidth - (toggleKeyed ? toggleKeyWidth : 0);
     return [
       Positioned(
         left: geometry.contentLeft.toDouble(),
@@ -234,33 +211,21 @@ class TopBar extends StatelessComponent {
         child: _brand(theme),
       ),
       Positioned(
-        left: toggleLeft.toDouble(),
+        left: layout.hintLeft.toDouble(),
         top: 0,
-        child: _toggle(
-          theme,
-          collapsed: split.collapsed,
-          keyed: toggleKeyed,
-          onTap: split.onToggle,
-        ),
+        child: RichText(text: keyHintKeySpan(nextTabKey, theme)),
       ),
-      if (!split.collapsed) ...[
+      for (
+        var index = 0;
+        index < math.min(rows, layout.tabRows.length);
+        index++
+      )
         Positioned(
-          left: layout.hintLeft.toDouble(),
-          top: 0,
-          child: RichText(text: keyHintKeySpan(nextTabKey, theme)),
+          left: layout.rowLeft(index).toDouble(),
+          top: index.toDouble(),
+          width: math.max(0, room - layout.rowLeft(index)).toDouble(),
+          child: ClipRect(child: _tabRow(split, layout.tabRows[index])),
         ),
-        for (
-          var index = 0;
-          index < math.min(rows, layout.tabRows.length);
-          index++
-        )
-          Positioned(
-            left: layout.rowLeft(index).toDouble(),
-            top: index.toDouble(),
-            width: math.max(0, room - layout.rowLeft(index)).toDouble(),
-            child: ClipRect(child: _tabRow(split, layout.tabRows[index])),
-          ),
-      ],
       Positioned(
         right: gearMargin.toDouble(),
         top: 0,
@@ -378,21 +343,6 @@ class TopBar extends StatelessComponent {
     ),
   );
 
-  Component _toggle(
-    AppThemeData theme, {
-    required bool collapsed,
-    required bool keyed,
-    required VoidCallback onTap,
-  }) => KeyHintButton(
-    hint: KeyHint(
-      toggleKey,
-      collapsed ? panesClosed : panesOpen,
-      icon: true,
-    ),
-    onTap: onTap,
-    keyShown: keyed ? KeyShown.always : KeyShown.never,
-  );
-
   Component _pill(AppThemeData theme, ViewsContent views) => Container(
     color: theme.surfaceChip,
     child: Row(
@@ -457,11 +407,11 @@ class TopBar extends StatelessComponent {
   );
 }
 
-/// Rows an open split's tabs wrap onto.
+/// Rows a split's tabs wrap onto.
 extension TopBarRows on TopBarContent {
-  /// Rows this content wants at [width]: an open split's tabs wrap.
+  /// Rows this content wants at [width]: a split's tabs wrap.
   int rowsAt(int width) => switch (this) {
-    final SplitContent split when !split.collapsed => _SplitLayout(
+    final SplitContent split => _SplitLayout(
       split,
       width,
     ).tabRows.length,
@@ -525,7 +475,7 @@ final class _NewShellSlot extends _TabSlot {
   );
 }
 
-/// Where an open split's tab strip sits on the bar and how it wraps: row 0
+/// Where a split's tab strip sits on the bar and how it wraps: row 0
 /// starts after the Ctrl+T hint and stops short of the gear's key, and the
 /// rows after it run from the workspace's edge to [room].
 final class _SplitLayout {
@@ -535,10 +485,7 @@ final class _SplitLayout {
   final SplitContent split;
   final int room;
 
-  int get hintLeft => math.max(
-    split.geometry.workspaceLeft,
-    split.geometry.contentRight + toggleGap,
-  );
+  int get hintLeft => split.geometry.workspaceLeft;
 
   int get chipsLeft => hintLeft + TopBar.nextTabHintWidth + hintGap;
 

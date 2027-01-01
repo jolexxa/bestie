@@ -13,12 +13,11 @@ void main() {
     store = UiStateStore(file: path, fileSystem: fs);
   });
 
-  const remembered = UiState(workspaceFraction: 0.6, workspaceOpen: false);
+  const remembered = UiState(workspaceFraction: 0.6);
 
   test('missing file loads as nothing remembered', () {
     final loaded = store.load();
     expect(loaded.workspaceFraction, isNull);
-    expect(loaded.workspaceOpen, isNull);
   });
 
   test('empty file loads as nothing remembered', () {
@@ -47,13 +46,13 @@ void main() {
     expect(store.load(), remembered);
   });
 
-  test('a field left out of the document is unset', () {
+  test('old visibility settings are ignored without losing the split', () {
     fs.file(path)
       ..createSync(recursive: true)
-      ..writeAsStringSync('{"workspaceOpen": true}');
-    final loaded = store.load();
-    expect(loaded.workspaceOpen, isTrue);
-    expect(loaded.workspaceFraction, isNull);
+      ..writeAsStringSync('{"workspaceOpen": false, "workspaceFraction": 0.6}');
+    expect(store.load(), remembered);
+    store.save(remembered);
+    expect(fs.file(path).readAsStringSync(), isNot(contains('workspaceOpen')));
   });
 
   test('the picker filter round-trips alongside the rest', () {
@@ -87,7 +86,7 @@ void main() {
   test('save overwrites a prior document', () {
     store
       ..save(remembered)
-      ..save(const UiState(workspaceOpen: true));
-    expect(store.load(), const UiState(workspaceOpen: true));
+      ..save(const UiState(workspaceFraction: 0.4));
+    expect(store.load(), const UiState(workspaceFraction: 0.4));
   });
 }

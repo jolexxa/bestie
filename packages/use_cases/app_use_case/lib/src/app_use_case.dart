@@ -31,16 +31,6 @@ class AppUseCase implements CommandContribution {
         availability: alwaysAvailable(),
         body: CommandFlow(invoke: _openConfigInvoke),
       ),
-      Command(
-        id: 'nav.toggleWorkspace',
-        title: 'Toggle workspace',
-        glyph: '◨',
-        shortcut: 'Ctrl+D',
-        description: 'Show or hide the inspector and terminals beside the chat',
-        group: 'App',
-        availability: alwaysAvailable(),
-        body: CommandFlow(invoke: _toggleWorkspaceInvoke),
-      ),
     ]);
   }
 
@@ -56,13 +46,7 @@ class AppUseCase implements CommandContribution {
   void rememberWorkspaceSplit(double fraction) =>
       _uiState.rememberWorkspaceFraction(fraction);
 
-  /// Keeps whether the workspace is beside the chat for the next run.
-  void rememberWorkspaceOpen({required bool open}) =>
-      _uiState.rememberWorkspaceOpen(open: open);
-
   final _overlay = BehaviorSubject<AppOverlay>.seeded(AppOverlay.none);
-
-  final _workspaceToggles = StreamController<void>.broadcast();
 
   final _keyFocus = BehaviorSubject<KeyFocus>.seeded(KeyFocus.chat);
 
@@ -74,11 +58,6 @@ class AppUseCase implements CommandContribution {
     if (_keyFocus.value == focus) return;
     _keyFocus.add(focus);
   }
-
-  /// Each time something asks for the workspace to be shown or hidden.
-  Stream<void> get workspaceToggles => _workspaceToggles.stream;
-
-  void toggleWorkspace() => _workspaceToggles.add(null);
 
   /// The overlay covering the app right now.
   AppOverlay get overlay => _overlay.value;
@@ -116,14 +95,8 @@ class AppUseCase implements CommandContribution {
     return const CommandRan();
   }
 
-  Future<CommandResult> _toggleWorkspaceInvoke(Answers answers) async {
-    toggleWorkspace();
-    return const CommandRan();
-  }
-
   Future<void> dispose() async {
     await _overlay.close();
-    await _workspaceToggles.close();
     await _keyFocus.close();
   }
 }

@@ -17,9 +17,6 @@ class UiStateRepository {
   void rememberWorkspaceFraction(double fraction) =>
       _remember((state) => state.copyWith(workspaceFraction: fraction));
 
-  void rememberWorkspaceOpen({required bool open}) =>
-      _remember((state) => state.copyWith(workspaceOpen: open));
-
   /// Keeps the provider id the model picker is scoped to; null for all of
   /// them.
   void rememberModelPickerFilter(String? providerId) =>

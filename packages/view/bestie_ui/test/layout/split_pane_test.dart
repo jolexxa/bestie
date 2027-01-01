@@ -17,11 +17,10 @@ const int _wideRightMinimum = 26;
 final int _defaultBoundary = (_terminalWidth * _defaultFraction).round();
 final int _narrowBoundary = (_narrowWidth / 2).round();
 
-Component _split({Collapsed? collapsed}) => SplitHarness(
-  left: const SizedBox.expand(child: Text('L')),
-  right: const SizedBox.expand(child: Text('R')),
+Component _split() => const SplitHarness(
+  left: SizedBox.expand(child: Text('L')),
+  right: SizedBox.expand(child: Text('R')),
   fraction: _defaultFraction,
-  collapsed: collapsed,
   minLeftWidth: _minPaneWidth,
   minRightWidth: _minPaneWidth,
 );
@@ -151,42 +150,6 @@ void main() {
         await _dragBoundaryTo(tester, from: _defaultBoundary, to: 78);
 
         expect(_boundaryOf(tester), _terminalWidth - _wideRightMinimum);
-      });
-    });
-
-    test('hides the right pane while collapsed', () async {
-      await testNocterm('collapse', (tester) async {
-        await tester.pumpComponent(_split(collapsed: Collapsed(value: true)));
-
-        expect(_boundaryOf(tester), -1);
-      });
-    });
-
-    test('brings the right pane back at the width it left', () async {
-      await testNocterm('expand', (tester) async {
-        const dragged = 60;
-        final collapsed = Collapsed(value: false);
-        await tester.pumpComponent(_split(collapsed: collapsed));
-        await _dragBoundaryTo(tester, from: _defaultBoundary, to: dragged);
-        collapsed.value = true;
-        await tester.pump();
-        expect(_boundaryOf(tester), -1);
-
-        collapsed.value = false;
-        await tester.pump();
-        expect(_boundaryOf(tester), dragged);
-      });
-    });
-
-    test('cannot be resized while collapsed', () async {
-      await testNocterm('collapsed drag', (tester) async {
-        final collapsed = Collapsed(value: true);
-        await tester.pumpComponent(_split(collapsed: collapsed));
-        await _dragBoundaryTo(tester, from: _terminalWidth, to: 40);
-        collapsed.value = false;
-        await tester.pump();
-
-        expect(_boundaryOf(tester), _defaultBoundary);
       });
     });
 

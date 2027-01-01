@@ -472,7 +472,6 @@ class _Page {
         forwardHostResize: _shellRequest.forwardHostResize,
       ),
     ).thenAnswer((_) async => TerminalSpawnSucceeded(terminal));
-    when(() => app.workspaceToggles).thenAnswer((_) => workspaceToggles.stream);
     when(() => app.uiState).thenReturn(const UiState());
     when(() => mascot.mascot).thenReturn(Mascot.cow);
     when(() => platform.copyToClipboard(any())).thenAnswer((_) async {});
@@ -494,7 +493,6 @@ class _Page {
   late final BehaviorSubject<SandboxReadiness> setup;
   final shell = _MockShellUseCase();
   final app = _MockAppUseCase();
-  final workspaceToggles = StreamController<void>.broadcast();
   final mascot = _MockMascotUseCase();
   final roster = StreamController<List<ShellSessionSummary>>.broadcast();
   final replacements = StreamController<ConversationReplacement>.broadcast();
@@ -526,7 +524,6 @@ class _Page {
     await roster.close();
     await replacements.close();
     await mascots.close();
-    await workspaceToggles.close();
     await banners.dispose();
   }
 
@@ -685,14 +682,10 @@ void main() {
   tearDown(() => page.dispose());
 
   group('splitGeometry', () {
-    test('lines the brand, toggle and chips up with the panes', () {
+    test('lines the brand and chips up with the panes', () {
       final geometry = splitGeometry(width: 140, fraction: null);
       final leftWidth = SplitPane.leftWidth(total: 140, fraction: null);
       expect(geometry.contentLeft, sidePaddingM);
-      expect(
-        geometry.contentRight,
-        leftWidth - handleWidth - ScrollableShell.railInset,
-      );
       expect(geometry.workspaceLeft, leftWidth + insetPadding);
     });
 
@@ -820,7 +813,6 @@ void main() {
         expect(_chatCell(tester).style.color, _chatInk);
         final row = screenText(tester).split('\n')[0];
         expect(row, contains('Details'));
-        expect(row, contains(TopBar.panesOpen));
         await tester.pumpComponent(const SizedBox());
       });
     });
@@ -1183,8 +1175,7 @@ void main() {
       });
     });
 
-    test('a click on the selected row closes the workspace; another reopens '
-        'it', () async {
+    test('selecting the same row keeps Details on screen', () async {
       await testNocterm('reclick', size: _split, (tester) async {
         await tester.pumpComponent(page.mounted(split: true));
         await _settle();
@@ -1197,10 +1188,10 @@ void main() {
         }
 
         await tapReply();
-        expect(screenText(tester).split('\n')[0], contains(TopBar.panesClosed));
+        expect(screenText(tester).split('\n')[0], contains('Details'));
 
         await tapReply();
-        expect(screenText(tester).split('\n')[0], contains(TopBar.panesOpen));
+        expect(screenText(tester).split('\n')[0], contains(TopBar.nextTabKey));
         await tester.pumpComponent(const SizedBox());
       });
     });
@@ -1244,8 +1235,8 @@ void main() {
       });
     });
 
-    test('paging the chat leaves a closed workspace closed', () async {
-      await testNocterm('page closed', size: _split, (tester) async {
+    test('paging the chat keeps the workspace visible', () async {
+      await testNocterm('page split', size: _split, (tester) async {
         await tester.pumpComponent(page.mounted(split: true));
         await _settle();
         await tester.pump();
@@ -1257,7 +1248,7 @@ void main() {
 
         await _key(tester, LogicalKey.pageUp);
         expect(page.cubit.state.effectiveSelectedIndex, lessThan(selected));
-        expect(screenText(tester).split('\n')[0], contains(TopBar.panesClosed));
+        expect(screenText(tester).split('\n')[0], contains('Details'));
         await tester.pumpComponent(const SizedBox());
       });
     });
@@ -1443,21 +1434,16 @@ void main() {
       });
     });
 
-    test('Ctrl+D hides the workspace and shows the collapsed toggle', () async {
-      await testNocterm('collapse', size: _split, (tester) async {
+    test('Ctrl+D leaves the split visible', () async {
+      await testNocterm('fixed split', size: _split, (tester) async {
         await tester.pumpComponent(page.mounted(split: true));
         await _settle();
         await tester.pump();
-        expect(screenText(tester).split('\n')[0], contains(TopBar.panesOpen));
+        expect(screenText(tester).split('\n')[0], contains(TopBar.nextTabKey));
 
         await _key(tester, LogicalKey.keyD, ctrl: true);
-        verify(() => page.app.toggleWorkspace()).called(1);
-        page.workspaceToggles.add(null);
-        await _settle();
-        await tester.pump();
         final row = screenText(tester).split('\n')[0];
-        expect(row, contains(TopBar.panesClosed));
-        expect(row, isNot(contains('Details')));
+        expect(row, contains('Details'));
         await tester.pumpComponent(const SizedBox());
       });
     });
@@ -1477,6 +1463,33 @@ void main() {
   });
 
   group('at a single-view size', () {
+    test('empty Enter leaves chat in place and Tab switches views', () async {
+      await testNocterm('empty enter', size: _single, (tester) async {
+        await tester.pumpComponent(page.mounted(split: false));
+        await _key(tester, LogicalKey.enter);
+        expect(screenText(tester), contains('hi there'));
+        await _key(tester, LogicalKey.tab);
+        expect(screenText(tester), contains(TurnView.responseTitle));
+        await _key(tester, LogicalKey.tab);
+        expect(screenText(tester), contains('hi there'));
+        await tester.pumpComponent(const SizedBox());
+      });
+    });
+
+    test('Ctrl+N cannot open a hidden user shell', () async {
+      await testNocterm('no user shells', size: _single, (tester) async {
+        await tester.pumpComponent(page.mounted(split: false));
+        await _key(tester, LogicalKey.keyN, ctrl: true);
+        expect(page.shells, hasLength(0));
+        expect(screenText(tester), contains('hi there'));
+        await _key(tester, LogicalKey.tab);
+        await _key(tester, LogicalKey.keyN, ctrl: true);
+        expect(page.shells, hasLength(0));
+        expect(screenText(tester), contains(TurnView.responseTitle));
+        await tester.pumpComponent(const SizedBox());
+      });
+    });
+
     test(
       'a mounted chat releases and regains keys across an overlay',
       () async {
@@ -2398,7 +2411,7 @@ void main() {
         await _settle();
         await tester.pump();
         expect(screenText(tester), contains('hi there'));
-        expect(screenText(tester), contains(TopBar.panesOpen));
+        expect(screenText(tester), contains(TurnView.responseTitle));
         await tester.pumpComponent(const SizedBox());
       });
       await testNocterm('chat page view single', size: _single, (
@@ -2408,7 +2421,7 @@ void main() {
         await _settle();
         await tester.pump();
         expect(screenText(tester), contains('hi there'));
-        expect(screenText(tester), isNot(contains(TopBar.panesOpen)));
+        expect(screenText(tester), isNot(contains(TurnView.responseTitle)));
         await tester.pumpComponent(const SizedBox());
       });
     });
@@ -2427,17 +2440,17 @@ void main() {
           );
           await _settle();
           await tester.pump();
-          expect(screenText(tester), contains(TopBar.panesOpen));
+          expect(screenText(tester), contains(TurnView.responseTitle));
 
           room.value = _single;
           await _settle();
           await tester.pump();
-          expect(screenText(tester), isNot(contains(TopBar.panesOpen)));
+          expect(screenText(tester), isNot(contains(TurnView.responseTitle)));
 
           room.value = _split;
           await _settle();
           await tester.pump();
-          expect(screenText(tester), contains(TopBar.panesOpen));
+          expect(screenText(tester), contains(TurnView.responseTitle));
           await tester.pumpComponent(const SizedBox());
         });
         room.dispose();

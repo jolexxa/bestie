@@ -348,15 +348,11 @@ sealed class ChatState extends StateLogic<ChatState> {
     }
   }
 
-  /// A click on the selected row, with the inspector already showing what
-  /// it opens, is a request to toggle the workspace instead.
   Transition _onSelectTimelineItem(SelectTimelineItem input) {
     final index = input.itemIndex;
-    if (index == selectionPosition.itemIndex && inspector.isOpenedBy(index)) {
-      output(const SelectionRepeated());
-      return toSelf();
+    if (index != selectionPosition.itemIndex || !inspector.isOpenedBy(index)) {
+      _select(index);
     }
-    _select(index);
     output(const ItemClicked());
     output(const StateUpdated());
     return toSelf();

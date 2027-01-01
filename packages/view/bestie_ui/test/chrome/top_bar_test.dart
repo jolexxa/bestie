@@ -8,7 +8,6 @@ import 'chrome_harness.dart';
 /// The split at M with the chat 65 columns wide, handle included.
 const _geometry = TopBarGeometry(
   contentLeft: sidePaddingM,
-  contentRight: 65 - handleWidth - sidePaddingM,
   workspaceLeft: 65 + insetPadding,
 );
 
@@ -32,7 +31,6 @@ const _spaced = [
 ];
 
 final class _Calls {
-  int toggles = 0;
   int configs = 0;
   int news = 0;
   final selected = <String>[];
@@ -43,7 +41,6 @@ final class _Calls {
 
 Component _split(
   _Calls calls, {
-  bool collapsed = false,
   List<TopBarTab> inspectorTabs = _inspectorTabs,
   List<TopBarTab> shellTabs = _shellTabs,
   TopBarGeometry geometry = _geometry,
@@ -55,7 +52,6 @@ Component _split(
     rows: rows,
     content: _splitContent(
       calls,
-      collapsed: collapsed,
       inspectorTabs: inspectorTabs,
       shellTabs: shellTabs,
       geometry: geometry,
@@ -66,15 +62,12 @@ Component _split(
 
 SplitContent _splitContent(
   _Calls calls, {
-  bool collapsed = false,
   List<TopBarTab> inspectorTabs = _inspectorTabs,
   List<TopBarTab> shellTabs = _shellTabs,
   TopBarGeometry geometry = _geometry,
   String activeId = 'details',
 }) => SplitContent(
   geometry: geometry,
-  collapsed: collapsed,
-  onToggle: () => calls.toggles++,
   inspectorTabs: inspectorTabs,
   shellTabs: shellTabs,
   activeId: activeId,
@@ -120,7 +113,6 @@ void main() {
         _geometry,
         const TopBarGeometry(
           contentLeft: 4,
-          contentRight: 60,
           workspaceLeft: 66,
         ),
       );
@@ -128,7 +120,6 @@ void main() {
         _geometry.hashCode,
         const TopBarGeometry(
           contentLeft: 4,
-          contentRight: 60,
           workspaceLeft: 66,
         ).hashCode,
       );
@@ -137,7 +128,6 @@ void main() {
         isNot(
           const TopBarGeometry(
             contentLeft: 0,
-            contentRight: 60,
             workspaceLeft: 66,
           ),
         ),
@@ -147,17 +137,8 @@ void main() {
 
   group('TopBar at M', () {
     test(
-      'lines the brand, toggle and tabs up with the split',
+      'lines the brand and tabs up with the split',
       () => _golden('top_bar_m', referenceM, _split(_Calls())),
-    );
-
-    test(
-      'keeps only the brand, the toggle and the gear while collapsed',
-      () => _golden(
-        'top_bar_m_collapsed',
-        referenceM,
-        _split(_Calls(), collapsed: true),
-      ),
     );
 
     test(
@@ -228,9 +209,6 @@ void main() {
         await tester.pumpComponent(_split(calls));
         final text = screenText(tester);
 
-        await tester.tap(text.indexOf(TopBar.panesOpen), 0);
-        expect(calls.toggles, 1);
-
         await tester.tap(text.indexOf('{ }'), 0);
         expect(calls.selected, ['properties']);
 
@@ -296,13 +274,12 @@ void main() {
     });
 
     test(
-      'leads the toggle with its key, and the gear only while hovered',
+      'shows the gear key only while hovered',
       () async {
         await testNocterm('top bar keys', size: referenceM, (tester) async {
           final calls = _Calls();
           await tester.pumpComponent(_split(calls, shellTabs: const []));
           var text = screenText(tester);
-          expect(text, contains('${TopBar.toggleKey} ${TopBar.panesOpen}'));
           expect(text, isNot(contains(TopBar.configHint.key)));
           expect(
             tester.terminalState
@@ -323,41 +300,20 @@ void main() {
 
           await tester.tap(configKey, 0);
           expect(calls.configs, 1);
-          await tester.tap(text.indexOf(TopBar.toggleKey), 0);
-          expect(calls.toggles, 1);
         });
       },
     );
-
-    test('lifts the toggle out of muted when hovered', () async {
-      await testNocterm('toggle hover', size: referenceM, (tester) async {
-        await tester.pumpComponent(_split(_Calls()));
-        final column = screenText(tester).indexOf(TopBar.panesOpen);
-
-        expect(
-          tester.terminalState.getCellAt(column, 0)!.style.color,
-          appThemeDefault.textMuted,
-        );
-        await tester.hover(column, 0);
-        expect(
-          tester.terminalState.getCellAt(column, 0)!.style.color,
-          appThemeDefault.accent.text,
-        );
-      });
-    });
   });
 
   group('TopBarRows', () {
-    TopBarContent content({int shells = 1, bool collapsed = false}) =>
-        _splitContent(
-          _Calls(),
-          shellTabs: _shells(shells),
-          collapsed: collapsed,
-          activeId: 'shell-1',
-        );
+    TopBarContent content({int shells = 1}) => _splitContent(
+      _Calls(),
+      shellTabs: _shells(shells),
+      activeId: 'shell-1',
+    );
 
-    int rowsAt(int width, {int shells = 1, bool collapsed = false}) =>
-        content(shells: shells, collapsed: collapsed).rowsAt(width);
+    int rowsAt(int width, {int shells = 1}) =>
+        content(shells: shells).rowsAt(width);
 
     int narrowestOneRow({int shells = 1}) => [
       for (var width = 60; width < 200; width++)
@@ -373,8 +329,7 @@ void main() {
       expect(rowsAt(120, shells: 12), 3);
     });
 
-    test('wants one row collapsed, for views and for a page', () {
-      expect(rowsAt(120, shells: 20, collapsed: true), 1);
+    test('wants one row for views and for a page', () {
       expect(
         ViewsContent(
           views: _views,

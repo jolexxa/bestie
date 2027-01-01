@@ -64,7 +64,6 @@ void main() {
 
   late _MockShellUseCase shell;
   late _MockAppUseCase app;
-  late StreamController<void> toggles;
   late StreamController<List<ShellSessionSummary>> roster;
   late ShellWorkspaceLogic logic;
 
@@ -78,8 +77,6 @@ void main() {
     when(() => shell.userShellsStream).thenAnswer((_) => roster.stream);
     when(() => shell.close(any())).thenAnswer((_) async {});
     app = _MockAppUseCase();
-    toggles = StreamController<void>.broadcast();
-    when(() => app.workspaceToggles).thenAnswer((_) => toggles.stream);
     when(() => app.uiState).thenReturn(const UiState());
     logic = ShellWorkspaceLogic(shell: shell, app: app, split: true);
   });
@@ -87,7 +84,6 @@ void main() {
   tearDown(() async {
     logic.stop();
     await roster.close();
-    await toggles.close();
   });
 
   ShellWorkspaceState open(String id) {
@@ -127,21 +123,19 @@ void main() {
   });
 
   group('OpenShell', () {
-    test('brings a closed workspace on screen', () {
+    test('cannot open a shell below the split', () {
       final closed = ShellWorkspaceLogic(shell: shell, app: app, split: false);
       addTearDown(closed.stop);
       closed.start();
-      final live = session('s1');
-      when(
+      final state = closed.input(const OpenShell());
+      expect(state.open, isFalse);
+      expect(state.activeShell, isNull);
+      verifyNever(
         () => shell.openUserShell(
           rows: any(named: 'rows'),
           cols: any(named: 'cols'),
         ),
-      ).thenReturn(live);
-      when(() => shell.userShells).thenReturn([_summary('s1')]);
-      final state = closed.input(const OpenShell());
-      expect(state.open, isTrue);
-      expect(state.activeId, 's1');
+      );
     });
 
     test('opens through the use case at the pane size and takes the keys '
@@ -218,6 +212,21 @@ void main() {
       final state = closed.input(const SelectTab(detailsTabId));
       expect(state.open, isTrue);
       expect(state, isA<WorkspaceFocusedState>());
+    });
+
+    test('a hidden shell becomes selectable again when the split fits', () {
+      logic
+        ..start()
+        ..input(RosterUpdated([_summary('s1')]))
+        ..input(const SplitSizeChanged(split: false));
+
+      expect(logic.value.tabIds, [detailsTabId]);
+      expect(logic.input(const SelectTab('s1')), isA<ChatFocusedState>());
+      expect(logic.value.activeShell, isNull);
+
+      logic.input(const SplitSizeChanged(split: true));
+      expect(logic.value.tabIds, [detailsTabId, 's1']);
+      expect(logic.input(const SelectTab('s1')).activeId, 's1');
     });
 
     test('an unknown id is a no-op', () {
@@ -555,7 +564,6 @@ void main() {
       logic.input(const ToggleFocus());
       expect(logic.input(const FocusChat()), isA<ChatFocusedState>());
       expect(updates, hasLength(4));
-      verifyNever(() => app.rememberWorkspaceOpen(open: any(named: 'open')));
     });
 
     test('stepping in keeps the tab on show', () {
@@ -566,15 +574,6 @@ void main() {
       expect(state, isA<WorkspaceFocusedState>());
       expect(state.activeId, 's1');
       expect(state.terminalFocused, isFalse);
-    });
-
-    test('stepping in opens a closed workspace and remembers it', () {
-      logic
-        ..start()
-        ..input(const ToggleOpen());
-      final state = logic.input(const ToggleFocus());
-      expect(state.open, isTrue);
-      verify(() => app.rememberWorkspaceOpen(open: true)).called(1);
     });
 
     test('a terminal with the keys keeps them', () {
@@ -692,101 +691,11 @@ void main() {
       expect(state.activeId, propertiesTabId);
     });
 
-    test('opens a closed workspace at the split', () {
-      logic
-        ..start()
-        ..input(const ToggleOpen());
-      final state = logic.input(const PinnedAreaShown());
-      expect(state.open, isTrue);
-      verify(() => app.rememberWorkspaceOpen(open: true)).called(1);
-    });
-
     test('leaves a closed workspace closed below the split', () {
       final single = ShellWorkspaceLogic(shell: shell, app: app, split: false);
       addTearDown(single.stop);
       single.start();
       expect(single.input(const PinnedAreaShown()).open, isFalse);
-    });
-  });
-
-  group('ToggleOpen', () {
-    test('takes the workspace off screen and brings it back', () {
-      final updates = <StateUpdated>[];
-      final binding = logic.bind()..onOutput<StateUpdated>(updates.add);
-      addTearDown(binding.dispose);
-      expect(logic.start().open, isTrue);
-
-      expect(logic.input(const ToggleOpen()).open, isFalse);
-      expect(logic.input(const ToggleOpen()).open, isTrue);
-      expect(updates, hasLength(2));
-    });
-
-    test('closing takes the keys back to the chat', () {
-      logic
-        ..start()
-        ..input(const ToggleFocus());
-      final state = logic.input(const ToggleOpen());
-      expect(state, isA<ChatFocusedState>());
-      expect(state.open, isFalse);
-    });
-
-    test('opening at the split leaves the keys where they were', () {
-      logic
-        ..start()
-        ..input(const ToggleOpen());
-      expect(logic.input(const ToggleOpen()), isA<ChatFocusedState>());
-    });
-
-    test('opening over the chat hands the keys to the workspace', () {
-      final single = ShellWorkspaceLogic(shell: shell, app: app, split: false);
-      addTearDown(single.stop);
-      single.start();
-      final state = single.input(const ToggleOpen());
-      expect(state, isA<WorkspaceFocusedState>());
-      expect(state.open, isTrue);
-    });
-
-    test('follows the app asking for the workspace until it stops', () async {
-      expect(logic.start().open, isTrue);
-
-      toggles.add(null);
-      await Future<void>.delayed(Duration.zero);
-      expect(logic.value.open, isFalse);
-
-      logic.stop();
-      expect(toggles.hasListener, isFalse);
-    });
-
-    test('seeds closed below the split, whatever was remembered', () {
-      when(() => app.uiState).thenReturn(const UiState(workspaceOpen: true));
-      final closed = ShellWorkspaceLogic(shell: shell, app: app, split: false);
-      addTearDown(closed.stop);
-      expect(closed.start().open, isFalse);
-    });
-
-    test('seeds at the split as the workspace was last left', () {
-      when(() => app.uiState).thenReturn(const UiState(workspaceOpen: false));
-      final closed = ShellWorkspaceLogic(shell: shell, app: app, split: true);
-      addTearDown(closed.stop);
-      expect(closed.start().open, isFalse);
-    });
-
-    test('remembers each toggle at the split', () {
-      logic
-        ..start()
-        ..input(const ToggleOpen());
-      verify(() => app.rememberWorkspaceOpen(open: false)).called(1);
-      logic.input(const ToggleOpen());
-      verify(() => app.rememberWorkspaceOpen(open: true)).called(1);
-    });
-
-    test('remembers nothing below the split', () {
-      final single = ShellWorkspaceLogic(shell: shell, app: app, split: false);
-      addTearDown(single.stop);
-      single
-        ..start()
-        ..input(const ToggleOpen());
-      verifyNever(() => app.rememberWorkspaceOpen(open: any(named: 'open')));
     });
   });
 
@@ -843,22 +752,6 @@ void main() {
       expect(logic.input(const SplitSizeChanged(split: false)).open, isFalse);
       expect(logic.input(const SplitSizeChanged(split: true)).open, isTrue);
       expect(updates, hasLength(2));
-      verifyNever(() => app.rememberWorkspaceOpen(open: any(named: 'open')));
-    });
-
-    test('reopens above the split as the workspace was last left', () {
-      logic.start();
-      when(() => app.uiState).thenReturn(const UiState(workspaceOpen: false));
-      logic.input(const SplitSizeChanged(split: false));
-      expect(logic.input(const SplitSizeChanged(split: true)).open, isFalse);
-    });
-
-    test('a toggle below the split is not remembered', () {
-      logic
-        ..start()
-        ..input(const SplitSizeChanged(split: false))
-        ..input(const ToggleOpen());
-      verifyNever(() => app.rememberWorkspaceOpen(open: any(named: 'open')));
     });
 
     test('a shell tab steps behind the pinned area below the split and the '
@@ -904,14 +797,6 @@ void main() {
       expect(state, isA<WorkspaceFocusedState>());
     });
 
-    test('opens a closed workspace on the next tab', () {
-      logic.input(const ToggleOpen());
-      final state = logic.input(const NextTab());
-      expect(state.open, isTrue);
-      expect(state.activeId, propertiesTabId);
-      expect(state, isA<WorkspaceFocusedState>());
-    });
-
     test('below the split, steps the pinned tabs alone', () {
       final single = ShellWorkspaceLogic(shell: shell, app: app, split: false);
       addTearDown(single.stop);
@@ -942,6 +827,8 @@ void main() {
     setUp(() {
       logic
         ..start()
+        ..input(const SplitSizeChanged(split: false))
+        ..input(const ToggleFocus())
         ..input(const PinnedTabsSynced([propertiesTabId, detailsTabId]));
     });
 
@@ -969,13 +856,6 @@ void main() {
       state = logic.input(const CycleView(-1));
       expect(state.open, isTrue);
       expect(state.activeId, detailsTabId);
-    });
-
-    test('leaves a shell behind for the pinned tab it lands on', () {
-      open('s1');
-      final state = logic.input(const CycleView(1));
-      expect(state, isA<WorkspaceFocusedState>());
-      expect(state.activeShell, isNull);
     });
   });
 

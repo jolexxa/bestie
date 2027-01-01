@@ -108,9 +108,6 @@ const double agentsShare = 0.55;
 /// Least gap before the top bar's `⚙`.
 const int gearGap = 3;
 
-/// Least gap between the collapse toggle and the workspace tabs.
-const int toggleGap = 6;
-
 /// Between the inspector's tabs and the shell tabs.
 const int tabGroupGap = 3;
 

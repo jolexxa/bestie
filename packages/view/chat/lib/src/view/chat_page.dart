@@ -17,7 +17,6 @@ import 'package:bestie_chat_view/src/state/chat_output.dart'
         DraftsRetained,
         ItemClicked,
         MessageAccepted,
-        SelectionRepeated,
         StateUpdated,
         TimelinePageScrolled,
         TurnErrorLog;
@@ -89,14 +88,11 @@ extension EscapeStopHint on EscapeStop {
 /// Whether the workspace fits beside the chat at [width].
 bool splitAt(WidthClass width) => width == WidthClass.m;
 
-/// Where the chat text and the workspace sit on a split screen [width]
-/// columns wide, so the top bar lines up with them. The chat list's
-/// scrollbar is the split's handle, so the text ends a rail inset before it.
+/// Align the brand and tab strip with their panes.
 TopBarGeometry splitGeometry({required int width, required double? fraction}) {
   final leftWidth = SplitPane.leftWidth(total: width, fraction: fraction);
   return TopBarGeometry(
     contentLeft: WidthClass.m.sidePadding,
-    contentRight: leftWidth - handleWidth - ScrollableShell.railInset,
     workspaceLeft: leftWidth + insetPadding,
   );
 }
@@ -278,8 +274,6 @@ class _ChatPageState extends State<ChatPage> {
         _syncPinnedTabs();
       case ItemClicked():
         _onItemClicked();
-      case SelectionRepeated():
-        _workspaceCubit.toggleOpen();
       case CursorMoved(:final position):
         _syncPinnedTabs();
         _onCursorMoved(position);
@@ -542,27 +536,22 @@ class _ChatPageState extends State<ChatPage> {
         visible: false,
         onActivate: _workspaceCubit.nextTab,
       ),
-      KeyAction(
-        label: 'New shell',
-        key: LogicalKey.keyN,
-        ctrl: true,
-        visible: false,
-        onActivate: _workspaceCubit.openShell,
-      ),
-      KeyAction(
-        label: 'Close shell',
-        key: LogicalKey.keyW,
-        ctrl: true,
-        visible: false,
-        onActivate: _workspaceCubit.closeShownShell,
-      ),
-      KeyAction(
-        label: 'Workspace',
-        key: LogicalKey.keyD,
-        ctrl: true,
-        visible: false,
-        onActivate: _app.toggleWorkspace,
-      ),
+      if (split) ...[
+        KeyAction(
+          label: 'New shell',
+          key: LogicalKey.keyN,
+          ctrl: true,
+          visible: false,
+          onActivate: _workspaceCubit.openShell,
+        ),
+        KeyAction(
+          label: 'Close shell',
+          key: LogicalKey.keyW,
+          ctrl: true,
+          visible: false,
+          onActivate: _workspaceCubit.closeShownShell,
+        ),
+      ],
       KeyAction(
         label: 'Dbg',
         key: LogicalKey.keyF,
@@ -947,8 +936,6 @@ class _ChatPageState extends State<ChatPage> {
     required int width,
   }) => SplitContent(
     geometry: splitGeometry(width: width, fraction: workspace.splitFraction),
-    collapsed: !workspace.open,
-    onToggle: _workspaceCubit.toggleOpen,
     inspectorTabs: _inspectorTabs(workspace),
     shellTabs: [
       for (final shell in workspace.shells)
@@ -1065,7 +1052,6 @@ class _ChatPageState extends State<ChatPage> {
                               ),
                               right: _workspacePane,
                               fraction: workspace.splitFraction,
-                              collapsed: !workspace.open,
                               onResize: _workspaceCubit.splitDragged,
                               onResizeEnd: _workspaceCubit.splitDragEnded,
                             )

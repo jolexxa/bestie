@@ -54,12 +54,6 @@ final class PaneSized extends ShellWorkspaceInput {
   final int cols;
 }
 
-/// The user asked for the workspace to come on screen, or to leave it.
-@model
-final class ToggleOpen extends ShellWorkspaceInput {
-  const ToggleOpen();
-}
-
 /// The screen crossed the split breakpoint: [split] when the workspace now
 /// fits beside the chat.
 @model

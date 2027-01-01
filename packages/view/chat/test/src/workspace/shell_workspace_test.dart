@@ -104,9 +104,6 @@ class _Shell {
 
     when(() => useCase.userShells).thenAnswer((_) => _summaries());
     when(() => useCase.userShellsStream).thenAnswer((_) => roster.stream);
-    when(
-      () => app.workspaceToggles,
-    ).thenAnswer((_) => const Stream<void>.empty());
     when(() => app.uiState).thenReturn(const UiState());
 
     when(() => useCase.sessionFor(any())).thenAnswer((invocation) {

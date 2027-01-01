@@ -125,36 +125,6 @@ void main() {
     });
   });
 
-  group('nav.toggleWorkspace command', () {
-    Command command() =>
-        useCase.commands.firstWhere((c) => c.id == 'nav.toggleWorkspace');
-
-    test('names its key', () {
-      expect(command().shortcut, 'Ctrl+D');
-    });
-
-    test('is always available', () async {
-      final gates = <Availability>[];
-      final sub = command().availability.listen(gates.add);
-      addTearDown(sub.cancel);
-      await _settle();
-      expect(gates.first, isA<Available>());
-    });
-
-    test('asks for the workspace once when invoked', () async {
-      final toggles = <void>[];
-      final sub = useCase.workspaceToggles.listen(toggles.add);
-      addTearDown(sub.cancel);
-
-      expect(
-        await command().flow.invoke(const Answers.empty()),
-        isA<CommandRan>(),
-      );
-      await _settle();
-      expect(toggles, hasLength(1));
-    });
-  });
-
   group('remembered layout', () {
     test('reads what the repository remembers', () {
       when(
@@ -166,11 +136,6 @@ void main() {
     test('remembers the split through the repository', () {
       useCase.rememberWorkspaceSplit(0.55);
       verify(() => uiState.rememberWorkspaceFraction(0.55)).called(1);
-    });
-
-    test('remembers the open state through the repository', () {
-      useCase.rememberWorkspaceOpen(open: false);
-      verify(() => uiState.rememberWorkspaceOpen(open: false)).called(1);
     });
   });
 
@@ -186,12 +151,5 @@ void main() {
       expect(seen, [KeyFocus.chat, KeyFocus.workspace, KeyFocus.terminal]);
       expect(useCase.keyFocusStream.value, KeyFocus.terminal);
     });
-  });
-
-  test('dispose ends the workspace requests', () async {
-    final disposed = AppUseCase(uiState: uiState);
-    final done = disposed.workspaceToggles.isEmpty;
-    await disposed.dispose();
-    expect(await done, isTrue);
   });
 }

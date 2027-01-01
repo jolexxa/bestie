@@ -12,16 +12,11 @@ const propertiesTabId = 'properties';
 class ShellWorkspaceData {
   ShellWorkspaceData({
     required this.split,
-    required this.open,
     required this.splitFraction,
   });
 
   /// Whether the screen is wide enough for the workspace beside the chat.
   bool split;
-
-  /// Whether the workspace is on screen: beside the chat at split sizes,
-  /// in place of it below them.
-  bool open;
 
   /// The chat's share of a split screen once the handle has been dragged, or
   /// null for the chat-first default.

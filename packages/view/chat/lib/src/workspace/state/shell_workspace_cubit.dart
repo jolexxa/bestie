@@ -24,7 +24,6 @@ final class ShellWorkspaceLogic extends LogicBlock<ShellWorkspaceState> {
     set(
       ShellWorkspaceData(
         split: split,
-        open: split && (remembered.workspaceOpen ?? true),
         splitFraction: remembered.workspaceFraction,
       )..shells = shell.userShells,
     );
@@ -37,7 +36,6 @@ final class ShellWorkspaceLogic extends LogicBlock<ShellWorkspaceState> {
   }
 
   StreamSubscription<List<ShellSessionSummary>>? _rosterSub;
-  StreamSubscription<void>? _toggleSub;
 
   @override
   Transition getInitialState() => to<ChatFocusedState>();
@@ -49,17 +47,12 @@ final class ShellWorkspaceLogic extends LogicBlock<ShellWorkspaceState> {
     _rosterSub = shell.userShellsStream.listen(
       (shells) => input(RosterUpdated(shells)),
     );
-    _toggleSub = get<AppUseCase>().workspaceToggles.listen(
-      (_) => input(const ToggleOpen()),
-    );
   }
 
   @override
   void onStop() {
     unawaited(_rosterSub?.cancel());
     _rosterSub = null;
-    unawaited(_toggleSub?.cancel());
-    _toggleSub = null;
   }
 }
 
@@ -86,9 +79,6 @@ class ShellWorkspaceCubit extends LogicBloc<ShellWorkspaceState> {
   /// Reports the cell size the content area was laid out at.
   void paneSized({required int rows, required int cols}) =>
       input(PaneSized(rows: rows, cols: cols));
-
-  /// Brings the workspace on screen, or takes it off.
-  void toggleOpen() => input(const ToggleOpen());
 
   /// Gives the workspace the default for the side of the split breakpoint the
   /// screen is now on.

@@ -15,7 +15,7 @@ void main() {
   setUpAll(() => registerFallbackValue(const UiState()));
 
   setUp(() {
-    document = const UiState(workspaceOpen: false);
+    document = const UiState(modelPickerFilter: 'local');
     store = _MockUiStateStore();
     when(() => store.load()).thenAnswer((_) => document);
     when(() => store.save(any())).thenAnswer((invocation) {
@@ -26,8 +26,8 @@ void main() {
 
   test('reads the store on first use', () {
     verifyNever(() => store.load());
-    expect(repository.current.workspaceOpen, isFalse);
-    expect(repository.current.workspaceOpen, isFalse);
+    expect(repository.current.modelPickerFilter, 'local');
+    expect(repository.current.modelPickerFilter, 'local');
     verify(() => store.load()).called(1);
   });
 
@@ -36,52 +36,37 @@ void main() {
 
     expect(
       repository.current,
-      const UiState(workspaceFraction: 0.6, workspaceOpen: false),
+      const UiState(workspaceFraction: 0.6, modelPickerFilter: 'local'),
     );
     verify(
       () => store.save(
-        const UiState(workspaceFraction: 0.6, workspaceOpen: false),
-      ),
-    ).called(1);
-  });
-
-  test('remembering the open state keeps the rest and writes through', () {
-    repository
-      ..rememberWorkspaceFraction(0.6)
-      ..rememberWorkspaceOpen(open: true);
-
-    expect(
-      repository.current,
-      const UiState(workspaceFraction: 0.6, workspaceOpen: true),
-    );
-    verify(
-      () => store.save(
-        const UiState(workspaceFraction: 0.6, workspaceOpen: true),
+        const UiState(workspaceFraction: 0.6, modelPickerFilter: 'local'),
       ),
     ).called(1);
   });
 
   test('a fact remembered by another instance survives a write', () {
-    expect(repository.current, const UiState(workspaceOpen: false));
-    document = const UiState(workspaceFraction: 0.3, workspaceOpen: true);
+    expect(repository.current, const UiState(modelPickerFilter: 'local'));
+    document = const UiState(workspaceFraction: 0.3);
 
-    repository.rememberWorkspaceOpen(open: false);
+    repository.rememberModelPickerFilter('local');
 
-    const merged = UiState(workspaceFraction: 0.3, workspaceOpen: false);
+    const merged = UiState(workspaceFraction: 0.3, modelPickerFilter: 'local');
     expect(repository.current, merged);
     verify(() => store.save(merged)).called(1);
   });
 
   test('remembering the picker filter keeps the rest and writes through', () {
+    document = const UiState(workspaceFraction: 0.5);
     repository.rememberModelPickerFilter('fireworks');
 
     expect(
       repository.current,
-      const UiState(modelPickerFilter: 'fireworks', workspaceOpen: false),
+      const UiState(modelPickerFilter: 'fireworks', workspaceFraction: 0.5),
     );
     verify(
       () => store.save(
-        const UiState(modelPickerFilter: 'fireworks', workspaceOpen: false),
+        const UiState(modelPickerFilter: 'fireworks', workspaceFraction: 0.5),
       ),
     ).called(1);
   });

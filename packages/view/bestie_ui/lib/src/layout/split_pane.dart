@@ -7,8 +7,7 @@ import 'package:nocterm/nocterm.dart';
 
 /// Two panes side by side, the boundary draggable via the left pane's
 /// right-most column. The owner holds the split as a [fraction] of the
-/// width, so it keeps its proportions when the terminal is resized, and
-/// hides the right pane with [collapsed].
+/// width, so it keeps its proportions when the terminal is resized.
 ///
 /// Requires a bounded width.
 @view
@@ -17,7 +16,6 @@ class SplitPane extends StatelessComponent {
     required this.left,
     required this.right,
     required this.fraction,
-    required this.collapsed,
     required this.onResize,
     this.onResizeEnd,
     this.minLeftWidth = chatMin,
@@ -30,8 +28,6 @@ class SplitPane extends StatelessComponent {
 
   /// The left pane's share of the width, or null for the chat-first default.
   final double? fraction;
-
-  final bool collapsed;
 
   /// Called with the new share as the boundary is dragged.
   final void Function(double fraction) onResize;
@@ -64,20 +60,17 @@ class SplitPane extends StatelessComponent {
   Component build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
       final total = math.max(1, constraints.maxWidth.floor());
-      final width = collapsed
-          ? total
-          : leftWidth(
-              total: total,
-              fraction: fraction,
-              minLeft: minLeftWidth,
-              minRight: minRightWidth,
-            );
+      final width = leftWidth(
+        total: total,
+        fraction: fraction,
+        minLeft: minLeftWidth,
+        minRight: minRightWidth,
+      );
       return Row(
         children: [
           SizedBox(
             width: width.toDouble(),
             child: PaneResizeHandle(
-              enabled: !collapsed,
               onResize: (dragged) => onResize(
                 leftWidth(
                       total: total,
@@ -91,7 +84,7 @@ class SplitPane extends StatelessComponent {
               child: left,
             ),
           ),
-          if (!collapsed) Expanded(child: right),
+          Expanded(child: right),
         ],
       );
     },

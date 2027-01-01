@@ -8,7 +8,6 @@ class SplitHarness extends StatefulComponent {
     required this.left,
     required this.right,
     this.fraction,
-    this.collapsed,
     this.onResizeEnd,
     this.minLeftWidth = chatMin,
     this.minRightWidth = workspaceMin,
@@ -18,9 +17,6 @@ class SplitHarness extends StatefulComponent {
   final Component left;
   final Component right;
   final double? fraction;
-
-  /// Toggled from the test, the way a page toggles the pane.
-  final Collapsed? collapsed;
 
   final VoidCallback? onResizeEnd;
   final int minLeftWidth;
@@ -44,34 +40,15 @@ class _SplitHarnessState extends State<SplitHarness> {
     data: appThemeDefault,
     child: TuiTheme(
       data: appThemeDefault.tui,
-      child: ValueListenableBuilder(
-        valueListenable: component.collapsed ?? Collapsed(value: false),
-        builder: (context, collapsed, _) => SplitPane(
-          left: component.left,
-          right: component.right,
-          fraction: _fraction,
-          collapsed: collapsed,
-          onResize: (fraction) => setState(() => _fraction = fraction),
-          onResizeEnd: component.onResizeEnd,
-          minLeftWidth: component.minLeftWidth,
-          minRightWidth: component.minRightWidth,
-        ),
+      child: SplitPane(
+        left: component.left,
+        right: component.right,
+        fraction: _fraction,
+        onResize: (fraction) => setState(() => _fraction = fraction),
+        onResizeEnd: component.onResizeEnd,
+        minLeftWidth: component.minLeftWidth,
+        minRightWidth: component.minRightWidth,
       ),
     ),
   );
-}
-
-/// Whether the pane is collapsed, flipped from the test.
-class Collapsed extends ChangeNotifier implements ValueListenable<bool> {
-  Collapsed({required bool value}) : _value = value;
-
-  bool _value;
-
-  @override
-  bool get value => _value;
-
-  set value(bool next) {
-    _value = next;
-    notifyListeners();
-  }
 }

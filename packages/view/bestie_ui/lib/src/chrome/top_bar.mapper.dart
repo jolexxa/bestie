@@ -27,11 +27,6 @@ class TopBarGeometryMapper extends ClassMapperBase<TopBarGeometry> {
     'contentLeft',
     _$contentLeft,
   );
-  static int _$contentRight(TopBarGeometry v) => v.contentRight;
-  static const Field<TopBarGeometry, int> _f$contentRight = Field(
-    'contentRight',
-    _$contentRight,
-  );
   static int _$workspaceLeft(TopBarGeometry v) => v.workspaceLeft;
   static const Field<TopBarGeometry, int> _f$workspaceLeft = Field(
     'workspaceLeft',
@@ -41,14 +36,12 @@ class TopBarGeometryMapper extends ClassMapperBase<TopBarGeometry> {
   @override
   final MappableFields<TopBarGeometry> fields = const {
     #contentLeft: _f$contentLeft,
-    #contentRight: _f$contentRight,
     #workspaceLeft: _f$workspaceLeft,
   };
 
   static TopBarGeometry _instantiate(DecodingData data) {
     return TopBarGeometry(
       contentLeft: data.dec(_f$contentLeft),
-      contentRight: data.dec(_f$contentRight),
       workspaceLeft: data.dec(_f$workspaceLeft),
     );
   }
@@ -115,7 +108,7 @@ extension TopBarGeometryValueCopy<$R, $Out>
 
 abstract class TopBarGeometryCopyWith<$R, $In extends TopBarGeometry, $Out>
     implements ClassCopyWith<$R, $In, $Out> {
-  $R call({int? contentLeft, int? contentRight, int? workspaceLeft});
+  $R call({int? contentLeft, int? workspaceLeft});
   TopBarGeometryCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(
     Then<$Out2, $R2> t,
   );
@@ -130,17 +123,15 @@ class _TopBarGeometryCopyWithImpl<$R, $Out>
   late final ClassMapperBase<TopBarGeometry> $mapper =
       TopBarGeometryMapper.ensureInitialized();
   @override
-  $R call({int? contentLeft, int? contentRight, int? workspaceLeft}) => $apply(
+  $R call({int? contentLeft, int? workspaceLeft}) => $apply(
     FieldCopyWithData({
       if (contentLeft != null) #contentLeft: contentLeft,
-      if (contentRight != null) #contentRight: contentRight,
       if (workspaceLeft != null) #workspaceLeft: workspaceLeft,
     }),
   );
   @override
   TopBarGeometry $make(CopyWithData data) => TopBarGeometry(
     contentLeft: data.get(#contentLeft, or: $value.contentLeft),
-    contentRight: data.get(#contentRight, or: $value.contentRight),
     workspaceLeft: data.get(#workspaceLeft, or: $value.workspaceLeft),
   );
 
