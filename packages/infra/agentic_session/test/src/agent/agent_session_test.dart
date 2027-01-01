@@ -4230,6 +4230,33 @@ void main() {
     setUp(() => session = live());
     tearDown(() => session.dispose());
 
+    test('prompt readiness follows the initial model save', () async {
+      final saved = Completer<CommitResult>();
+      when(() => store.commit(any())).thenAnswer((_) => saved.future);
+      session.recordModelChange(modelSnapshot(phase: ModelCardPhase.ready));
+      final ready = session.promptReady;
+      expect(session.prompt('early', options), isA<PromptRejected>());
+      saved.complete(const Committed());
+      expect(await ready, isTrue);
+      expect(await session.promptReady, isTrue);
+    });
+
+    test('a failed initial save releases the readiness wait', () async {
+      final history = journal();
+      final owner = live(history: history);
+      addTearDown(owner.dispose);
+      when(() => store.commit(any())).thenAnswer(
+        (_) async => const RolledBack('full'),
+      );
+      owner.recordModelChange(modelSnapshot(phase: ModelCardPhase.ready));
+      expect(await owner.promptReady, isFalse);
+      when(
+        () => store.commit(any()),
+      ).thenAnswer((_) async => const Committed());
+      expect(await history.retryPending(), isTrue);
+      expect(await owner.promptReady, isTrue);
+    });
+
     test('setLiveModelStatus projects a live status row, no persist', () {
       session.setLiveModelStatus(modelSnapshot());
 

@@ -2203,7 +2203,14 @@ void main() {
       'headless prompts read the active conversation and refuse overlap',
       () async {
         when(() => session.turnEvents).thenAnswer((_) => const Stream.empty());
-        await useCase.binding;
+        when(() => session.promptReady).thenAnswer((_) async => true);
+        when(
+          () => session.saveFailures,
+        ).thenAnswer((_) => const Stream.empty());
+        statusController.add(stubReadyPrimary());
+        await pumpEventQueue();
+        expect(await useCase.promptReady, isTrue);
+        expect(await useCase.promptSaveFailures.isEmpty, isTrue);
         expect(useCase.history, isEmpty);
         expect(await useCase.turnEvents.isEmpty, isTrue);
         when(
