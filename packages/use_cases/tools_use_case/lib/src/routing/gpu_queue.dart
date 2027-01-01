@@ -68,14 +68,12 @@ final class GpuQueue implements GpuScheduler {
         await job.run(_server, access as GpuAcquired);
         if (!job.released) break;
       }
+      final confirmed = batch.every((job) => job.released);
       final release = await _server
-          .returnGpu(
-            access as GpuAcquired,
-            confirmed: batch.every((job) => job.released),
-          )
+          .returnGpu(access as GpuAcquired, confirmed: confirmed)
           .onError((error, _) => GpuReleaseFailed('$error'));
       for (final job in batch) {
-        job.finish(release);
+        job.finish(release, confirmed: confirmed);
       }
       if (release is GpuReleaseFailed) {
         _closed = true;
@@ -157,13 +155,17 @@ final class _GpuJob implements Job {
 
   // The server already holds the call on disk before launch. Loss of
   // contact stops the batch, but recovery outlives this conversation.
-  void finish(GpuRelease release) => _complete(switch (release) {
-    GpuReleased() => _result,
-    GpuReleaseFailed(:final message) => JobFailed(
-      'GPU recovery required. $message '
-      'Verify the outcome before retrying. Run bestie gpu recover.',
-    ),
-  });
+  void finish(GpuRelease release, {required bool confirmed}) {
+    if (release is GpuReleased || !confirmed && released) {
+      _complete(_result);
+      return;
+    }
+    final reason = (release as GpuReleaseFailed).message;
+    final message =
+        'GPU recovery required. $reason '
+        'Verify the outcome before retrying. Run bestie gpu recover.';
+    _complete(released ? JobFailed(message) : JobOutcomeUnknown(message));
+  }
 
   void reject(String reason) => _complete(JobFailed(reason));
   void cancel() => _complete(const JobCanceled('GPU job cancelled.'));

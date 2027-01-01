@@ -367,7 +367,7 @@ class AgentRepository implements ToolRequester {
     final previous = _history.report(report.identity);
     if (_disposed ||
         previous?.producerId != handoffId ||
-        report.outcome is JobReleaseUnknown) {
+        report.outcome is JobOutcomeUnknown) {
       return const JobDisplaced();
     }
     final result = await _history.saveReport(_delivery(report)).settledWrite();

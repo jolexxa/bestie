@@ -224,6 +224,23 @@ void main() {
       verify(() => server.returnGpu(held, confirmed: false)).called(1);
       verifyNever(() => server.returnGpu(held));
     });
+    test(
+      'a lost second call preserves the first result in the batch',
+      () async {
+        when(
+          () => server.returnGpu(held, confirmed: false),
+        ).thenAnswer((_) async => const GpuReleaseFailed('unknown'));
+        final first = submit(() async => Job.done('completed'));
+        final second = submit(
+          () async => _DeferredJob()..complete(const JobReleaseUnknown('lost')),
+        );
+        expect((await first.settled as JobSucceeded).content, 'completed');
+        final lost = await second.settled;
+        expect(lost, isA<JobOutcomeUnknown>());
+        expect(lost, isNot(isA<JobReleaseUnknown>()));
+        verify(() => server.returnGpu(held, confirmed: false)).called(1);
+      },
+    );
     test('reports loss of a running job as an uncertain release', () async {
       when(
         () => server.returnGpu(held, confirmed: false),

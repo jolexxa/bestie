@@ -35,6 +35,9 @@ void main() {
   test('keeps an unconfirmed release distinct from a failed command', () {
     final report = failing(const JobReleaseUnknown('lost'));
     expect(report.status, DeliveredJobStatus.unknown);
+    final transferred = failing(const JobOutcomeUnknown('server holds GPU'));
+    expect(transferred.status, DeliveredJobStatus.unknown);
+    expect(transferred.resolves(report), isFalse);
   });
 
   test('renders a failure that left nothing behind as its message alone', () {

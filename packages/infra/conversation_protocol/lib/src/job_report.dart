@@ -56,7 +56,7 @@ final class DeliveredJobReport with DeliveredJobReportMappable {
       toolName: report.toolName,
       succeeded: succeeded,
       cancelled: report.outcome is JobCanceled,
-      unknown: report.outcome is JobReleaseUnknown,
+      unknown: report.outcome is JobOutcomeUnknown,
       body: switch (report.outcome) {
         JobSucceeded(:final content) => content,
 

@@ -80,8 +80,13 @@ base class JobFailed extends JobOutcome {
   final String content;
 }
 
-/// The responder lost contact before it could confirm resource release.
-final class JobReleaseUnknown extends JobFailed {
+/// The outcome needs verification even when another owner holds the resource.
+base class JobOutcomeUnknown extends JobFailed {
+  const JobOutcomeUnknown(super.message);
+}
+
+/// The local responder still owes confirmation of resource release.
+final class JobReleaseUnknown extends JobOutcomeUnknown {
   const JobReleaseUnknown(super.message);
 }
 
