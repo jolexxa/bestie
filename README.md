@@ -24,7 +24,7 @@ You can help! Try it out, file some issues, write some code, or send me an angry
 ## 💖 Highlights
 
 - 🥹 For users:
-  - [x] 🔍 details pane with inputs/outputs for every action visible
+  - [x] 🔍 details pane with inputs/outputs
   - [x] 📦 cross-platform sandbox
     - [x] 🔒 wide read access, limited writes to directory
     - [x] 🌐 configurable network access levels
@@ -34,18 +34,18 @@ You can help! Try it out, file some issues, write some code, or send me an angry
     - [x] 🎆 fireworks.ai
     - [x] 🛣️ openrouter.ai
     - [x] 🏠 OpenAI-compatible servers and hosted presets
-    - [x] 🦙 local GGUF models with optional vision projectors
   - [x] 🖥️ terminal emulator / multiplexer (for your convenience)
   - [x] ⏪ rewind conversation
+  - [x] 🖼️ image recognition for local models
+  - [x] 📞 hands-free voice calls
 - 🤖 For robots:
-  - [x] 🔌 ACP agent over stdio with local and hosted models
-  - [x] 🧰 MCP client for tools supplied by the ACP host
+  - [x] 🧰 MCP support
   - [x] ⏳ background jobs
   - [x] 🐚 agentic terminal shells
   - [x] 👥 subagents
-  - [x] 🗜️ compaction (automatic and at-will)
-  - [x] 🏖️ sandbox-able bash environment provided for every OS
-  - [x] 🧵 parallel tool execution / thread pools
+  - [x] 🗜️ compaction
+  - [x] 🏖️ sandbox-able bash environment on every OS
+  - [x] 🧵 parallel tool execution
   - [x] 🪝 pull-based paradigm for long outputs and shell processes
   - [x] 🌍 Internet access with [curl-impersonate](https://github.com/lwthiker/curl-impersonate) to reduce likelihood of getting captcha'd
 - ✨ Just-cuz:
@@ -53,8 +53,9 @@ You can help! Try it out, file some issues, write some code, or send me an angry
   - [x] 🐮 mascot characters
   - [x] 🧮 ASCII math renderer (yup!)
   - [x] 🎛️ visual options menu (in case you're tired of staring at json)
-  - [x] 📜 terminal and markdown text reflowing w/ scroll position preservation
+  - [x] 📜 in-terminal markdown text reflowing
   - [x] 🖱️ mouse support
+  - [x] 🔌 controllable via [ACP](https://acp-protocol.org/)
 
 ## 🛣️ Roadmap
 
