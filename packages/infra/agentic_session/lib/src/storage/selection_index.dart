@@ -19,10 +19,7 @@ final class _SelectionIndex {
       switch (op) {
         case PositionChanged(:final calls, :final admission):
           _calls.addAll(calls);
-          for (final id in admission?.consumed ?? const <String>{}) {
-            final delivery = _operations[id];
-            if (delivery is Delivery) _consumed.add(delivery.slotId);
-          }
+          if (admission != null) _consumed.addAll(admission.consumed);
         case CallEvidence(:final callId):
           _results[callId] = op;
         case ReportDelivery(:final report):
@@ -99,8 +96,8 @@ final class _SelectionIndex {
             final delivery = _operations[id] ?? seen[id];
             if (delivery is! Delivery ||
                 delivery.recipientId != agent ||
-                _consumed.contains(delivery.slotId) ||
-                !consumed.add(delivery.slotId)) {
+                _consumed.contains(id) ||
+                !consumed.add(id)) {
               return false;
             }
           }

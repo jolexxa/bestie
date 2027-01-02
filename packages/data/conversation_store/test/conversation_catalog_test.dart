@@ -343,25 +343,21 @@ void main() {
     ),
   );
 
-  for (final late in [false, true]) {
-    test('a known job result survives recovery, late=$late', () async {
-      prepare();
-      final known = report('resolved');
-      when(store.read).thenAnswer(
-        (_) async => _interrupted(
-          extra: [
-            if (late) report('lost', unknown: true),
-            known,
-          ],
-        ),
-      );
-      when(
-        () => store.commit(any()),
-      ).thenAnswer((_) async => const Committed());
-      final opened = await catalog.open('saved') as ConversationOpened;
-      expect(opened.restored.revision.waiting('primary').single, same(known));
-      expect(opened.close(), isA<ConversationClosed>());
-    });
+  for (final unknown in [false, true]) {
+    test(
+      'reopening preserves the recorded job status, unknown=$unknown',
+      () async {
+        prepare();
+        final saved = report('saved-report', unknown: unknown);
+        when(store.read).thenAnswer((_) async => _interrupted(extra: [saved]));
+        when(
+          () => store.commit(any()),
+        ).thenAnswer((_) async => const Committed());
+        final opened = await catalog.open('saved') as ConversationOpened;
+        expect(opened.restored.revision.waiting('primary').single, same(saved));
+        expect(opened.close(), isA<ConversationClosed>());
+      },
+    );
   }
 
   test('recovery rejects a displaced or contradicted job receipt', () async {
@@ -369,6 +365,7 @@ void main() {
     for (final receipts in [
       [report('foreign', producer: 'known')],
       [report('resolved'), report('lost', unknown: true)],
+      [report('lost', unknown: true), report('resolved')],
       [report('lost', unknown: true), report('again', unknown: true)],
     ]) {
       when(store.read).thenAnswer((_) async => _interrupted(extra: receipts));

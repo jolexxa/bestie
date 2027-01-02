@@ -166,10 +166,9 @@ final class SessionWriter {
       if (batch case [ReportDelivery(:final report)]) {
         final previous = _index._reports[report.callId];
         if (previous != null) {
-          if (previous.report == report) return const Committed();
-          if (!report.resolves(previous.report)) {
-            return const WriteConflict();
-          }
+          return previous.report == report
+              ? const Committed()
+              : const WriteConflict();
         }
         for (final pending in _pending.values) {
           if (pending.operations case [

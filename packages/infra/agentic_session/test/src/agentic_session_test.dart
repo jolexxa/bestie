@@ -572,14 +572,6 @@ void main() {
         succeeded: true,
         body: 'done',
       );
-      final unknown = DeliveredJobReport(
-        identity: report.identity,
-        toolName: report.toolName,
-        succeeded: false,
-        unknown: true,
-        body: 'No proof of release',
-      );
-      expect(await session.saveReport(unknown), isA<Committed>());
       final receipts = await Future.wait([
         session.saveReport(report),
         session.saveReport(report),

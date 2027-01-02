@@ -132,36 +132,18 @@ final class SessionRevision {
   });
 
   /// Delivery order is independent of any recipient's transcript.
-  Iterable<Delivery> waiting(
-    String agentId, {
-    String? assignmentId,
-    Set<String> replaying = const {},
-  }) {
+  Iterable<Delivery> waiting(String agentId, {String? assignmentId}) {
     final pending = <String, Delivery>{};
-    final slots = <String, String>{};
-    final consumed = <String>{};
     for (final operation in operations) {
       if (operation case PositionChanged(admission: final admission?)) {
-        for (final id in admission.consumed) {
-          if (slots[id] case final slot?) consumed.add(slot);
-        }
+        admission.consumed.forEach(pending.remove);
       }
       if (operation is! Delivery || operation.recipientId != agentId) continue;
       if (operation case MessageDelivery(targetAssignmentId: final target?)) {
         if (target != (assignmentId ?? workers[agentId]?.opens?.id)) continue;
       }
-      final slot = operation.slotId;
-      slots[operation.id] = slot;
-      final previous = pending[slot];
-      if (previous is ReportDelivery && operation is ReportDelivery) {
-        if (replaying.contains(previous.id) ||
-            !operation.report.resolves(previous.report)) {
-          continue;
-        }
-      }
-      pending[slot] = operation;
+      pending[operation.id] = operation;
     }
-    pending.removeWhere((slot, _) => consumed.contains(slot));
     return pending.values;
   }
 }

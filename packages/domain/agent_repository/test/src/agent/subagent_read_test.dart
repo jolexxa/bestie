@@ -12,39 +12,28 @@ import 'agent_test_support.dart';
 void main() {
   setUpAll(registerFallbacks);
 
-  test('a fresh read can see verification without changing admitted input', () {
-    const identity = ToolCallIdentity(
-      conversationId: 'history',
-      agentId: primaryAgentSessionId,
-      responseId: 'turn',
-      callId: 'job',
-    );
-    const unknown = DeliveredJobReport(
-      identity: identity,
-      toolName: 'bash',
-      succeeded: false,
-      unknown: true,
-      body: 'Interrupted',
-    );
-    const verified = DeliveredJobReport(
-      identity: identity,
-      toolName: 'bash',
-      succeeded: true,
-      body: 'Done',
-    );
+  test('a peer sees an interrupted job as unknown', () {
     final row = JobReportEntry(
       id: 'job-row',
       timestamp: DateTime.utc(2026),
       responseId: 0,
-      reports: const [unknown],
+      reports: const [
+        DeliveredJobReport(
+          identity: ToolCallIdentity(
+            conversationId: 'history',
+            agentId: primaryAgentSessionId,
+            responseId: 'turn',
+            callId: 'job',
+          ),
+          toolName: 'bash',
+          succeeded: false,
+          unknown: true,
+          body: 'Interrupted',
+        ),
+      ],
     );
-    final page = SubagentReadView.visible(
-      [row],
-      scope: 'voice',
-      verified: {identity: verified},
-    );
-    expect(page.blocks.single.text, '[bash] succeeded');
-    expect(row.reports.single.unknown, isTrue);
+    final page = SubagentReadView.visible([row], scope: 'voice');
+    expect(page.blocks.single.text, '[bash] unknown');
   });
 
   late MockConversationStore store;

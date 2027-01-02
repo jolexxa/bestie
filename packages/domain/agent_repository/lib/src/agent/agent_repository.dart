@@ -355,28 +355,6 @@ class AgentRepository implements ToolRequester {
     );
   }
 
-  DeliveredJobReport? settledReport(ToolCallIdentity identity) =>
-      _history.report(identity)?.report;
-
-  /// Accept a backend-verified outcome for a previously recorded handoff.
-  /// Recovery updates unread status without initiating another turn.
-  Future<JobAcknowledgement> recoverReport(
-    JobReport report, {
-    required String handoffId,
-  }) async {
-    final previous = _history.report(report.identity);
-    if (_disposed ||
-        previous?.producerId != handoffId ||
-        report.outcome is JobOutcomeUnknown) {
-      return const JobDisplaced();
-    }
-    final result = await _history.saveReport(_delivery(report)).settledWrite();
-    if (result is WriteConflict) return const JobDisplaced();
-    if (result is! Committed) return const JobSaveFailed();
-    _jobOwner(report.agentId)?.refreshWaiting();
-    return const JobRecorded();
-  }
-
   /// Hands [body] from the agent [from] to the agent [to], which reads it at
   /// its next breakpoint or, at rest, starts a turn to answer it.
   Future<SendResult> send({
@@ -1277,21 +1255,15 @@ class AgentRepository implements ToolRequester {
     required String? after,
   }) {
     final entries = primary.transcript.entries;
-    final verified = <ToolCallIdentity, DeliveredJobReport>{
-      for (final report in entries.reportsByCall.values)
-        if (report.unknown) report.identity: ?settledReport(report.identity),
-    };
     if (reader != null) {
       _history.observe(reader, {
         ?_revision.positions[primaryAgentSessionId]?.id,
         ..._watches.workerOrigins,
-        for (final key in verified.keys) ?_history.reportOrigin(key),
       });
     }
     return SubagentReadView.visible(
       entries,
       scope: '$openId.${_watches.generation}.$from',
-      verified: verified,
     ).recent(
       maxChars: maxChars,
       after: after,

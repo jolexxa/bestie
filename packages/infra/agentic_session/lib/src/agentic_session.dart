@@ -226,12 +226,10 @@ final class AgenticSession {
 
   String? resultOrigin(String callId) => _writer.result(callId)?.id;
 
-  ReportDelivery? report(ToolCallIdentity identity) {
+  String? reportOrigin(ToolCallIdentity identity) {
     final delivery = _writer.report(identity.callId);
-    return delivery?.report.identity == identity ? delivery : null;
+    return delivery?.report.identity == identity ? delivery?.id : null;
   }
-
-  String? reportOrigin(ToolCallIdentity identity) => report(identity)?.id;
 
   bool authorized(String reservationId) =>
       canDispatch &&

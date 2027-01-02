@@ -37,7 +37,6 @@ void main() {
     expect(report.status, DeliveredJobStatus.unknown);
     final transferred = failing(const JobOutcomeUnknown('server holds GPU'));
     expect(transferred.status, DeliveredJobStatus.unknown);
-    expect(transferred.resolves(report), isFalse);
   });
 
   test('renders a failure that left nothing behind as its message alone', () {
@@ -104,15 +103,6 @@ void main() {
     expect(restored.succeeded, isFalse);
     expect(restored.cancelled, isFalse);
     expect(composeJobReportText([restored]), contains('status="unknown"'));
-    final verified = restored.copyWith(succeeded: true, unknown: false);
-    expect(verified.resolves(restored), isTrue);
-    expect(verified.resolves(verified), isFalse);
-    expect(restored.resolves(restored), isFalse);
-    expect(verified.copyWith(toolName: 'other').resolves(restored), isFalse);
-    expect(
-      verified.copyWith.identity(responseId: 'old').resolves(restored),
-      isFalse,
-    );
   });
 
   test('keeps what the job produced for the user, however it ended', () {

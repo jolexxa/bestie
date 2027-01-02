@@ -3,80 +3,6 @@ import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:test/test.dart';
 
 void main() {
-  test('verification updates one unread report in its arrival slot', () {
-    final revision = _root.append(
-      id: 'verified',
-      operations: [
-        _report('unknown', unknown: true),
-        _report('other', call: 'other'),
-        _report('peer', sender: 'peer'),
-        _report('duplicate', unknown: true),
-        _report('verified'),
-        _report('already verified'),
-      ],
-    );
-    expect(revision.waiting('primary').map((item) => item.id), [
-      'verified',
-      'other',
-      'peer',
-    ]);
-    expect(revision.waiting('peer'), isEmpty);
-  });
-
-  for (final late in [false, true]) {
-    test(
-      'verification cannot redeliver the admitted observation, late=$late',
-      () {
-        final revision = _root.append(
-          id: 'later',
-          operations: [
-            _report('unknown', unknown: true),
-            if (!late) _report('verified'),
-            PositionChanged(
-              id: 'input',
-              agentId: 'primary',
-              previousId: null,
-              admission: Admission(
-                preRevisionId: 'before',
-                consumed: {'unknown'},
-              ),
-            ),
-            if (late) _report('verified'),
-          ],
-        );
-        expect(revision.waiting('primary'), isEmpty);
-        final reports = revision.operations.whereType<ReportDelivery>();
-        expect(reports.map((item) => item.id), ['unknown', 'verified']);
-        expect(reports.first.report.unknown, isTrue);
-        expect(reports.last.report.succeeded, isTrue);
-      },
-    );
-  }
-
-  test('retry reuses the observed receipt after later verification', () {
-    final original = PositionChanged(
-      id: 'admit',
-      agentId: 'primary',
-      previousId: null,
-      entries: const [HistoryEntry(id: 'prompt', parentId: null)],
-      admission: Admission(
-        preRevisionId: _root.id,
-        userEntryId: 'prompt',
-        consumed: {'unknown'},
-      ),
-      responseId: 'one',
-    );
-    final cut = _root.append(
-      id: 'cut',
-      operations: [_report('unknown', unknown: true), _report('verified')],
-    );
-    expect(cut.waiting('primary').single.id, 'verified');
-    final retry = original.retry(id: 'next', responseId: 'two', revision: cut)!;
-    expect(retry.admission!.consumed, {'unknown'});
-    final retried = cut.append(id: 'retry', operations: [retry]);
-    expect(retried.waiting('primary'), isEmpty);
-  });
-
   test('retry reuses input, never the response or the earlier target', () {
     final original = PositionChanged(
       id: 'admit',
@@ -310,28 +236,4 @@ RewindPlan? _plan(
   openId: openId,
   revisionId: 'revision-${revision.version + 1}',
   newId: () => 'interrupted-${revision.version}',
-);
-
-ReportDelivery _report(
-  String id, {
-  bool unknown = false,
-  String call = 'job',
-  String sender = 'primary',
-}) => ReportDelivery(
-  id: id,
-  agentId: sender,
-  recipientId: 'primary',
-  producerId: 'origin-$sender-$call',
-  report: DeliveredJobReport(
-    identity: ToolCallIdentity(
-      conversationId: 'conversation',
-      agentId: 'agent',
-      responseId: 'r',
-      callId: call,
-    ),
-    toolName: 'shell',
-    succeeded: !unknown,
-    unknown: unknown,
-    body: unknown ? 'No recorded result' : 'done',
-  ),
 );

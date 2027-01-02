@@ -136,13 +136,6 @@ sealed class Delivery extends HistoryOperation with DeliveryMappable {
   final String producerId;
   final String recipientId;
 
-  /// A verified report supersedes an observation of the same handoff.
-  /// Messages each arrive independently, even from the same producer.
-  String get slotId => switch (this) {
-    ReportDelivery() => producerId,
-    MessageDelivery() => id,
-  };
-
   @override
   Iterable<String> get references => [producerId, ...dependencies];
 }

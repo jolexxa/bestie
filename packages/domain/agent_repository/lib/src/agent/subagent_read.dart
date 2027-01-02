@@ -97,7 +97,6 @@ final class SubagentReadView {
   factory SubagentReadView.visible(
     List<ConversationEntry> entries, {
     required String scope,
-    Map<ToolCallIdentity, DeliveredJobReport> verified = const {},
   }) {
     final blocks = <SubagentReadBlock>[];
     void append(String label, String body) {
@@ -147,8 +146,7 @@ final class SubagentReadView {
           }
         case JobReportEntry(:final reports):
           for (final report in reports) {
-            final current = verified[report.identity] ?? report;
-            append(report.toolName, current.status.name);
+            append(report.toolName, report.status.name);
           }
         default:
           break;

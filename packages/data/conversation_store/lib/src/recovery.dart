@@ -10,8 +10,7 @@ final class _Recovery {
   final _rows = <String, MessageEntry>{};
   final _results = <String, CallEvidence>{};
   final _steps = <String, PositionChanged>{};
-  final _handoffs = <ToolCallIdentity, CallEvidence>{};
-  final _reports = <ToolCallIdentity, DeliveredJobReport>{};
+  final _pendingHandoffs = <ToolCallIdentity, CallEvidence>{};
   final _assignments = <String, _UnreportedAssignment>{};
   final DateTime _now = clock.now();
 
@@ -32,8 +31,8 @@ final class _Recovery {
     for (final assignment in _assignments.values) {
       _changes.addAll(assignment.settle(_state, _ids));
     }
-    for (final MapEntry(key: identity, value: result) in _handoffs.entries) {
-      if (_reports.containsKey(identity)) continue;
+    for (final MapEntry(key: identity, value: result)
+        in _pendingHandoffs.entries) {
       _changes.add(
         ReportDelivery(
           id: _ids.v7(),
@@ -117,10 +116,10 @@ final class _Recovery {
               responseId: step.responseId!,
               callId: op.callId,
             );
-            _handoffs[identity] = op;
+            _pendingHandoffs[identity] = op;
           }
         case ReportDelivery(:final report):
-          final evidence = _handoffs[report.identity];
+          final evidence = _pendingHandoffs.remove(report.identity);
           if (op.agentId != op.recipientId ||
               op.agentId != report.identity.agentId) {
             return const SessionUnreadable('Misdirected job report.');
@@ -130,11 +129,6 @@ final class _Recovery {
               evidence.response.toolName != report.toolName) {
             return const SessionUnreadable('Unmatched job report.');
           }
-          final prior = _reports[report.identity];
-          if (prior != null && !report.resolves(prior)) {
-            return const SessionUnreadable('Conflicting job reports.');
-          }
-          _reports[report.identity] = report;
         case MessageDelivery(:final opens?):
           _assignments[opens.id] = _UnreportedAssignment(op);
         case MessageDelivery(:final message):
