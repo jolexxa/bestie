@@ -3,6 +3,33 @@ import 'package:conversation_protocol/conversation_protocol.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('a model announcement before the first prompt permits retry', () {
+    final announced = _root.append(
+      id: 'announced',
+      operations: [
+        PositionChanged(
+          id: 'model',
+          agentId: 'primary',
+          previousId: null,
+          entries: const [HistoryEntry(id: 'notice', parentId: null)],
+        ),
+      ],
+    );
+    final prompt = PositionChanged(
+      id: 'admit',
+      agentId: 'primary',
+      previousId: 'model',
+      admission: Admission(preRevisionId: announced.id, userEntryId: 'prompt'),
+      entries: const [HistoryEntry(id: 'prompt', parentId: 'notice')],
+      responseId: 'one',
+    );
+    final first = announced.append(id: 'first', operations: [prompt]);
+    final cut = _plan(first, _targets(first).single)!.revision;
+    expect(cut.positions['primary']!.id, 'model');
+    final retry = prompt.retry(id: 'retry', responseId: 'two', revision: cut);
+    expect(retry?.entries.single.id, 'prompt');
+  });
+
   test('retry reuses input, never the response or the earlier target', () {
     final original = PositionChanged(
       id: 'admit',

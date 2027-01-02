@@ -268,11 +268,8 @@ final class _Selection {
   ) {
     final changes = <HistoryOperation>[];
     for (final position in positions.values) {
-      final unfinished =
-          position.outcome == null ||
-          position.outcome == HistoryOutcome.stopping;
       if (!_truncated.contains(position.assignmentId) &&
-          !(unfinished && _cuts.contains(position.id))) {
+          !(position.unfinished && _cuts.contains(position.id))) {
         continue;
       }
       final step = _retained[position.id]! as PositionChanged;

@@ -25,6 +25,12 @@ final class AgentPosition {
   final String? assignmentId;
   final HistoryOutcome? outcome;
 
+  bool get unfinished => switch (outcome) {
+    HistoryOutcome.stopping => true,
+    null => responseId != null || assignmentId != null,
+    _ => false,
+  };
+
   AgentPosition _advance(PositionChanged change) {
     final nextResponse = change.responseId ?? responseId;
     return AgentPosition._(

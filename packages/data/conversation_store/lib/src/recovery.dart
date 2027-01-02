@@ -18,12 +18,7 @@ final class _Recovery {
     if (_inspect() case final failure?) return failure;
     for (final tip in _state.revision.positions.entries) {
       final position = tip.value;
-      final unfinished = switch (position.outcome) {
-        HistoryOutcome.stopping => true,
-        null => position.responseId != null || position.assignmentId != null,
-        _ => false,
-      };
-      if (!unfinished && !_steps.containsKey(tip.key)) continue;
+      if (!position.unfinished && !_steps.containsKey(tip.key)) continue;
       if (!_close(tip.key, position)) {
         return const SessionUnreadable('Unrecognized pending tool group.');
       }
