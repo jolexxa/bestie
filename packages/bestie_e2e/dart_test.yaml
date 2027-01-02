@@ -1,0 +1,11 @@
+concurrency: 1
+timeout: 5m
+tags:
+  e2e:
+  chat:
+  conversations:
+  fuzz:
+  rewind:
+  scripted:
+  local:
+  providers:

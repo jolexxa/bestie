@@ -34,6 +34,22 @@ We employ mocktail for mocking dependencies of systems under test. We only use c
 
 We use the right tool for the job when testing: mocking (mocktail), clock (time), fakeAsync, platform, etc.
 
+### End-to-end tests
+
+Run `bestie_e2e` and its model setup **only on explicit maintainer request**. Keep them out of CI. These Dart tests launch the checkout in a real PTY with a disposable home and workspace on macOS or Linux. Organize suites by user flow under `packages/bestie_e2e/e2e/`. Put focused regression tests in the package that owns the behavior.
+
+From the repo root, select a flow by directory or use Dart test tags. Scripted flows use a loopback endpoint. The local suite uses the built-in server and a separately cached, verified LM Studio GPT-OSS 20B MXFP4 model. Setup downloads about 12.1 GB on a cold cache.
+
+```bash
+dart run melos exec --scope=bestie_e2e -- dart test e2e/conversations
+dart run melos exec --scope=bestie_e2e -- dart test e2e -t scripted
+dart run melos exec --scope=bestie_e2e -- dart run tool/setup_model.dart
+dart run melos exec --scope=bestie_e2e -- dart test e2e -t local
+BESTIE_E2E_SEED=42 BESTIE_E2E_STEPS=24 dart run melos exec --scope=bestie_e2e -- dart test e2e -t fuzz
+```
+
+The seed repeats the generated actions. Model output and scheduling can vary. Failures include the action trace and terminal screen.
+
 ## Developer Scripts
 
 Melos owns workspace orchestration. Run commands from the repo root.

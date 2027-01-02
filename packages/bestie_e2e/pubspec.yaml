@@ -1,0 +1,25 @@
+name: bestie_e2e
+description: Maintainer-run end-to-end tests of the Bestie terminal app.
+publish_to: none
+resolution: workspace
+
+environment:
+  sdk: ^3.11.0
+
+dev_dependencies:
+  agentic_terminal:
+    path: ../infra/agentic_terminal
+  file: ^7.0.1
+  file_verification:
+    path: ../infra/file_verification
+  model_downloader:
+    path: ../data/model_downloader
+  path: ^1.9.1
+  posix_spawner:
+    path: ../ffi/posix_spawner
+  process_host_posix:
+    path: ../infra/process_host_posix
+  server_lifecycle:
+    path: ../infra/server_lifecycle
+  test: ^1.25.0
+  very_good_analysis: ^10.0.0
